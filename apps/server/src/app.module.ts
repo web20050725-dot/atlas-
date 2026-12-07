@@ -9,8 +9,10 @@ import { ConfigModule } from './modules/config/config.module';
 import { FileModule } from './modules/file/file.module';
 import { HealthModule } from './modules/health/health.module';
 import { IamModule } from './modules/iam/iam.module';
+import { MetaModule } from './modules/meta/meta.module';
 import { OpenApiModule } from './modules/openapi/openapi.module';
 import { OrgModule } from './modules/org/org.module';
+import { RecordModule } from './modules/record/record.module';
 import { SystemModule } from './modules/system/system.module';
 
 @Module({
@@ -69,6 +71,8 @@ import { SystemModule } from './modules/system/system.module';
     IamModule,
     ConfigModule,
     FileModule,
+    MetaModule,
+    RecordModule,
     SystemModule,
     OpenApiModule,
     HealthModule,

@@ -29,6 +29,12 @@ importers:
       '@atlas/changeset':
         specifier: workspace:*
         version: link:../../packages/changeset
+      '@atlas/expr':
+        specifier: workspace:*
+        version: link:../../packages/expr
+      '@atlas/form-core':
+        specifier: workspace:*
+        version: link:../../packages/form-core
       '@atlas/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -47,6 +53,9 @@ importers:
       argon2:
         specifier: ^0.45.2
         version: 0.45.2
+      decimal.js:
+        specifier: ^10.4.3
+        version: 10.6.0
       dotenv:
         specifier: ^16.4.7
         version: 16.6.1

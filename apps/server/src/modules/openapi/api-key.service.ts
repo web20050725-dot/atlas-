@@ -137,6 +137,7 @@ export class ApiKeyService {
           passwordHash: '!service-account-no-login',
           mustChangePassword: false,
           isServiceAccount: true,
+          isSuperAdmin: roleRows.some((role) => role.code === 'super_admin'),
           status: 'active',
         })
         .returning();

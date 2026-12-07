@@ -13,7 +13,6 @@ import { AuditService } from '../audit/audit.service';
 import type { AuthContext } from '../auth/auth.types';
 import {
   buildDataScopeSql,
-  defaultFieldAccess,
   mergeFieldAccess,
   sanitizeRecordData,
   type DataScopePlan,
@@ -217,11 +216,6 @@ export class IamService {
       auth.tenant.id,
       input.userId,
       input.objectCode,
-      {
-        canCreate: allowed && input.action === 'create',
-        canUpdate: allowed && input.action === 'update',
-        canRead: allowed && input.action === 'read',
-      },
     );
     const fieldDetails = [...fieldPermissions.entries()].map(([fieldCode, fieldAccess]) => ({
       fieldCode,
@@ -289,12 +283,15 @@ export class IamService {
     const scopes = await this.resolveScopes(tenantId, access.roleIds, objectCode);
     return {
       access,
-      ...buildDataScopeSql({
-        userId,
-        userOrgIds: access.orgIds,
-        userOrgPaths: access.orgPaths,
-        scopes,
-      }),
+      ...buildDataScopeSql(
+        {
+          userId,
+          userOrgIds: access.orgIds,
+          userOrgPaths: access.orgPaths,
+          scopes,
+        },
+        'records',
+      ),
     };
   }
 
@@ -302,16 +299,16 @@ export class IamService {
     tenantId: string,
     userId: string,
     objectCode: string,
-    flags: { canCreate: boolean; canUpdate: boolean; canRead: boolean },
   ): Promise<Map<string, FieldAccess>> {
     const access = await this.repository.getEffectiveAccess(tenantId, userId);
     if (!access) return new Map();
     const rolePerms = await this.repository.getRoleFieldPermissions(tenantId, access.roleIds);
     const accessByField = new Map<string, FieldAccess>();
-    const defaultAccess = defaultFieldAccess(flags);
     for (const permission of rolePerms) {
       if (permission.objectCode !== objectCode && permission.objectCode !== '*') continue;
-      const current = accessByField.get(permission.fieldCode) ?? defaultAccess;
+      // 显式字段权限从 hidden 起合并：hidden 只表示该角色未开放，多角色之间仍取最宽松级别；
+      // 不能与“默认 read/write”合并，否则显式 hidden 会被默认级别反向放宽。
+      const current = accessByField.get(permission.fieldCode) ?? 'hidden';
       accessByField.set(
         permission.fieldCode,
         mergeFieldAccess(current, permission.access as FieldAccess),

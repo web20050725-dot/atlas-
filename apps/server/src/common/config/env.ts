@@ -16,6 +16,8 @@ const envSchema = z.object({
   S3_BUCKET: z.string().default('atlas'),
   S3_ACCESS_KEY: z.string().optional(),
   S3_SECRET_KEY: z.string().optional(),
+  /** 私有化部署的 atlas-pdf 隔离渲染服务；未配置时 PDF 打印返回 503。 */
+  PDF_RENDER_URL: z.string().url().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
