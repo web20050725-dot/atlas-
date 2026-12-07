@@ -1,0 +1,185 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Blocks,
+  Bot,
+  Building2,
+  Circle,
+  ClipboardList,
+  Database,
+  FileText,
+  GitBranch,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Network,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  Workflow,
+  type LucideIcon,
+} from 'lucide-react';
+import type { ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
+import { MODULES } from '@/config/modules';
+import { filterModules } from '@/lib/permission';
+import { authApi } from '@/features/auth/api';
+import { useSessionStore } from '@/stores/session';
+import { useUiStore } from '@/stores/ui';
+import { cn } from '@/lib/utils';
+
+const iconMap: Record<string, LucideIcon> = {
+  LayoutDashboard,
+  Building2,
+  Network,
+  Users,
+  ShieldCheck,
+  Blocks,
+  Database,
+  FileText,
+  Workflow,
+  GitBranch,
+  ClipboardList,
+  Sparkles,
+  Bot,
+  Settings,
+  Circle,
+};
+
+function NavIcon({ name, className }: { name: string; className?: string }) {
+  const Icon = iconMap[name] ?? Circle;
+  return <Icon className={className} aria-hidden="true" />;
+}
+
+interface AppLayoutProps {
+  children: ReactNode;
+}
+
+export function AppLayout({ children }: AppLayoutProps) {
+  const user = useSessionStore((state) => state.user);
+  const clearSession = useSessionStore((state) => state.clearSession);
+  const sidebarCollapsed = useUiStore((state) => state.sidebarCollapsed);
+  const toggleSidebar = useUiStore((state) => state.toggleSidebar);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const visibleModules = filterModules(MODULES, user?.permissions ?? []);
+  const activeItem = visibleModules
+    .flatMap((module) => module.children)
+    .find((item) => location.pathname.startsWith(item.path));
+
+  const handleLogout = () => {
+    void authApi.logout().catch(() => undefined);
+    clearSession();
+    queryClient.clear();
+    navigate('/login', { replace: true });
+  };
+
+  return (
+    <div className="flex min-h-screen bg-canvas">
+      <aside
+        className={cn(
+          'flex shrink-0 flex-col border-r border-line bg-surface transition-all',
+          sidebarCollapsed ? 'w-[76px]' : 'w-[240px]',
+        )}
+      >
+        <div className="flex h-16 items-center gap-3 border-b border-line px-4">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-primary text-sm font-semibold text-primary-foreground">
+            A
+          </span>
+          {!sidebarCollapsed ? (
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-ink">Atlas</p>
+              <p className="truncate text-xs text-ink-3">企业一体化平台</p>
+            </div>
+          ) : null}
+        </div>
+
+        <nav className="flex-1 space-y-5 overflow-y-auto p-3">
+          {visibleModules.map((module) => (
+            <div key={module.key} className="space-y-1">
+              {!sidebarCollapsed ? (
+                <p className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wider text-ink-3">
+                  {module.label}
+                </p>
+              ) : null}
+              {module.children.map((item) => (
+                <NavLink
+                  key={item.name}
+                  to={item.path}
+                  className={({ isActive }) =>
+                    cn(
+                      'flex items-center gap-3 rounded-control px-3 py-2 text-sm transition-colors',
+                      isActive
+                        ? 'bg-primary text-primary-foreground'
+                        : 'text-ink-2 hover:bg-muted hover:text-ink',
+                      sidebarCollapsed && 'justify-center px-2',
+                    )
+                  }
+                  title={sidebarCollapsed ? item.label : undefined}
+                >
+                  <NavIcon name={item.icon} className="h-4 w-4 shrink-0" />
+                  {!sidebarCollapsed ? <span className="truncate">{item.label}</span> : null}
+                </NavLink>
+              ))}
+            </div>
+          ))}
+        </nav>
+
+        <div className="border-t border-line p-3">
+          <div className={cn('flex items-center gap-3', sidebarCollapsed && 'justify-center')}>
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold text-ink-2">
+              {user?.name.slice(0, 1) ?? '?'}
+            </span>
+            {!sidebarCollapsed ? (
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-ink">{user?.name ?? '未登录'}</p>
+                <p className="truncate text-xs text-ink-3">{user?.employeeNo ?? '演示账号'}</p>
+              </div>
+            ) : null}
+            {!sidebarCollapsed ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-8 px-2"
+                onClick={handleLogout}
+                aria-label="退出登录"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-16 items-center justify-between border-b border-line bg-surface px-4 lg:px-6">
+          <div className="flex items-center gap-3">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-9 px-2"
+              onClick={toggleSidebar}
+              aria-label={sidebarCollapsed ? '展开侧栏' : '收起侧栏'}
+            >
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            </Button>
+            <div>
+              <p className="text-sm font-medium text-ink">{activeItem?.label ?? 'Atlas'}</p>
+              <p className="text-xs text-ink-3">M1 · 底座与内核</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 text-xs text-ink-3">
+            <span className="hidden sm:inline">配置版本 v1</span>
+            <span className="h-1 w-1 rounded-full bg-line" />
+            <span>WP-01 脚手架</span>
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 lg:p-6">{children}</main>
+      </div>
+    </div>
+  );
+}

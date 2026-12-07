@@ -1,0 +1,54 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --atlas-primary: #2f6bff;
+  --atlas-primary-foreground: #ffffff;
+  --atlas-canvas: #f5f7fb;
+  --atlas-surface: #ffffff;
+  --atlas-ink: #111827;
+  --atlas-ink-2: #4b5563;
+  --atlas-ink-3: #9ca3af;
+  --atlas-line: #e5e7eb;
+  --atlas-muted: #f3f4f6;
+  --atlas-success: #16a34a;
+  --atlas-warning: #d97706;
+  --atlas-danger: #dc2626;
+  --atlas-radius-card: 14px;
+  --atlas-radius-control: 10px;
+  --atlas-shadow-card: 0 8px 24px rgba(17, 24, 39, 0.06);
+}
+
+* {
+  border-color: var(--atlas-line);
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  @apply bg-canvas text-ink antialiased;
+  font-family: Inter, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d1d5db;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}

@@ -1,0 +1,124 @@
+import { Navigate, useNavigate } from 'react-router-dom';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
+import { loginRequestSchema, type LoginRequest } from '@atlas/shared-types';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { useLoginMutation } from '@/features/auth/hooks';
+import { useSessionStore } from '@/stores/session';
+
+export default function LoginPage() {
+  const status = useSessionStore((state) => state.status);
+  const mutation = useLoginMutation();
+  const navigate = useNavigate();
+  const {
+    register,
+    handleSubmit,
+    formState: { errors },
+  } = useForm<LoginRequest>({
+    resolver: zodResolver(loginRequestSchema),
+    defaultValues: { username: 'admin', password: 'atlas123' },
+  });
+
+  if (status === 'authenticated') {
+    return <Navigate to="/" replace />;
+  }
+
+  const onSubmit = (values: LoginRequest) => {
+    mutation.mutate(values, {
+      onSuccess: () => {
+        toast.success('登录成功');
+        navigate('/', { replace: true });
+      },
+      onError: (error) => {
+        toast.error(error.message);
+      },
+    });
+  };
+
+  return (
+    <main className="grid min-h-screen bg-canvas lg:grid-cols-[1.1fr_0.9fr]">
+      <section className="hidden flex-col justify-between bg-ink p-12 text-white lg:flex">
+        <div className="flex items-center gap-3">
+          <span className="grid h-10 w-10 place-items-center rounded-control bg-primary font-semibold">
+            A
+          </span>
+          <div>
+            <p className="text-lg font-semibold">Atlas</p>
+            <p className="text-sm text-white/60">企业一体化管理平台</p>
+          </div>
+        </div>
+        <div className="max-w-lg space-y-4">
+          <p className="text-sm uppercase tracking-[0.3em] text-white/50">Dialog + Config</p>
+          <h1 className="text-4xl font-semibold leading-tight">
+            用对话和可视化，搭建属于你的组织、流程与业务系统。
+          </h1>
+          <p className="text-sm leading-7 text-white/70">
+            组织权限、元数据表单、审批流、自动化与智能体共用同一个平台内核。先跑通电脑端脚手架，再逐步接入业务引擎。
+          </p>
+        </div>
+        <p className="text-xs text-white/40">Atlas · 私有化部署 · 数据留在客户服务器</p>
+      </section>
+
+      <section className="flex items-center justify-center p-6">
+        <Card className="w-full max-w-md">
+          <CardHeader>
+            <CardTitle className="text-xl">登录 Atlas</CardTitle>
+            <CardDescription>当前为 WP-01 脚手架，使用 MSW 演示账号进入。</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form className="space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-ink" htmlFor="username">
+                  账号
+                </label>
+                <Input
+                  id="username"
+                  autoComplete="username"
+                  placeholder="请输入账号"
+                  {...register('username')}
+                />
+                {errors.username ? (
+                  <p className="text-xs text-danger">{errors.username.message}</p>
+                ) : null}
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-sm font-medium text-ink" htmlFor="password">
+                  密码
+                </label>
+                <Input
+                  id="password"
+                  type="password"
+                  autoComplete="current-password"
+                  placeholder="请输入密码"
+                  {...register('password')}
+                />
+                {errors.password ? (
+                  <p className="text-xs text-danger">{errors.password.message}</p>
+                ) : null}
+              </div>
+
+              {mutation.error ? (
+                <p className="rounded-control bg-muted px-3 py-2 text-sm text-danger">
+                  {mutation.error.message}
+                </p>
+              ) : null}
+
+              <Button className="w-full" type="submit" disabled={mutation.isPending}>
+                {mutation.isPending ? '登录中…' : '登录'}
+              </Button>
+            </form>
+
+            <div className="mt-5 rounded-control bg-muted px-3 py-2 text-xs leading-6 text-ink-2">
+              演示账号：<span className="font-medium text-ink">admin</span> /{' '}
+              <span className="font-medium text-ink">atlas123</span>。仅用于本地 MSW，不是生产账号。
+            </div>
+          </CardContent>
+        </Card>
+      </section>
+    </main>
+  );
+}

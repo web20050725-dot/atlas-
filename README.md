@@ -1,0 +1,65 @@
+# Atlas
+
+企业 / 工厂一体化可配置管理平台。当前处于 **M1 · 底座与内核**，已完成 WP-01 的 monorepo 与前后端脚手架。
+
+## 技术栈
+
+- Node.js 22 + TypeScript 5 strict + pnpm 9 + Turborepo
+- 服务端：NestJS 10 + Fastify 4 + Drizzle ORM + zod + pino
+- 数据库与基础设施：PostgreSQL 16（`ltree` / `pgcrypto` / `pg_trgm` / `vector`）、Redis 7、MinIO
+- 电脑端：React 18 + Vite 5 + React Router 6 + TanStack Query 5 + Zustand 4 + TailwindCSS 3.4
+- 测试：Vitest + Testing Library；E2E 预留 Playwright
+
+## 目录
+
+```text
+apps/
+  server/          NestJS + Fastify API
+  web/             React 电脑端（员工端 + 管理端）
+packages/
+  shared-types/    前后端唯一契约源
+  eslint-config/   共享 ESLint 9 配置
+deploy/
+  compose/         本地 PostgreSQL / Redis / MinIO
+docs/              产品、架构、接口、数据、测试与任务拆解
+```
+
+## 本地启动
+
+```bash
+pnpm install
+cp deploy/compose/.env.example deploy/compose/.env
+pnpm db:up
+pnpm dev
+```
+
+- 电脑端：<http://localhost:5173>
+- 服务端健康检查：<http://localhost:3000/api/v1/healthz>
+- MSW 演示账号：`admin` / `atlas123`（仅本地 Mock，不是生产账号）
+
+## 质量门禁
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+四个命令必须全部通过。`pnpm build` 会同时构建共享包、服务端与电脑端。
+
+## 约定
+
+- 电脑端与 H5 使用 `HttpOnly` Cookie `atlas_sid`，前端不读取、不存储 token；写请求从 `atlas_csrf` Cookie 读取 CSRF Token 并写入 `X-CSRF-Token`。
+- 前端所有 HTTP 请求必须经过 `apps/web/src/lib/http.ts`，禁止页面直接使用 `axios` / `fetch`。
+- `apps/web/src/config/modules.ts` 是模块、菜单、路由与权限码的唯一来源。
+- 配置写入统一走 `POST /api/v1/config/changesets`；禁止直写配置资源。
+- 变更已定技术栈或跨模块契约前，先在 `docs/决策记录/` 写 ADR。
+
+## 相关文档
+
+- `docs/02-技术架构.md`
+- `docs/03-开发规范.md`
+- `docs/05-接口规范.md`
+- `docs/17-任务拆解与里程碑.md`
+- `docs/决策记录/ADR-004-电脑端切换React与移动端入口调整.md`

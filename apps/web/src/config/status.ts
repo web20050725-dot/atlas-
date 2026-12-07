@@ -1,0 +1,22 @@
+import type { Status } from '@/types/domain';
+
+export type StatusTone = 'success' | 'warning' | 'danger' | 'neutral' | 'info';
+
+export interface StatusMeta {
+  label: string;
+  tone: StatusTone;
+}
+
+export const STATUS_META: Record<Status, StatusMeta> = {
+  ACTIVE: { label: '启用', tone: 'success' },
+  INACTIVE: { label: '停用', tone: 'neutral' },
+  DRAFT: { label: '草稿', tone: 'neutral' },
+  PENDING: { label: '待处理', tone: 'warning' },
+  APPROVED: { label: '已通过', tone: 'success' },
+  REJECTED: { label: '已驳回', tone: 'danger' },
+  VOIDED: { label: '已作废', tone: 'danger' },
+};
+
+export function getStatusMeta(status: string): StatusMeta {
+  return STATUS_META[status as Status] ?? { label: status, tone: 'neutral' };
+}

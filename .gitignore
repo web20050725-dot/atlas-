@@ -1,0 +1,23 @@
+# 依赖与构建产物
+node_modules/
+dist/
+.turbo/
+coverage/
+playwright-report/
+test-results/
+
+# 环境变量（仅提交 .example）
+.env
+.env.local
+.env.*.local
+
+# 系统与编辑器
+.DS_Store
+*.log
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# 本地数据与临时文件
+data/
+tmp/
