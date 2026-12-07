@@ -248,6 +248,28 @@ importers:
         specifier: ^2.1.8
         version: 2.1.9(@types/node@22.20.7)(jsdom@25.0.1)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(terser@5.51.4)
 
+  packages/changeset:
+    dependencies:
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      '@atlas/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@vitest/coverage-v8':
+        specifier: ^2.1.8
+        version: 2.1.9(vitest@2.1.9(@types/node@22.20.7)(jsdom@25.0.1)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(terser@5.51.4))
+      eslint:
+        specifier: ^9.17.0
+        version: 9.39.5(jiti@1.21.7)
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.7)(jsdom@25.0.1)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(terser@5.51.4)
+
   packages/eslint-config:
     dependencies:
       '@eslint/js':
@@ -274,6 +296,59 @@ importers:
       decimal.js:
         specifier: ^10.6.0
         version: 10.6.0
+    devDependencies:
+      '@atlas/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@vitest/coverage-v8':
+        specifier: ^2.1.8
+        version: 2.1.9(vitest@2.1.9(@types/node@22.20.7)(jsdom@25.0.1)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(terser@5.51.4))
+      eslint:
+        specifier: ^9.17.0
+        version: 9.39.5(jiti@1.21.7)
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.7)(jsdom@25.0.1)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(terser@5.51.4)
+
+  packages/flow-core:
+    dependencies:
+      '@atlas/expr':
+        specifier: workspace:*
+        version: link:../expr
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
+    devDependencies:
+      '@atlas/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@vitest/coverage-v8':
+        specifier: ^2.1.8
+        version: 2.1.9(vitest@2.1.9(@types/node@22.20.7)(jsdom@25.0.1)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(terser@5.51.4))
+      eslint:
+        specifier: ^9.17.0
+        version: 9.39.5(jiti@1.21.7)
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.7)(jsdom@25.0.1)(msw@2.15.0(@types/node@22.20.7)(typescript@5.9.3))(terser@5.51.4)
+
+  packages/form-core:
+    dependencies:
+      '@atlas/expr':
+        specifier: workspace:*
+        version: link:../expr
+      decimal.js:
+        specifier: ^10.6.0
+        version: 10.6.0
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
     devDependencies:
       '@atlas/eslint-config':
         specifier: workspace:*

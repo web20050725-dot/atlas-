@@ -1,0 +1,30 @@
+{
+  "name": "@atlas/form-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Atlas 表单模式校验、联动规则与数据校验（纯 TypeScript）",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src --max-warnings=0",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@atlas/expr": "workspace:*",
+    "zod": "^3.23.8",
+    "decimal.js": "^10.6.0"
+  },
+  "devDependencies": {
+    "@atlas/eslint-config": "workspace:*",
+    "@vitest/coverage-v8": "^2.1.8",
+    "eslint": "^9.17.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

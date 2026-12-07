@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前处于 **M1 · 底座与内核**，WP-01 脚手架、WP-02 数据底座与 WP-05 认证/审计已完成。
+企业 / 工厂一体化可配置管理平台。当前处于 **M1 · 底座与内核**，WP-01 脚手架、WP-02 数据底座、WP-03 条件/卡片共享包、WP-04 表单/流程/变更集共享包与 WP-05 认证/审计已完成。
 
 ## 技术栈
 
@@ -20,6 +20,9 @@ packages/
   shared-types/    前后端唯一契约源
   expr/            条件 AST 与白名单公式求值（无 eval）
   card/            统一消息卡片与多通道渲染
+  form-core/       表单模式、联动规则与数据校验
+  flow-core/       审批流结构校验与纯函数模拟器
+  changeset/       配置变更集原子操作与基础校验
   eslint-config/   共享 ESLint 9 配置
 deploy/
   compose/         本地 PostgreSQL / Redis / MinIO
@@ -70,7 +73,7 @@ pnpm test
 pnpm build
 ```
 
-四个命令必须全部通过。`pnpm build` 会同时构建共享包、服务端与电脑端。
+四个命令必须全部通过；当前全仓 131 项测试。`pnpm build` 会同时构建共享包、服务端与电脑端。
 
 ## 约定
 
