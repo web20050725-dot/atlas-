@@ -18,6 +18,8 @@ apps/
   web/             React 电脑端（员工端 + 管理端）
 packages/
   shared-types/    前后端唯一契约源
+  expr/            条件 AST 与白名单公式求值（无 eval）
+  card/            统一消息卡片与多通道渲染
   eslint-config/   共享 ESLint 9 配置
 deploy/
   compose/         本地 PostgreSQL / Redis / MinIO
