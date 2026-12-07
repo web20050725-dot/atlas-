@@ -26,6 +26,9 @@ importers:
 
   apps/server:
     dependencies:
+      '@atlas/card':
+        specifier: workspace:^
+        version: link:../../packages/card
       '@atlas/changeset':
         specifier: workspace:*
         version: link:../../packages/changeset
@@ -101,6 +104,9 @@ importers:
       sharp:
         specifier: ^0.35.6
         version: 0.35.6(@types/node@22.20.7)
+      ws:
+        specifier: ^8.18.0
+        version: 8.23.1
       xlsx:
         specifier: ^0.18.5
         version: 0.18.5
@@ -123,6 +129,9 @@ importers:
       '@types/pg':
         specifier: ^8.11.10
         version: 8.23.1
+      '@types/ws':
+        specifier: ^8.5.13
+        version: 8.18.2
       drizzle-kit:
         specifier: ^0.28.1
         version: 0.28.1
@@ -2035,6 +2044,9 @@ packages:
 
   '@types/statuses@2.0.6':
     resolution: {integrity: sha512-xMAgYwceFhRA2zY+XbEA7mxYbA093wdiW8Vu6gZPGWy9cmOyU9XesH1tNcEWsKFd5Vzrqx5T3D38PWx1FIIXkA==}
+
+  '@types/ws@8.18.2':
+    resolution: {integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==}
 
   '@typescript-eslint/eslint-plugin@8.74.0':
     resolution: {integrity: sha512-z3KXk1+Vm+d82ZRplOoC89ho4Rf1da5ju6sx8//92GnN532U62DGPjECXkkVqtYzIv0zoJlpO39SX2Z9tk6LVw==}
@@ -6081,6 +6093,10 @@ snapshots:
       '@types/node': 22.20.7
 
   '@types/statuses@2.0.6': {}
+
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 22.20.7
 
   '@typescript-eslint/eslint-plugin@8.74.0(@typescript-eslint/parser@8.74.0(eslint@9.39.5(jiti@1.21.7))(typescript@5.9.3))(eslint@9.39.5(jiti@1.21.7))(typescript@5.9.3)':
     dependencies:

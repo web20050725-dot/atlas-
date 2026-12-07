@@ -11,7 +11,7 @@ export interface AuthContext {
   tenant: TenantRow;
   session: SessionRow;
   currentUser: CurrentUser;
-  via: 'cookie' | 'bearer';
+  via: 'cookie' | 'bearer' | 'wechat_clawbot';
   csrfToken?: string;
 }
 

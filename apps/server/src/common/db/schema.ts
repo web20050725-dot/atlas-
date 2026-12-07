@@ -14,3 +14,4 @@ export * from './schema/config';
 export * from './schema/automation';
 export * from './schema/agent';
 export * from './schema/report';
+export * from './schema/channel';

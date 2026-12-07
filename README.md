@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前进入 **M3 · 模板、OpenClaw 入口与电脑端**，WP-01 ~ WP-14 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板与业务模板安装/升级引擎。
+企业 / 工厂一体化可配置管理平台。当前进入 **M3 · 模板、OpenClaw 入口与电脑端**，WP-01 ~ WP-15 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎与 OpenClaw 微信扫码通道。
 
 ## 技术栈
 
@@ -74,8 +74,16 @@ pnpm dev
 - 站内通知统一写入 `notifications`；`notify.send`、系统告警等入口走同一通知服务，站内通知始终可见。
 - 外部通道按个人 `channel_priority` 路由，仅尝试 `user_identities` 中已绑定且启用适配器的通道；主通道失败自动降级次级通道，投递状态写入 `notification_deliveries`。
 - `guide` / `record` 在免打扰时段（默认 22:00–07:30）延迟到次日 08:30，`urgent: true` 穿透；`guide` 每人每日最多 1 条，`system` 仅发给配置管理员。
-- 未注册适配器的通道记录 `skipped`（`CHANNEL_NOT_READY`），不会伪造发送成功；OpenClaw 微信适配器由 WP-15 接入。
+- 未注册适配器的通道记录 `skipped`（`CHANNEL_NOT_READY`），不会伪造发送成功；OpenClaw 微信适配器已由 WP-15 接入，未配置 Gateway 时仅该通道保持禁用。
 - worker 每 60 秒扫描 `notification_deliveries.next_attempt_at` 到期的 `pending` 投递，重试并继续降级。
+
+## OpenClaw 微信通道基线
+
+- `modules/channel` 通过 OpenClaw Gateway WebSocket 协议 v4 只调用 `web.login.start`、`channels.status`、`send` 三项通道能力，不调用 OpenClaw Agent、模型、技能或记忆；入站消息走 OpenClaw 迷你桥内网回调，不在 `atlas-worker` 内重复 iLink 长轮询。
+- 管理员调用 `POST /api/v1/channels/clawbot/bind/start` 获取二维码，Gateway 确认后写入租户级 `channel_accounts`；二维码只以 AES-256-GCM 密文暂存，接口仅返回给配置管理员，日志与审计不记录二维码或 Gateway token。
+- 员工首次私信按「工号 + 手机号」双因子绑定，写入 `user_identities`；同一员工同一通道只保留一个活跃身份。通知卡片降级为 ≤1500 字纯文本，支持「1 / 2 / 驳回 原因 / 详情 / 待办 / 帮助」。
+- 卡片 H5 短链为一次性令牌（5 分钟、单次消费），`GET /api/v1/channels/h5/:token` 换取 `h5` 会话后 302 到 H5 详情页；重复打开返回 410。
+- OpenClaw 内网回调使用 `X-Atlas-Signature` + `X-Atlas-Timestamp` 的 HMAC-SHA256 与 5 分钟时间窗；签名失败返回 401 `CHAN_SIGNATURE_INVALID`。Gateway 与微信插件跟随上游最新稳定版，实际版本记录在部署清单。
 
 ## 报表与看板基线
 

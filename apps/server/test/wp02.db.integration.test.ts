@@ -66,7 +66,7 @@ describeWithDatabase('WP-02 数据库迁移、租户事务与发件箱', () => {
     }
   });
 
-  it('迁移包含全部 50 张表与关键 PostgreSQL 专属索引', async () => {
+  it('迁移包含全部 56 张表与关键 PostgreSQL 专属索引', async () => {
     const tableResult = await database.execute<{ count: number }>(sql`
       select count(*)::int as count
       from information_schema.tables
@@ -74,7 +74,7 @@ describeWithDatabase('WP-02 数据库迁移、租户事务与发件箱', () => {
         and table_type = 'BASE TABLE'
         and table_name <> 'atlas_schema_migrations'
     `);
-    expect(tableResult.rows[0]?.count).toBe(50);
+    expect(tableResult.rows[0]?.count).toBe(56);
 
     const indexResult = await database.execute<{ indexname: string }>(sql`
       select indexname
@@ -96,9 +96,9 @@ describeWithDatabase('WP-02 数据库迁移、租户事务与发件箱', () => {
     expect(partialResult.rows[0]?.indexdef).toContain('WHERE');
   });
 
-  it('Drizzle schema 的 50 张表与迁移列集合一致', async () => {
+  it('Drizzle schema 的 56 张表与迁移列集合一致', async () => {
     const tables = Object.values(schema).filter((value): value is PgTable => is(value, PgTable));
-    expect(tables).toHaveLength(50);
+    expect(tables).toHaveLength(56);
 
     for (const table of tables) {
       const tableName = getTableName(table);

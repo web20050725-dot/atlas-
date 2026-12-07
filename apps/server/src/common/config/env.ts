@@ -18,6 +18,20 @@ const envSchema = z.object({
   S3_SECRET_KEY: z.string().optional(),
   /** 私有化部署的 atlas-pdf 隔离渲染服务；未配置时 PDF 打印返回 503。 */
   PDF_RENDER_URL: z.string().url().optional(),
+  /** OpenClaw Gateway 内网地址；未配置时 OpenClaw 微信通道禁用，站内通知不受影响。 */
+  OPENCLAW_GATEWAY_URL: z.string().url().optional(),
+  /** OpenClaw Gateway 操作员 token，只在服务端使用，不返回前端、不写日志。 */
+  OPENCLAW_GATEWAY_TOKEN: z.string().min(1).optional(),
+  /** OpenClaw 微信渠道 id；插件 id 为 openclaw-weixin，兼容 weixin/wechat 别名。 */
+  OPENCLAW_WEIXIN_CHANNEL: z.string().default('openclaw-weixin'),
+  /** OpenClaw 微信默认账户 id；多账户时由适配层传入具体账户。 */
+  OPENCLAW_WEIXIN_ACCOUNT_ID: z.string().default('default'),
+  /** OpenClaw 回调共享密钥；仅内网回调使用，HMAC-SHA256 + 5 分钟时间窗。 */
+  OPENCLAW_CALLBACK_SECRET: z.string().min(16).optional(),
+  /** Atlas 对外基地址，用于生成通知与 H5 短链。 */
+  ATLAS_PUBLIC_BASE_URL: z.string().url().default('http://localhost:3000'),
+  /** H5 详情页基地址；短链解析成功后跳转至此。 */
+  ATLAS_H5_BASE_URL: z.string().url().default('http://localhost:5174/m'),
 });
 
 export type Env = z.infer<typeof envSchema>;

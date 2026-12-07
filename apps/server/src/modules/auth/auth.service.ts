@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { AppException, ERROR_CODES, type CurrentUser } from '@atlas/shared-types';
@@ -285,6 +285,106 @@ export class AuthService {
     return {
       ...auth.currentUser,
       mustChangePassword: false,
+    };
+  }
+
+  /**
+   * 为微信通道动作构造受信上下文。
+   *
+   * 只允许由已完成 Gateway 回调验签 + 员工身份绑定校验的通道服务调用；
+   * 使用内存中的短时合成会话，不创建浏览器会话，也不绕过用户状态检查。
+   */
+  async buildChannelAuth(
+    tenantId: string,
+    userId: string,
+    context: { ip?: string; deviceInfo?: string } = {},
+  ): Promise<AuthContext> {
+    const userContext = await this.repository.getUserContext(tenantId, userId);
+    if (!userContext) {
+      throw new AppException(ERROR_CODES.AUTH_FORBIDDEN, '通道用户不存在或已停用', 403);
+    }
+    if (userContext.tenant.status !== 'active') {
+      throw new AppException(ERROR_CODES.AUTH_FORBIDDEN, '企业已停用，请联系平台管理员', 403);
+    }
+    if (userContext.user.isServiceAccount) {
+      throw new AppException(ERROR_CODES.AUTH_FORBIDDEN, '服务账号禁止使用微信通道', 403);
+    }
+    if (userContext.user.status !== 'active') {
+      throw new AppException(ERROR_CODES.AUTH_FORBIDDEN, '账号已停用，请联系管理员', 403);
+    }
+    const now = new Date();
+    return {
+      user: userContext.user,
+      tenant: userContext.tenant,
+      session: {
+        id: randomUUID(),
+        tenantId,
+        userId,
+        tokenHash: `channel:${hashToken(randomToken())}`,
+        clientType: 'wechat_clawbot',
+        deviceInfo: context.deviceInfo ?? 'openclaw-wechat',
+        ip: context.ip ?? null,
+        expiresAt: new Date(now.getTime() + 5 * 60 * 1000),
+        lastActiveAt: now,
+        revokedAt: null,
+        createdAt: now,
+      },
+      currentUser: toCurrentUser(userContext),
+      via: 'wechat_clawbot',
+    };
+  }
+
+  /** H5 短链换取的正式浏览器会话（clientType=h5），复用统一 cookie/CSRF 机制。 */
+  async issueH5Session(
+    tenantId: string,
+    userId: string,
+    context: { ip?: string; deviceInfo?: string; traceId?: string } = {},
+  ): Promise<{ auth: AuthContext; sessionToken: string; csrfToken: string }> {
+    const userContext = await this.repository.getUserContext(tenantId, userId);
+    if (!userContext) {
+      throw new AppException(ERROR_CODES.AUTH_FORBIDDEN, '通道用户不存在或已停用', 403);
+    }
+    if (
+      userContext.tenant.status !== 'active' ||
+      userContext.user.status !== 'active' ||
+      userContext.user.isServiceAccount
+    ) {
+      throw new AppException(ERROR_CODES.AUTH_FORBIDDEN, '账号不可用，请联系管理员', 403);
+    }
+    const sessionToken = randomToken();
+    const csrfToken = randomToken();
+    const session = await this.repository.createSession({
+      tenantId,
+      userId,
+      tokenHash: hashToken(sessionToken),
+      clientType: 'h5',
+      deviceInfo: context.deviceInfo ?? 'openclaw-wechat',
+      ip: context.ip,
+      expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+    });
+    await this.audit.tryRecord({
+      tenantId,
+      userId,
+      channel: 'h5',
+      action: 'auth.channel.h5_login',
+      targetType: 'user',
+      targetId: userId,
+      detail: { source: 'wechat_clawbot' },
+      result: 'ok',
+      ip: context.ip,
+      traceId: context.traceId,
+    });
+    return {
+      auth: {
+        user: userContext.user,
+        tenant: userContext.tenant,
+        session,
+        currentUser: toCurrentUser(userContext),
+        via: 'cookie',
+        csrfToken,
+      },
+      sessionToken,
+      csrfToken,
     };
   }
 

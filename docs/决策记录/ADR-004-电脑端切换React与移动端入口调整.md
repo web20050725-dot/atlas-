@@ -59,7 +59,7 @@
 
 - OpenClaw Gateway 负责微信扫码登录、iLink API 调用、媒体上传下载、账户监控与消息收发。
 - **只借用微信通道能力**：Atlas 不使用 OpenClaw 的 Agent、模型、技能、记忆或插件生态，不把 Atlas 的对话编排、权限、业务路由、消息卡片与审计托管给 OpenClaw；OpenClaw 仅作为微信通道网关。
-- Atlas 侧新增 `modules/channel/adapters/openclaw`，通过 OpenClaw Gateway 的本地 API / 回调收发消息，**不在 `atlas-worker` 内重复实现 iLink 长轮询**。
+- Atlas 侧新增 `apps/server/src/modules/channel/openclaw`，通过 OpenClaw Gateway 的本地 API / 回调收发消息，**不在 `atlas-worker` 内重复实现 iLink 长轮询**。
 - OpenClaw Gateway 以 sidecar 或宿主机进程方式部署，仅内网可达，不直接暴露公网；Atlas 通过共享密钥 / HMAC 校验回调。
 - **版本策略**：OpenClaw Gateway 与 `@tencent-weixin/openclaw-weixin` 默认跟随上游最新稳定版，不锁定具体版本号；部署清单记录实际安装版本，升级后按 `CHAN-T01` 回归。
 - OpenClaw 账户 token 由 OpenClaw 状态目录管理；Atlas 仅在 `user_identities.credentials_enc` 保存加密的账户引用或必要的凭据，不落明文。
@@ -101,7 +101,7 @@
 1. **OpenClaw 版本跟随**：默认使用上游最新稳定版，不锁定具体版本号；部署清单记录实际安装版本，升级后跑通扫码、收发、媒体、断线重连四项回归。
 2. **能力边界**：只借用 OpenClaw 的微信通道接入能力；不使用其 Agent、模型、技能、记忆或插件生态，Atlas 智能体与业务逻辑不迁移到 OpenClaw。
 3. **凭据边界**：Atlas 不复制 OpenClaw 的明文 token；如必须托管，使用 `ATLAS_MASTER_KEY` 派生的 AES-256-GCM 加密。
-4. **网络边界**：OpenClaw Gateway 只允许 `atlas-server` / `atlas-worker` 访问，禁止公网直接访问；回调必须验签与时间窗校验。
+4. **网络边界**：OpenClaw Gateway 只允许 `atlas-server` 访问，禁止公网直接访问；入站回调必须验签与时间窗校验，`atlas-worker` 不直接连接 Gateway。
 5. **降级**：OpenClaw 不可用时，微信入口降级为企业微信 / 公众号 / 小程序订阅消息；平台核心表单、审批、看板不受影响。
 6. **小程序延后**：WP-19 最后交付，但 H5 详情页必须先满足 OpenClaw 卡片跳转；不得以“小程序未做”为由阻塞 P0 审批链路。
 
