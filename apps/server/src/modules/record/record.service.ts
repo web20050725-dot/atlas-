@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { and, count, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import * as XLSX from 'xlsx';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
@@ -17,7 +17,7 @@ import type { Database } from '../../common/db/db';
 import { appendDomainEvent } from '../../common/events/domain-event-bus';
 import { withTenantTransaction, type TenantTx } from '../../common/db/tenant-context';
 import { recordLines, records } from '../../common/db/schema/meta';
-import { flowInstances } from '../../common/db/schema/flow';
+import { flowInstances, flowTasks } from '../../common/db/schema/flow';
 import { assertPermission, hasPermission } from '../../common/auth/permissions';
 import type { AuthContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
@@ -25,6 +25,7 @@ import { IamService } from '../iam/iam.service';
 import { MetaRepository } from '../meta/meta.repository';
 import { PermissionCacheService } from '../../common/security/permission-cache.service';
 import { RecordRepository } from './record.repository';
+import { FlowService } from '../flow/flow.service';
 import {
   applyFieldDefaults,
   bucketKeyFor,
@@ -103,6 +104,7 @@ export class RecordService {
     @Inject(IamService) private readonly iam: IamService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(PermissionCacheService) private readonly cache: PermissionCacheService,
+    @Inject(forwardRef(() => FlowService)) private readonly flow: FlowService,
   ) {}
 
   async query(auth: AuthContext, objectCode: string, input: RecordQueryInput) {
@@ -126,10 +128,22 @@ export class RecordService {
   }
 
   async getDetail(auth: AuthContext, objectCode: string, id: string) {
-    const { object, schema } = await this.loadObject(auth, objectCode, true);
-    this.assertPermission(auth, object, 'read');
+    const { schema } = await this.loadObject(auth, objectCode, true);
+    const canRead = hasPermission(auth.currentUser, `obj:${objectCode}:read`);
+    const flowParticipant = canRead ? false : await this.hasFlowTaskAccess(auth, id);
+    if (!canRead && !flowParticipant) {
+      throw new AppException(
+        ERROR_CODES.IAM_FORBIDDEN,
+        `缺少功能权限：obj:${objectCode}:read`,
+        403,
+        { permission: `obj:${objectCode}:read` },
+      );
+    }
     const fieldAccess = await this.getFieldAccess(auth, objectCode);
-    const row = await this.loadRecordWithScope(auth, objectCode, id);
+    const row = flowParticipant
+      ? await this.repository.findRecord(auth.tenant.id, objectCode, id)
+      : await this.loadRecordWithScope(auth, objectCode, id);
+    if (!row) throw new AppException(ERROR_CODES.NOT_FOUND, '记录不存在', 404);
     return this.describeRecord(auth, schema, row, fieldAccess);
   }
 
@@ -218,6 +232,14 @@ export class RecordService {
             ownerOrgId,
           },
         });
+        if (input.submit && object.flowCode) {
+          await this.flow.startForRecordInTx(tx, auth, {
+            flowCode: object.flowCode,
+            recordId,
+            objectCode,
+            starterChoices: input.starterChoices,
+          });
+        }
       },
       this.db,
     );
@@ -226,7 +248,6 @@ export class RecordService {
       serialNo,
       title,
     });
-    // WP-10 接入后：submit=true 且 object.flowCode 时在同一事务内发起流程实例。
     return this.getDetail(auth, objectCode, recordId);
   }
 
@@ -809,6 +830,137 @@ export class RecordService {
     const created = await this.create(auth, objectCode, input);
     await this.cache.set(key, { recordId: created.id }, 24 * 3600);
     return created;
+  }
+
+  /**
+   * 审批办理节点写入字段：仅允许流程节点声明的必填字段，绕过审批人自身的字段写权限，
+   * 但仍执行表单校验、公式重算、唯一性检查与乐观锁更新。
+   */
+  async applyFlowPatchInTx(
+    tx: TenantTx,
+    auth: AuthContext,
+    objectCode: string,
+    recordId: string,
+    patch: Record<string, unknown>,
+    requiredFields: readonly string[],
+  ): Promise<{ version: number; data: Record<string, unknown> }> {
+    const { object, schema } = await this.loadObject(auth, objectCode, true);
+    if (object.status !== 'active') {
+      throw new AppException(ERROR_CODES.META_VALIDATION_FAILED, '已归档业务对象禁止修改记录', 409);
+    }
+    const row = await this.repository.lockRecordInTx(tx, auth.tenant.id, recordId);
+    if (!row) throw new AppException(ERROR_CODES.NOT_FOUND, '记录不存在', 404);
+
+    const allowed = new Set(requiredFields);
+    const cleaned = stripUnknownFields(schema, patch);
+    const outside = Object.keys(cleaned).filter((field) => !allowed.has(field));
+    if (outside.length > 0) {
+      throw new AppException(
+        ERROR_CODES.IAM_FIELD_READONLY,
+        '办理节点只能填写节点声明的必填字段',
+        403,
+        { fields: outside },
+      );
+    }
+    const computed = new Set(
+      schema.fields
+        .filter(
+          (field) => field.type === 'formula' || field.type === 'rollup' || field.type === 'lookup',
+        )
+        .map((field) => field.code),
+    );
+    const hidden = new Set(
+      schema.fields
+        .filter(
+          (field) =>
+            field.hidden === true ||
+            (field as FieldDefinition & { status?: string }).status === 'hidden',
+        )
+        .map((field) => field.code),
+    );
+    const blocked = Object.keys(cleaned).filter(
+      (field) => computed.has(field) || hidden.has(field),
+    );
+    if (blocked.length > 0) {
+      throw new AppException(ERROR_CODES.IAM_FIELD_READONLY, '字段不允许由办理节点写入', 403, {
+        fields: blocked,
+      });
+    }
+
+    const lines = await this.repository.listLinesInTx(tx, auth.tenant.id, recordId);
+    const subtables: SubtableData = {};
+    for (const line of lines) (subtables[line.subtableCode] ??= []).push(line.data);
+    const runtime = buildRuntimeContext(
+      { id: auth.currentUser.id, name: auth.currentUser.name },
+      row.ownerOrgId,
+    );
+    const prepared: PreparedWrite = {
+      data: { ...row.data, ...cleaned },
+      subtables,
+    };
+    await this.validatePrepared(auth, object, schema, prepared, recordId, runtime);
+    for (const field of requiredFields) {
+      const value = prepared.data[field];
+      if (
+        value === undefined ||
+        value === null ||
+        value === '' ||
+        (Array.isArray(value) && value.length === 0)
+      ) {
+        throw new AppException(
+          ERROR_CODES.META_VALIDATION_FAILED,
+          `办理节点必填字段 ${field} 未填写`,
+          400,
+          {
+            field,
+          },
+        );
+      }
+    }
+
+    const [updated] = await tx
+      .update(records)
+      .set({
+        data: prepared.data,
+        version: row.version + 1,
+        updatedBy: auth.currentUser.id,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(records.tenantId, auth.tenant.id), eq(records.id, recordId)))
+      .returning();
+    if (!updated) {
+      throw new AppException(ERROR_CODES.INTERNAL_ERROR, '办理字段写入失败', 500);
+    }
+    await this.repository.insertHistory(tx, {
+      tenantId: auth.tenant.id,
+      recordId,
+      actorId: auth.currentUser.id,
+      action: 'flow_patch',
+      diffJson: diffObjects(row.data, prepared.data),
+    });
+    await appendDomainEvent(tx, {
+      tenantId: auth.tenant.id,
+      eventType: 'record.updated',
+      aggregateType: 'record',
+      aggregateId: recordId,
+      payload: { objectCode, recordId, source: 'flow_handle', version: updated.version },
+    });
+    return { version: updated.version, data: prepared.data };
+  }
+
+  private async hasFlowTaskAccess(auth: AuthContext, recordId: string): Promise<boolean> {
+    const rows = await this.db
+      .select({ id: flowTasks.id })
+      .from(flowTasks)
+      .where(
+        and(
+          eq(flowTasks.tenantId, auth.tenant.id),
+          eq(flowTasks.recordId, recordId),
+          eq(flowTasks.assigneeId, auth.currentUser.id),
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
   }
 
   private async prepareWrite(

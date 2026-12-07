@@ -7,6 +7,7 @@ import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { ConfigModule } from './modules/config/config.module';
 import { FileModule } from './modules/file/file.module';
+import { FlowModule } from './modules/flow/flow.module';
 import { HealthModule } from './modules/health/health.module';
 import { IamModule } from './modules/iam/iam.module';
 import { MetaModule } from './modules/meta/meta.module';
@@ -71,6 +72,7 @@ import { SystemModule } from './modules/system/system.module';
     IamModule,
     ConfigModule,
     FileModule,
+    FlowModule,
     MetaModule,
     RecordModule,
     SystemModule,

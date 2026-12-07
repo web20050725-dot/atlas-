@@ -45,6 +45,16 @@ export class RecordRepository {
     return rows[0] ?? null;
   }
 
+  async lockRecordInTx(tx: TenantTx, tenantId: string, id: string) {
+    const rows = await tx
+      .select()
+      .from(records)
+      .where(and(eq(records.tenantId, tenantId), eq(records.id, id), isNull(records.deletedAt)))
+      .limit(1)
+      .for('update');
+    return rows[0] ?? null;
+  }
+
   async listLines(tenantId: string, recordId: string) {
     return this.db
       .select()

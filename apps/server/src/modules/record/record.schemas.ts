@@ -27,6 +27,7 @@ export const recordCreateSchema = z.object({
   data: z.record(z.unknown()).default({}),
   subtables: z.record(z.array(z.record(z.unknown())).max(1000)).optional(),
   submit: z.boolean().default(false),
+  starterChoices: z.record(z.array(uuidSchema).max(50)).optional(),
 });
 
 export const recordUpdateSchema = z.object({

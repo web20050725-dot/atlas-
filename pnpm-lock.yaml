@@ -32,6 +32,9 @@ importers:
       '@atlas/expr':
         specifier: workspace:*
         version: link:../../packages/expr
+      '@atlas/flow-core':
+        specifier: workspace:*
+        version: link:../../packages/flow-core
       '@atlas/form-core':
         specifier: workspace:*
         version: link:../../packages/form-core
