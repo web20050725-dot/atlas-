@@ -33,7 +33,7 @@ async function bootstrap(): Promise<void> {
     new FastifyAdapter({ trustProxy: true }),
   );
   await app.register(multipart, {
-    limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 10 },
+    limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 10 },
   });
 
   const fastify = app.getHttpAdapter().getInstance() as unknown as TraceFastify;

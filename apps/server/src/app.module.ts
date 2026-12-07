@@ -6,6 +6,7 @@ import { SecurityModule } from './common/security/security.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { ConfigModule } from './modules/config/config.module';
+import { FileModule } from './modules/file/file.module';
 import { HealthModule } from './modules/health/health.module';
 import { IamModule } from './modules/iam/iam.module';
 import { OpenApiModule } from './modules/openapi/openapi.module';
@@ -67,6 +68,7 @@ import { SystemModule } from './modules/system/system.module';
     OrgModule,
     IamModule,
     ConfigModule,
+    FileModule,
     SystemModule,
     OpenApiModule,
     HealthModule,
