@@ -517,8 +517,14 @@ export class AuthRepository {
           'kb:read:public',
           'kb:read:production',
         ],
-        team_leader: ['org:tree:read', 'org:user:read', 'kb:read:public', 'kb:read:production'],
-        staff: ['org:tree:read', 'kb:read:public'],
+        team_leader: [
+          'org:tree:read',
+          'org:user:read',
+          'kb:read:public',
+          'kb:read:production',
+          'report:dashboard:read',
+        ],
+        staff: ['org:tree:read', 'kb:read:public', 'report:dashboard:read'],
       };
       const permissionValues = roleRows.flatMap((role) =>
         (permissionSeeds[role.code] ?? []).map((permCode) => ({

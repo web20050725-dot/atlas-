@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前处于 **M2 · 业务引擎**，WP-01 脚手架、WP-02 数据底座、WP-03 条件/卡片共享包、WP-04 表单/流程/变更集共享包、WP-05 认证/审计、WP-06 组织/人员、WP-07 权限/变更集配置引擎、WP-08 文件服务、WP-09 元数据/业务记录引擎、WP-10 审批流运行时引擎、WP-11 Worker/自动化引擎与 WP-12 通知中心/多通道路由已完成。
+企业 / 工厂一体化可配置管理平台。当前处于 **M2 · 业务引擎**，WP-01 脚手架、WP-02 数据底座、WP-03 条件/卡片共享包、WP-04 表单/流程/变更集共享包、WP-05 认证/审计、WP-06 组织/人员、WP-07 权限/变更集配置引擎、WP-08 文件服务、WP-09 元数据/业务记录引擎、WP-10 审批流运行时引擎、WP-11 Worker/自动化引擎、WP-12 通知中心/多通道路由与 WP-13 报表/看板引擎已完成。
 
 ## 技术栈
 
@@ -77,6 +77,13 @@ pnpm dev
 - 未注册适配器的通道记录 `skipped`（`CHANNEL_NOT_READY`），不会伪造发送成功；OpenClaw 微信适配器由 WP-15 接入。
 - worker 每 60 秒扫描 `notification_deliveries.next_attempt_at` 到期的 `pending` 投递，重试并继续降级。
 
+## 报表与看板基线
+
+- 看板读取要求 `report:dashboard:read`；`dashboards.role_ids` 为空表示全员可见，非空时与用户生效角色取交集，`super_admin` 可见全部。看板写入仍统一走 `dashboard.upsert` 变更集。
+- `POST /api/v1/reports/query` 支持最多 3 个维度、1–6 个指标、`day/week/month/quarter/year` 时间粒度、日期范围与条件 AST；任何查询都强制拼接数据范围 SQL，并对维度/指标/筛选/日期字段执行字段权限校验。
+- 聚合结果按 `limit` 返回（默认 500、最大 2000），同时返回列元数据、`truncated` 与 `elapsedMs`；10 万条记录、近 30 天按产线分组场景的 P95 目标为 < 1000 ms。
+- `team_leader` / `staff` 内置角色默认拥有 `report:dashboard:read`，保证员工工作台可读取被授权看板；图表渲染与拖拽设计器由 WP-17 / WP-18 交付。
+
 ## 认证基线
 
 - 密码统一使用 `argon2id`（64 MB / 3 次 / 并行 1），首次登录强制改密。
@@ -105,7 +112,7 @@ pnpm test
 pnpm build
 ```
 
-四个命令必须全部通过；当前全仓 190 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
+四个命令必须全部通过；当前全仓 195 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
 
 ## 约定
 

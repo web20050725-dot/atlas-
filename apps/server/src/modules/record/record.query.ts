@@ -3,7 +3,7 @@ import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import type { FieldDefinition } from '@atlas/form-core';
 
 const MAX_FILTER_DEPTH = 12;
-const COLUMN_FIELDS = new Set([
+export const RECORD_COLUMN_FIELDS = new Set([
   'id',
   'title',
   'serial_no',
@@ -43,7 +43,7 @@ export function fieldExpression(
 ): SQL {
   assertAlias(alias);
   assertFieldName(field);
-  if (COLUMN_FIELDS.has(field)) return sql.raw(`${alias}.${field}`);
+  if (RECORD_COLUMN_FIELDS.has(field)) return sql.raw(`${alias}.${field}`);
   if (!fieldDef) {
     throw new AppException(ERROR_CODES.META_VALIDATION_FAILED, `未知查询字段：${field}`, 400);
   }
@@ -104,11 +104,11 @@ export function compileRecordFilter(ast: unknown, context: FilterContext, depth 
     throw new AppException(ERROR_CODES.META_VALIDATION_FAILED, '筛选条件缺少字段或运算符', 400);
   }
   assertFieldName(field);
-  if (!COLUMN_FIELDS.has(field) && !context.fields.has(field)) {
+  if (!RECORD_COLUMN_FIELDS.has(field) && !context.fields.has(field)) {
     throw new AppException(ERROR_CODES.META_VALIDATION_FAILED, `未知查询字段：${field}`, 400);
   }
   const column = fieldExpression(field, context.fields.get(field), context.alias);
-  const rawColumn = COLUMN_FIELDS.has(field)
+  const rawColumn = RECORD_COLUMN_FIELDS.has(field)
     ? column
     : sql.raw(`${context.alias ?? 'records'}.data->>'${field}'`);
 
@@ -202,7 +202,7 @@ export function compileRecordSort(
 ): SQL[] {
   return sorts.map((sort) => {
     assertFieldName(sort.field);
-    if (!COLUMN_FIELDS.has(sort.field) && !context.fields.has(sort.field)) {
+    if (!RECORD_COLUMN_FIELDS.has(sort.field) && !context.fields.has(sort.field)) {
       throw new AppException(
         ERROR_CODES.META_VALIDATION_FAILED,
         `未知排序字段：${sort.field}`,
