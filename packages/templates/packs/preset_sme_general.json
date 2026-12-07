@@ -1,0 +1,64 @@
+{
+  "code": "preset_sme_general",
+  "name": "通用中小企业预设",
+  "version": "1.0.0",
+  "category": "preset",
+  "description": "公司→行政人事/财务/销售/业务部，预装请假、报销、采购申请、工单、用印与管理看板。",
+  "orgTypes": [
+    {
+      "code": "company",
+      "name": "公司",
+      "allowedParents": null
+    },
+    {
+      "code": "department",
+      "name": "部门",
+      "allowedParents": ["company"]
+    }
+  ],
+  "orgUnits": [
+    {
+      "code": "hq",
+      "name": "公司总部",
+      "typeCode": "company",
+      "parentCode": null,
+      "sort": 0
+    },
+    {
+      "code": "dept_admin_hr",
+      "name": "行政人事部",
+      "typeCode": "department",
+      "parentCode": "hq",
+      "sort": 10
+    },
+    {
+      "code": "dept_finance",
+      "name": "财务部",
+      "typeCode": "department",
+      "parentCode": "hq",
+      "sort": 20
+    },
+    {
+      "code": "dept_sales",
+      "name": "销售部",
+      "typeCode": "department",
+      "parentCode": "hq",
+      "sort": 30
+    },
+    {
+      "code": "dept_business",
+      "name": "业务部",
+      "typeCode": "department",
+      "parentCode": "hq",
+      "sort": 40
+    }
+  ],
+  "includes": [
+    "office_leave",
+    "office_expense",
+    "office_purchase_req",
+    "office_ticket",
+    "office_seal",
+    "dashboard_office_default"
+  ]
+}

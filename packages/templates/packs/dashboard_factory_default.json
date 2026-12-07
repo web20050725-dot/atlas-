@@ -1,0 +1,213 @@
+{
+  "code": "dashboard_factory_default",
+  "name": "工厂车间看板",
+  "version": "1.0.0",
+  "category": "dashboard",
+  "description": "今日产量、产线对比、近 7 天不良率、进行中工单与设备停机统计，支持大屏轮播。",
+  "requires": ["factory_production"],
+  "dashboards": [
+    {
+      "code": "dash_factory_default",
+      "name": "工厂车间看板",
+      "isScreen": true,
+      "roleCodes": ["workshop_manager", "planner", "gm"],
+      "layout": {
+        "version": 1,
+        "title": "工厂车间看板",
+        "rotationSeconds": 30,
+        "widgets": [
+          {
+            "id": "w_output_today",
+            "type": "metric",
+            "title": "今日总产量",
+            "span": 6,
+            "query": {
+              "objectCode": "mfg_production_report",
+              "metrics": [
+                {
+                  "op": "sum",
+                  "field": "good_qty",
+                  "alias": "value"
+                }
+              ],
+              "dateRange": {
+                "field": "report_date",
+                "from": "{{$today}}",
+                "to": "{{$today}}"
+              }
+            }
+          },
+          {
+            "id": "w_plan_attainment",
+            "type": "metric",
+            "title": "今日计划达成率",
+            "span": 6,
+            "query": {
+              "objectCode": "mfg_work_order",
+              "metrics": [
+                {
+                  "op": "avg",
+                  "field": "completion_rate",
+                  "alias": "value"
+                }
+              ],
+              "filterAst": {
+                "op": "eq",
+                "field": "status",
+                "value": "in_progress"
+              }
+            }
+          },
+          {
+            "id": "w_line_output",
+            "type": "bar",
+            "title": "各产线今日产量",
+            "span": 12,
+            "query": {
+              "objectCode": "mfg_production_report",
+              "dimensions": [
+                {
+                  "field": "line",
+                  "alias": "line"
+                }
+              ],
+              "metrics": [
+                {
+                  "op": "sum",
+                  "field": "good_qty",
+                  "alias": "qty"
+                }
+              ],
+              "dateRange": {
+                "field": "report_date",
+                "from": "{{$today}}",
+                "to": "{{$today}}"
+              }
+            }
+          },
+          {
+            "id": "w_defect_trend",
+            "type": "line",
+            "title": "近 7 天不良率趋势",
+            "span": 12,
+            "query": {
+              "objectCode": "mfg_production_report",
+              "dimensions": [
+                {
+                  "field": "report_date",
+                  "bucket": "day",
+                  "alias": "day"
+                }
+              ],
+              "metrics": [
+                {
+                  "op": "avg",
+                  "field": "defect_rate",
+                  "alias": "rate"
+                }
+              ],
+              "dateRange": {
+                "field": "report_date",
+                "from": "{{$last7Days}}",
+                "to": "{{$today}}"
+              }
+            }
+          },
+          {
+            "id": "w_defect_reason",
+            "type": "pie",
+            "title": "不良原因分布",
+            "span": 12,
+            "query": {
+              "objectCode": "mfg_production_report",
+              "dimensions": [
+                {
+                  "field": "defect_reasons",
+                  "alias": "reason"
+                }
+              ],
+              "metrics": [
+                {
+                  "op": "count",
+                  "alias": "count"
+                }
+              ],
+              "dateRange": {
+                "field": "report_date",
+                "from": "{{$last7Days}}",
+                "to": "{{$today}}"
+              }
+            }
+          },
+          {
+            "id": "w_work_order_progress",
+            "type": "table",
+            "title": "进行中生产工单进度",
+            "span": 24,
+            "query": {
+              "objectCode": "mfg_work_order",
+              "dimensions": [
+                {
+                  "field": "work_order_no",
+                  "alias": "work_order_no"
+                },
+                {
+                  "field": "product_id",
+                  "alias": "product"
+                },
+                {
+                  "field": "line",
+                  "alias": "line"
+                },
+                {
+                  "field": "plan_qty",
+                  "alias": "plan_qty"
+                },
+                {
+                  "field": "completed_qty",
+                  "alias": "completed_qty"
+                },
+                {
+                  "field": "completion_rate",
+                  "alias": "completion_rate"
+                }
+              ],
+              "metrics": [
+                {
+                  "op": "count",
+                  "alias": "count"
+                }
+              ],
+              "filterAst": {
+                "op": "eq",
+                "field": "status",
+                "value": "in_progress"
+              }
+            }
+          },
+          {
+            "id": "w_downtime",
+            "type": "metric",
+            "title": "今日设备停机时长(小时)",
+            "span": 6,
+            "query": {
+              "objectCode": "mfg_downtime",
+              "metrics": [
+                {
+                  "op": "sum",
+                  "field": "duration_hours",
+                  "alias": "value"
+                }
+              ],
+              "dateRange": {
+                "field": "start_at",
+                "from": "{{$today}}",
+                "to": "{{$today}}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

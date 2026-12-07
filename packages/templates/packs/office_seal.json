@@ -1,0 +1,287 @@
+{
+  "code": "office_seal",
+  "name": "用印申请",
+  "version": "1.0.0",
+  "category": "office",
+  "description": "公章/合同章/财务章用印申请，部门负责人审批，行政办理并拍照留档。",
+  "requires": ["org_office_base"],
+  "objects": [
+    {
+      "code": "office_seal",
+      "name": "用印申请",
+      "groupName": "企业办公",
+      "icon": "stamp",
+      "schema": {
+        "titleTemplate": "{title} · {seal_type}用印申请",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "applicant",
+            "name": "申请人",
+            "type": "user",
+            "required": true,
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "dept",
+            "name": "所属部门",
+            "type": "org",
+            "required": true,
+            "config": {
+              "defaultCurrentOrg": true
+            }
+          },
+          {
+            "code": "apply_date",
+            "name": "申请日期",
+            "type": "date",
+            "required": true,
+            "config": {
+              "defaultToday": true
+            }
+          },
+          {
+            "code": "seal_type",
+            "name": "印章类型",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "company",
+                  "label": "公章"
+                },
+                {
+                  "value": "contract",
+                  "label": "合同章"
+                },
+                {
+                  "value": "finance",
+                  "label": "财务章"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "doc_name",
+            "name": "文件名称",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "copies",
+            "name": "份数",
+            "type": "number",
+            "required": true,
+            "config": {
+              "precision": 0,
+              "min": 1
+            }
+          },
+          {
+            "code": "attachment",
+            "name": "文件附件",
+            "type": "file",
+            "config": {
+              "maxCount": 3
+            }
+          },
+          {
+            "code": "purpose",
+            "name": "用途",
+            "type": "textarea",
+            "required": true
+          },
+          {
+            "code": "seal_time",
+            "name": "用印时间",
+            "type": "datetime"
+          },
+          {
+            "code": "seal_photo",
+            "name": "用印拍照留档",
+            "type": "image",
+            "config": {
+              "maxCount": 3
+            }
+          },
+          {
+            "code": "biz_status",
+            "name": "业务状态",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "draft",
+                  "label": "草稿"
+                },
+                {
+                  "value": "processing",
+                  "label": "审批中"
+                },
+                {
+                  "value": "approved",
+                  "label": "已审批"
+                },
+                {
+                  "value": "sealed",
+                  "label": "已用印"
+                },
+                {
+                  "value": "rejected",
+                  "label": "已驳回"
+                }
+              ]
+            },
+            "required": true
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "applicant",
+                "dept",
+                "apply_date",
+                "seal_type",
+                "doc_name",
+                "copies",
+                "attachment",
+                "purpose",
+                "seal_time",
+                "seal_photo",
+                "biz_status"
+              ]
+            }
+          ]
+        },
+        "indexes": ["seal_type", "biz_status"]
+      },
+      "flowCode": "office_seal_flow"
+    }
+  ],
+  "flows": [
+    {
+      "code": "office_seal_flow",
+      "name": "用印审批流",
+      "objectCode": "office_seal",
+      "definition": {
+        "root": {
+          "id": "seal_start",
+          "type": "start",
+          "name": "发起",
+          "next": {
+            "id": "seal_manager",
+            "type": "approve",
+            "name": "部门负责人审批",
+            "assigneeStrategy": {
+              "type": "direct_manager",
+              "level": 1
+            },
+            "multiMode": "or",
+            "emptyStrategy": "skip",
+            "next": {
+              "id": "seal_admin",
+              "type": "handle",
+              "name": "行政用印办理",
+              "assigneeStrategy": {
+                "type": "role",
+                "roleCodes": ["admin_staff"]
+              },
+              "emptyStrategy": "skip",
+              "requiredFields": ["seal_time", "seal_photo"],
+              "next": {
+                "id": "seal_end",
+                "type": "end",
+                "name": "结束"
+              }
+            }
+          }
+        },
+        "settings": {
+          "allowWithdraw": true,
+          "withdrawRule": "before_first_approve",
+          "autoApproveIfSameAsStarter": true,
+          "dedupeConsecutiveApprover": true,
+          "notifyStarterOnApprove": true
+        }
+      }
+    }
+  ],
+  "permissions": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_seal",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "manager",
+      "objectCode": "office_seal",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "office_seal",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "office_seal",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "gm",
+      "objectCode": "office_seal",
+      "actions": ["read", "export", "print"]
+    },
+    {
+      "roleCode": "admin_staff",
+      "objectCode": "office_seal",
+      "actions": ["read", "write", "export", "print"]
+    }
+  ],
+  "dataScopes": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_seal",
+      "scopeType": "self"
+    },
+    {
+      "roleCode": "manager",
+      "objectCode": "office_seal",
+      "scopeType": "dept"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "office_seal",
+      "scopeType": "dept"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "office_seal",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "gm",
+      "objectCode": "office_seal",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "admin_staff",
+      "objectCode": "office_seal",
+      "scopeType": "all"
+    }
+  ]
+}

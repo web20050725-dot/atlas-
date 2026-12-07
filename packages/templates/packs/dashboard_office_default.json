@@ -1,0 +1,131 @@
+{
+  "code": "dashboard_office_default",
+  "name": "企业管理看板",
+  "version": "1.0.0",
+  "category": "dashboard",
+  "description": "待审批积压、本月报销、采购总额与工单按时解决率。",
+  "requires": ["office_expense", "office_purchase_req", "office_ticket"],
+  "dashboards": [
+    {
+      "code": "dash_office_default",
+      "name": "企业管理看板",
+      "isScreen": false,
+      "roleCodes": ["manager", "gm", "finance"],
+      "layout": {
+        "version": 1,
+        "title": "企业管理看板",
+        "widgets": [
+          {
+            "id": "w_pending",
+            "type": "metric",
+            "title": "待审批积压",
+            "span": 6,
+            "query": {
+              "objectCode": "office_expense",
+              "metrics": [
+                {
+                  "op": "count",
+                  "alias": "value"
+                }
+              ],
+              "filterAst": {
+                "op": "eq",
+                "field": "flow_status",
+                "value": "running"
+              }
+            }
+          },
+          {
+            "id": "w_expense_month",
+            "type": "metric",
+            "title": "本月报销总额",
+            "span": 6,
+            "query": {
+              "objectCode": "office_expense",
+              "metrics": [
+                {
+                  "op": "sum",
+                  "field": "total_amount",
+                  "alias": "value"
+                }
+              ],
+              "dateRange": {
+                "field": "expense_date",
+                "from": "{{$monthStart}}",
+                "to": "{{$today}}"
+              }
+            }
+          },
+          {
+            "id": "w_expense_by_dept",
+            "type": "bar",
+            "title": "本月报销（按部门）",
+            "span": 12,
+            "query": {
+              "objectCode": "office_expense",
+              "dimensions": [
+                {
+                  "field": "dept",
+                  "alias": "dept"
+                }
+              ],
+              "metrics": [
+                {
+                  "op": "sum",
+                  "field": "total_amount",
+                  "alias": "amount"
+                }
+              ],
+              "dateRange": {
+                "field": "expense_date",
+                "from": "{{$monthStart}}",
+                "to": "{{$today}}"
+              }
+            }
+          },
+          {
+            "id": "w_purchase_month",
+            "type": "metric",
+            "title": "本月采购总额",
+            "span": 6,
+            "query": {
+              "objectCode": "office_purchase_req",
+              "metrics": [
+                {
+                  "op": "sum",
+                  "field": "total_amount",
+                  "alias": "value"
+                }
+              ],
+              "dateRange": {
+                "field": "created_at",
+                "from": "{{$monthStart}}",
+                "to": "{{$today}}"
+              }
+            }
+          },
+          {
+            "id": "w_ticket_sla",
+            "type": "metric",
+            "title": "工单按时解决率",
+            "span": 6,
+            "query": {
+              "objectCode": "office_ticket",
+              "metrics": [
+                {
+                  "op": "count",
+                  "alias": "value"
+                }
+              ],
+              "filterAst": {
+                "op": "eq",
+                "field": "biz_status",
+                "value": "accepted"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

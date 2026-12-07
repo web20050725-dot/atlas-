@@ -278,6 +278,10 @@ const atomicOpSchemas = [
     patch: patchSchema,
   }),
   z.object({
+    op: z.literal('flow.archive'),
+    code: codeSchema,
+  }),
+  z.object({
     op: z.literal('automation.upsert'),
     code: codeSchema,
     name: z.string().trim().min(1).max(100),
@@ -300,6 +304,10 @@ const atomicOpSchemas = [
     isScreen: z.boolean().optional(),
     roleCodes: z.array(codeSchema).optional(),
     layout: z.record(z.unknown()),
+  }),
+  z.object({
+    op: z.literal('dashboard.remove'),
+    code: codeSchema,
   }),
   z.object({
     op: z.literal('template.install'),

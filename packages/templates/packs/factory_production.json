@@ -1,0 +1,2751 @@
+{
+  "code": "factory_production",
+  "name": "工厂生产与报工",
+  "version": "1.0.0",
+  "category": "factory",
+  "description": "产品、工艺路线、设备、生产计划、工单、派工、三档报工、质检、质量异常、停机与点检全链路。",
+  "requires": ["org_factory_base", "office_ticket"],
+  "params": [
+    {
+      "code": "report_level",
+      "name": "报工精细度",
+      "type": "select",
+      "options": ["simple", "standard", "detailed"],
+      "default": "standard"
+    },
+    {
+      "code": "need_leader_approve",
+      "name": "产量上报是否需班组长确认",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "code": "defect_alert_rate",
+      "name": "不良率预警阈值(%)",
+      "type": "number",
+      "default": 3
+    }
+  ],
+  "objects": [
+    {
+      "code": "mfg_material",
+      "name": "物料档案",
+      "groupName": "工厂生产",
+      "icon": "boxes",
+      "schema": {
+        "titleTemplate": "{material_code} · {title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "物料名称",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "material_code",
+            "name": "物料编码",
+            "type": "text",
+            "required": true,
+            "unique": true,
+            "config": {
+              "scanEnabled": true
+            }
+          },
+          {
+            "code": "spec",
+            "name": "规格型号",
+            "type": "text"
+          },
+          {
+            "code": "category",
+            "name": "类别",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "raw",
+                  "label": "原料"
+                },
+                {
+                  "value": "semi",
+                  "label": "半成品"
+                },
+                {
+                  "value": "finished",
+                  "label": "成品"
+                },
+                {
+                  "value": "aux",
+                  "label": "辅料"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "unit",
+            "name": "单位",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "safety_stock",
+            "name": "安全库存",
+            "type": "number",
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "物料档案",
+              "columns": 2,
+              "items": [
+                "title",
+                "material_code",
+                "spec",
+                "category",
+                "unit",
+                "safety_stock",
+                "remark"
+              ]
+            }
+          ]
+        },
+        "indexes": ["material_code", "category"]
+      }
+    },
+    {
+      "code": "mfg_product",
+      "name": "产品与工艺路线",
+      "groupName": "工厂生产",
+      "icon": "package",
+      "schema": {
+        "titleTemplate": "{product_code} · {title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "产品名称",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "product_code",
+            "name": "产品编码",
+            "type": "text",
+            "required": true,
+            "unique": true,
+            "config": {
+              "scanEnabled": true
+            }
+          },
+          {
+            "code": "material_id",
+            "name": "关联成品物料",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_material",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "default_line",
+            "name": "默认产线",
+            "type": "text"
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "产品信息",
+              "columns": 2,
+              "items": ["title", "product_code", "material_id", "default_line", "remark"]
+            }
+          ]
+        },
+        "subtables": [
+          {
+            "code": "operations",
+            "name": "工序路线",
+            "fields": [
+              {
+                "code": "seq",
+                "name": "工序号",
+                "type": "number",
+                "required": true,
+                "config": {
+                  "precision": 0
+                }
+              },
+              {
+                "code": "operation_name",
+                "name": "工序名称",
+                "type": "text",
+                "required": true
+              },
+              {
+                "code": "std_hours",
+                "name": "标准工时",
+                "type": "number",
+                "config": {
+                  "precision": 2,
+                  "unit": "小时"
+                }
+              },
+              {
+                "code": "piece_rate",
+                "name": "计件单价",
+                "type": "money",
+                "config": {
+                  "precision": 2
+                }
+              },
+              {
+                "code": "need_qc",
+                "name": "是否需质检",
+                "type": "boolean",
+                "config": {
+                  "trueLabel": "是",
+                  "falseLabel": "否"
+                }
+              }
+            ]
+          }
+        ],
+        "indexes": ["product_code"]
+      }
+    },
+    {
+      "code": "mfg_equipment",
+      "name": "设备台账",
+      "groupName": "工厂生产",
+      "icon": "cog",
+      "schema": {
+        "titleTemplate": "{equipment_code} · {title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "设备名称",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "equipment_code",
+            "name": "设备编号",
+            "type": "text",
+            "required": true,
+            "unique": true,
+            "config": {
+              "scanEnabled": true
+            }
+          },
+          {
+            "code": "model",
+            "name": "型号",
+            "type": "text"
+          },
+          {
+            "code": "workshop",
+            "name": "所属车间",
+            "type": "text"
+          },
+          {
+            "code": "line",
+            "name": "所属产线",
+            "type": "text"
+          },
+          {
+            "code": "equipment_status",
+            "name": "设备状态",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "normal",
+                  "label": "正常"
+                },
+                {
+                  "value": "repair",
+                  "label": "维修中"
+                },
+                {
+                  "value": "off",
+                  "label": "停用"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "owner",
+            "name": "责任人",
+            "type": "user"
+          },
+          {
+            "code": "maintenance_days",
+            "name": "保养周期（天）",
+            "type": "number",
+            "config": {
+              "precision": 0,
+              "min": 1
+            }
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "设备台账",
+              "columns": 2,
+              "items": [
+                "title",
+                "equipment_code",
+                "model",
+                "workshop",
+                "line",
+                "equipment_status",
+                "owner",
+                "maintenance_days",
+                "remark"
+              ]
+            }
+          ]
+        },
+        "indexes": ["equipment_code", "line", "equipment_status"]
+      }
+    },
+    {
+      "code": "mfg_plan",
+      "name": "生产计划",
+      "groupName": "工厂生产",
+      "icon": "calendar-range",
+      "schema": {
+        "titleTemplate": "{title} · 生产计划",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "计划名称",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "customer_order_no",
+            "name": "客户/销售订单号",
+            "type": "text"
+          },
+          {
+            "code": "due_date",
+            "name": "交期",
+            "type": "date",
+            "required": true
+          },
+          {
+            "code": "plan_status",
+            "name": "计划状态",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "draft",
+                  "label": "草稿"
+                },
+                {
+                  "value": "released",
+                  "label": "已下达"
+                },
+                {
+                  "value": "closed",
+                  "label": "已关闭"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": ["title", "customer_order_no", "due_date", "plan_status", "remark"]
+            }
+          ]
+        },
+        "subtables": [
+          {
+            "code": "plan_lines",
+            "name": "计划产品",
+            "fields": [
+              {
+                "code": "product_id",
+                "name": "产品",
+                "type": "relation",
+                "config": {
+                  "targetObject": "mfg_product",
+                  "displayField": "title"
+                },
+                "required": true
+              },
+              {
+                "code": "plan_qty",
+                "name": "计划数量",
+                "type": "number",
+                "required": true,
+                "config": {
+                  "precision": 2,
+                  "min": 0
+                }
+              }
+            ]
+          }
+        ],
+        "indexes": ["due_date", "plan_status"]
+      }
+    },
+    {
+      "code": "mfg_work_order",
+      "name": "生产工单",
+      "groupName": "工厂生产",
+      "icon": "factory",
+      "schema": {
+        "titleTemplate": "{work_order_no} · {title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "工单名称",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "work_order_no",
+            "name": "工单号",
+            "type": "text",
+            "required": true,
+            "unique": true,
+            "config": {
+              "scanEnabled": true
+            }
+          },
+          {
+            "code": "plan_id",
+            "name": "来源计划",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_plan",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "product_id",
+            "name": "产品",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_product",
+              "displayField": "title"
+            },
+            "required": true
+          },
+          {
+            "code": "workshop",
+            "name": "所属车间",
+            "type": "text"
+          },
+          {
+            "code": "line",
+            "name": "所属产线",
+            "type": "text"
+          },
+          {
+            "code": "plan_qty",
+            "name": "计划数量",
+            "type": "number",
+            "required": true,
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "completed_qty",
+            "name": "已完成数量",
+            "type": "number",
+            "config": {
+              "precision": 2,
+              "readonly": true,
+              "defaultValue": "0"
+            }
+          },
+          {
+            "code": "defect_qty",
+            "name": "累计不良数",
+            "type": "number",
+            "config": {
+              "precision": 2,
+              "readonly": true,
+              "defaultValue": "0"
+            }
+          },
+          {
+            "code": "completion_rate",
+            "name": "完成率(%)",
+            "type": "formula",
+            "config": {
+              "expr": "MUL(DIV(completed_qty, plan_qty), 100)",
+              "resultType": "percent",
+              "precision": 2
+            }
+          },
+          {
+            "code": "plan_start",
+            "name": "计划开始",
+            "type": "date"
+          },
+          {
+            "code": "plan_end",
+            "name": "计划结束",
+            "type": "date"
+          },
+          {
+            "code": "actual_start",
+            "name": "实际开始",
+            "type": "datetime"
+          },
+          {
+            "code": "actual_end",
+            "name": "实际结束",
+            "type": "datetime"
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "工单信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "work_order_no",
+                "plan_id",
+                "product_id",
+                "workshop",
+                "line",
+                "plan_qty",
+                "plan_start",
+                "plan_end"
+              ]
+            },
+            {
+              "id": "g_progress",
+              "title": "生产进度",
+              "columns": 2,
+              "items": [
+                "completed_qty",
+                "defect_qty",
+                "completion_rate",
+                "actual_start",
+                "actual_end",
+                "remark"
+              ]
+            }
+          ]
+        },
+        "stateMachine": {
+          "initial": "planned",
+          "states": [
+            {
+              "code": "planned",
+              "label": "待生产",
+              "color": "gray"
+            },
+            {
+              "code": "in_progress",
+              "label": "生产中",
+              "color": "blue"
+            },
+            {
+              "code": "completed",
+              "label": "已完工",
+              "color": "green"
+            },
+            {
+              "code": "closed",
+              "label": "已关闭",
+              "color": "default"
+            }
+          ],
+          "transitions": [
+            {
+              "code": "start",
+              "label": "开始生产",
+              "from": ["planned"],
+              "to": "in_progress",
+              "allowedRoles": ["manager", "team_leader", "workshop_manager", "planner"]
+            },
+            {
+              "code": "complete",
+              "label": "完工",
+              "from": ["in_progress"],
+              "to": "completed",
+              "allowedRoles": ["workshop_manager", "planner"]
+            },
+            {
+              "code": "close",
+              "label": "关闭",
+              "from": ["completed"],
+              "to": "closed",
+              "allowedRoles": ["workshop_manager", "planner"]
+            }
+          ]
+        },
+        "indexes": ["work_order_no", "line", "plan_id"]
+      }
+    },
+    {
+      "code": "mfg_dispatch",
+      "name": "派工单",
+      "groupName": "工厂生产",
+      "icon": "users",
+      "schema": {
+        "titleTemplate": "{title} · 派工单",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "派工主题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "work_order_id",
+            "name": "生产工单",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_work_order",
+              "displayField": "title"
+            },
+            "required": true
+          },
+          {
+            "code": "operation_code",
+            "name": "工序",
+            "type": "text"
+          },
+          {
+            "code": "team",
+            "name": "班组",
+            "type": "text"
+          },
+          {
+            "code": "operator",
+            "name": "操作工",
+            "type": "user"
+          },
+          {
+            "code": "dispatch_qty",
+            "name": "派工数量",
+            "type": "number",
+            "required": true,
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "shift",
+            "name": "班次",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "day",
+                  "label": "早班"
+                },
+                {
+                  "value": "night",
+                  "label": "晚班"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "work_order_id",
+                "operation_code",
+                "team",
+                "operator",
+                "dispatch_qty",
+                "shift",
+                "remark"
+              ]
+            }
+          ]
+        },
+        "indexes": ["work_order_id", "operator", "shift"]
+      }
+    },
+    {
+      "code": "mfg_production_report",
+      "name": "产量上报",
+      "groupName": "工厂生产",
+      "icon": "clipboard-check",
+      "schema": {
+        "titleTemplate": "{title} · {report_date}报工",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "报工标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "report_date",
+            "name": "生产日期",
+            "type": "date",
+            "required": true,
+            "config": {
+              "defaultToday": true
+            }
+          },
+          {
+            "code": "shift",
+            "name": "班次",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "day",
+                  "label": "早班"
+                },
+                {
+                  "value": "night",
+                  "label": "晚班"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "line",
+            "name": "产线",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "product_id",
+            "name": "产品",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_product",
+              "displayField": "title"
+            },
+            "when": {
+              "param": "report_level",
+              "equals": "simple"
+            }
+          },
+          {
+            "code": "output_qty",
+            "name": "产量",
+            "type": "number",
+            "when": {
+              "param": "report_level",
+              "equals": "simple"
+            },
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "work_order_id",
+            "name": "生产工单",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_work_order",
+              "displayField": "title"
+            },
+            "when": {
+              "param": "report_level",
+              "in": ["standard", "detailed"]
+            }
+          },
+          {
+            "code": "reporter",
+            "name": "上报人",
+            "type": "user",
+            "when": {
+              "param": "report_level",
+              "in": ["standard", "detailed"]
+            },
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "good_qty",
+            "name": "合格数量",
+            "type": "number",
+            "when": {
+              "param": "report_level",
+              "in": ["standard", "detailed"]
+            },
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "defect_qty",
+            "name": "不良数量",
+            "type": "number",
+            "when": {
+              "param": "report_level",
+              "in": ["standard", "detailed"]
+            },
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "defect_rate",
+            "name": "不良率(%)",
+            "type": "formula",
+            "config": {
+              "expr": "MUL(DIV(defect_qty, ADD(good_qty, defect_qty)), 100)",
+              "resultType": "percent",
+              "precision": 2
+            },
+            "when": {
+              "param": "report_level",
+              "in": ["standard", "detailed"]
+            }
+          },
+          {
+            "code": "defect_reasons",
+            "name": "不良原因",
+            "type": "multi_select",
+            "config": {
+              "options": [
+                {
+                  "value": "material",
+                  "label": "来料"
+                },
+                {
+                  "value": "process",
+                  "label": "工艺"
+                },
+                {
+                  "value": "equipment",
+                  "label": "设备"
+                },
+                {
+                  "value": "human",
+                  "label": "人员"
+                },
+                {
+                  "value": "other",
+                  "label": "其他"
+                }
+              ]
+            },
+            "when": {
+              "param": "report_level",
+              "in": ["standard", "detailed"]
+            }
+          },
+          {
+            "code": "hours",
+            "name": "耗用工时",
+            "type": "number",
+            "when": {
+              "param": "report_level",
+              "in": ["standard", "detailed"]
+            },
+            "config": {
+              "precision": 2,
+              "unit": "小时"
+            }
+          },
+          {
+            "code": "photos",
+            "name": "现场照片",
+            "type": "image",
+            "when": {
+              "param": "report_level",
+              "in": ["standard", "detailed"]
+            },
+            "config": {
+              "maxCount": 6
+            }
+          },
+          {
+            "code": "process_code",
+            "name": "工序",
+            "type": "text",
+            "when": {
+              "param": "report_level",
+              "equals": "detailed"
+            }
+          },
+          {
+            "code": "operator",
+            "name": "操作工",
+            "type": "user",
+            "when": {
+              "param": "report_level",
+              "equals": "detailed"
+            }
+          },
+          {
+            "code": "dispatch_id",
+            "name": "关联派工单",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_dispatch",
+              "displayField": "title"
+            },
+            "when": {
+              "param": "report_level",
+              "equals": "detailed"
+            }
+          },
+          {
+            "code": "piece_rate",
+            "name": "工序单价",
+            "type": "money",
+            "when": {
+              "param": "report_level",
+              "equals": "detailed"
+            },
+            "config": {
+              "precision": 2
+            }
+          },
+          {
+            "code": "piece_amount",
+            "name": "计件金额",
+            "type": "formula",
+            "config": {
+              "expr": "MUL(good_qty, piece_rate)",
+              "resultType": "money",
+              "precision": 2
+            },
+            "when": {
+              "param": "report_level",
+              "equals": "detailed"
+            }
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "report_date",
+                "shift",
+                "line",
+                "product_id",
+                "output_qty",
+                "work_order_id",
+                "reporter",
+                "good_qty",
+                "defect_qty",
+                "defect_rate",
+                "defect_reasons",
+                "hours",
+                "photos",
+                "process_code",
+                "operator",
+                "dispatch_id",
+                "piece_rate",
+                "piece_amount",
+                "remark"
+              ]
+            }
+          ]
+        },
+        "indexes": ["report_date", "line", "work_order_id"]
+      },
+      "flowCode": "mfg_report_flow"
+    },
+    {
+      "code": "mfg_qc_record",
+      "name": "质检记录",
+      "groupName": "工厂质量",
+      "icon": "badge-check",
+      "schema": {
+        "titleTemplate": "{title} · 质检记录",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "质检标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "source",
+            "name": "来源",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "incoming",
+                  "label": "来料"
+                },
+                {
+                  "value": "process",
+                  "label": "过程"
+                },
+                {
+                  "value": "final",
+                  "label": "完工"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "work_order_id",
+            "name": "关联工单",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_work_order",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "report_id",
+            "name": "关联报工",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_production_report",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "sample_qty",
+            "name": "抽检数",
+            "type": "number",
+            "required": true,
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "qualified_qty",
+            "name": "合格数",
+            "type": "number",
+            "required": true,
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "unqualified_qty",
+            "name": "不合格数",
+            "type": "number",
+            "required": true,
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "qc_result",
+            "name": "判定",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "pass",
+                  "label": "合格"
+                },
+                {
+                  "value": "concession",
+                  "label": "让步接收"
+                },
+                {
+                  "value": "rework",
+                  "label": "返工"
+                },
+                {
+                  "value": "scrap",
+                  "label": "报废"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "inspector",
+            "name": "检验员",
+            "type": "user",
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "photos",
+            "name": "检验照片",
+            "type": "image",
+            "config": {
+              "maxCount": 6
+            }
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "source",
+                "work_order_id",
+                "report_id",
+                "sample_qty",
+                "qualified_qty",
+                "unqualified_qty",
+                "qc_result",
+                "inspector",
+                "photos",
+                "remark"
+              ]
+            }
+          ]
+        },
+        "indexes": ["source", "work_order_id", "qc_result"]
+      }
+    },
+    {
+      "code": "mfg_quality_issue",
+      "name": "质量异常单",
+      "groupName": "工厂质量",
+      "icon": "alert-triangle",
+      "schema": {
+        "titleTemplate": "{title} · 质量异常",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "异常标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "work_order_id",
+            "name": "关联工单",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_work_order",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "qc_id",
+            "name": "关联质检单",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_qc_record",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "description",
+            "name": "异常描述",
+            "type": "textarea",
+            "required": true
+          },
+          {
+            "code": "defect_qty",
+            "name": "不良数",
+            "type": "number",
+            "required": true,
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "workshop",
+            "name": "责任车间",
+            "type": "text"
+          },
+          {
+            "code": "cause",
+            "name": "原因分析",
+            "type": "textarea"
+          },
+          {
+            "code": "corrective",
+            "name": "纠正措施",
+            "type": "textarea"
+          },
+          {
+            "code": "owner",
+            "name": "处理人",
+            "type": "user"
+          },
+          {
+            "code": "verifier",
+            "name": "验收人",
+            "type": "user"
+          },
+          {
+            "code": "issue_status",
+            "name": "处理状态",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "open",
+                  "label": "待处理"
+                },
+                {
+                  "value": "processing",
+                  "label": "处理中"
+                },
+                {
+                  "value": "verified",
+                  "label": "已验收"
+                },
+                {
+                  "value": "closed",
+                  "label": "已关闭"
+                }
+              ]
+            },
+            "required": true
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "work_order_id",
+                "qc_id",
+                "description",
+                "defect_qty",
+                "workshop",
+                "cause",
+                "corrective",
+                "owner",
+                "verifier",
+                "issue_status"
+              ]
+            }
+          ]
+        },
+        "indexes": ["work_order_id", "workshop", "issue_status"]
+      },
+      "flowCode": "mfg_quality_issue_flow"
+    },
+    {
+      "code": "mfg_downtime",
+      "name": "停机记录",
+      "groupName": "工厂设备",
+      "icon": "pause-circle",
+      "schema": {
+        "titleTemplate": "{title} · 停机记录",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "停机主题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "equipment_id",
+            "name": "设备",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_equipment",
+              "displayField": "title"
+            },
+            "required": true
+          },
+          {
+            "code": "line",
+            "name": "产线",
+            "type": "text"
+          },
+          {
+            "code": "start_at",
+            "name": "开始时间",
+            "type": "datetime",
+            "required": true
+          },
+          {
+            "code": "end_at",
+            "name": "结束时间",
+            "type": "datetime",
+            "required": true
+          },
+          {
+            "code": "duration_hours",
+            "name": "停机时长(小时)",
+            "type": "formula",
+            "config": {
+              "expr": "DATE_DIFF_HOURS(start_at, end_at)",
+              "resultType": "number",
+              "precision": 2
+            }
+          },
+          {
+            "code": "reason",
+            "name": "停机原因",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "fault",
+                  "label": "设备故障"
+                },
+                {
+                  "value": "changeover",
+                  "label": "换模"
+                },
+                {
+                  "value": "material",
+                  "label": "缺料"
+                },
+                {
+                  "value": "inspection",
+                  "label": "待检"
+                },
+                {
+                  "value": "other",
+                  "label": "其他"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "equipment_id",
+                "line",
+                "start_at",
+                "end_at",
+                "duration_hours",
+                "reason",
+                "remark"
+              ]
+            }
+          ]
+        },
+        "indexes": ["equipment_id", "start_at", "reason"]
+      }
+    },
+    {
+      "code": "mfg_inspection",
+      "name": "设备点检表",
+      "groupName": "工厂设备",
+      "icon": "clipboard-list",
+      "schema": {
+        "titleTemplate": "{title} · 设备点检",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "点检主题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "equipment_id",
+            "name": "设备",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_equipment",
+              "displayField": "title",
+              "scanEnabled": true
+            },
+            "required": true
+          },
+          {
+            "code": "check_date",
+            "name": "点检日期",
+            "type": "date",
+            "required": true,
+            "config": {
+              "defaultToday": true
+            }
+          },
+          {
+            "code": "shift",
+            "name": "班次",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "day",
+                  "label": "早班"
+                },
+                {
+                  "value": "night",
+                  "label": "晚班"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "abnormal_count",
+            "name": "异常项数量",
+            "type": "number",
+            "required": true,
+            "config": {
+              "precision": 0,
+              "min": 0,
+              "defaultValue": "0"
+            }
+          },
+          {
+            "code": "inspector",
+            "name": "点检人",
+            "type": "user",
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "equipment_id",
+                "check_date",
+                "shift",
+                "abnormal_count",
+                "inspector",
+                "remark"
+              ]
+            }
+          ]
+        },
+        "subtables": [
+          {
+            "code": "inspection_items",
+            "name": "点检项",
+            "fields": [
+              {
+                "code": "item_name",
+                "name": "项目",
+                "type": "text",
+                "required": true
+              },
+              {
+                "code": "standard",
+                "name": "标准",
+                "type": "text"
+              },
+              {
+                "code": "item_result",
+                "name": "结果",
+                "type": "select",
+                "config": {
+                  "options": [
+                    {
+                      "value": "normal",
+                      "label": "正常"
+                    },
+                    {
+                      "value": "abnormal",
+                      "label": "异常"
+                    }
+                  ]
+                },
+                "required": true
+              },
+              {
+                "code": "item_photo",
+                "name": "照片",
+                "type": "image",
+                "config": {
+                  "maxCount": 2
+                }
+              }
+            ]
+          }
+        ],
+        "indexes": ["equipment_id", "check_date", "shift"]
+      }
+    }
+  ],
+  "flows": [
+    {
+      "code": "mfg_report_flow",
+      "name": "报工确认流",
+      "objectCode": "mfg_production_report",
+      "definition": {
+        "root": {
+          "id": "rpt_start",
+          "type": "start",
+          "name": "发起",
+          "next": {
+            "id": "rpt_leader",
+            "type": "approve",
+            "name": "班组长确认",
+            "assigneeStrategy": {
+              "type": "role",
+              "roleCodes": ["team_leader"]
+            },
+            "multiMode": "or",
+            "emptyStrategy": "skip",
+            "next": {
+              "id": "rpt_end",
+              "type": "end",
+              "name": "结束"
+            }
+          }
+        },
+        "settings": {
+          "allowWithdraw": true,
+          "withdrawRule": "before_first_approve",
+          "autoApproveIfSameAsStarter": true,
+          "dedupeConsecutiveApprover": true,
+          "notifyStarterOnApprove": true
+        }
+      },
+      "when": {
+        "all": [
+          {
+            "param": "report_level",
+            "in": ["standard", "detailed"]
+          },
+          {
+            "param": "need_leader_approve",
+            "equals": true
+          }
+        ]
+      }
+    },
+    {
+      "code": "mfg_quality_issue_flow",
+      "name": "质量异常处理流",
+      "objectCode": "mfg_quality_issue",
+      "definition": {
+        "root": {
+          "id": "qi_start",
+          "type": "start",
+          "name": "发起",
+          "next": {
+            "id": "qi_analyze",
+            "type": "handle",
+            "name": "质量分析",
+            "assigneeStrategy": {
+              "type": "role",
+              "roleCodes": ["quality_inspector"]
+            },
+            "emptyStrategy": "skip",
+            "requiredFields": ["cause", "corrective"],
+            "next": {
+              "id": "qi_verify",
+              "type": "approve",
+              "name": "车间主任验收",
+              "assigneeStrategy": {
+                "type": "role",
+                "roleCodes": ["workshop_manager"]
+              },
+              "multiMode": "or",
+              "emptyStrategy": "skip",
+              "next": {
+                "id": "qi_end",
+                "type": "end",
+                "name": "结束"
+              }
+            }
+          }
+        },
+        "settings": {
+          "allowWithdraw": true,
+          "withdrawRule": "before_first_approve",
+          "autoApproveIfSameAsStarter": true,
+          "dedupeConsecutiveApprover": true,
+          "notifyStarterOnApprove": true
+        }
+      }
+    }
+  ],
+  "automations": [
+    {
+      "code": "mfg_report_rollup_flow",
+      "name": "报工审批通过回写工单",
+      "when": {
+        "all": [
+          {
+            "param": "report_level",
+            "in": ["standard", "detailed"]
+          },
+          {
+            "param": "need_leader_approve",
+            "equals": true
+          }
+        ]
+      },
+      "triggerType": "flow.approved",
+      "triggerConfig": {
+        "flowCode": "mfg_report_flow"
+      },
+      "actions": [
+        {
+          "type": "record.increment",
+          "objectCode": "mfg_work_order",
+          "recordId": "{{trigger.data.work_order_id}}",
+          "field": "completed_qty",
+          "by": "{{trigger.data.good_qty}}"
+        },
+        {
+          "type": "record.increment",
+          "objectCode": "mfg_work_order",
+          "recordId": "{{trigger.data.work_order_id}}",
+          "field": "defect_qty",
+          "by": "{{trigger.data.defect_qty}}"
+        },
+        {
+          "type": "record.transition",
+          "objectCode": "mfg_work_order",
+          "recordId": "{{trigger.data.work_order_id}}",
+          "action": "start",
+          "when": {
+            "op": "eq",
+            "field": "biz_status",
+            "value": "planned"
+          }
+        },
+        {
+          "type": "notify.send",
+          "category": "record",
+          "title": "报工已通过",
+          "body": "{{trigger.data.title}} 已回写生产工单。",
+          "recipients": [
+            {
+              "type": "role",
+              "roleCode": "planner"
+            },
+            {
+              "type": "role",
+              "roleCode": "workshop_manager"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "mfg_report_rollup_direct",
+      "name": "免审批报工直接回写工单",
+      "when": {
+        "any": [
+          {
+            "param": "report_level",
+            "equals": "simple"
+          },
+          {
+            "param": "need_leader_approve",
+            "equals": false
+          }
+        ]
+      },
+      "triggerType": "record.created",
+      "triggerConfig": {
+        "objectCode": "mfg_production_report"
+      },
+      "actions": [
+        {
+          "type": "record.increment",
+          "objectCode": "mfg_work_order",
+          "recordId": "{{trigger.data.work_order_id}}",
+          "field": "completed_qty",
+          "by": "{{trigger.data.good_qty}}"
+        },
+        {
+          "type": "record.increment",
+          "objectCode": "mfg_work_order",
+          "recordId": "{{trigger.data.work_order_id}}",
+          "field": "defect_qty",
+          "by": "{{trigger.data.defect_qty}}"
+        },
+        {
+          "type": "record.transition",
+          "objectCode": "mfg_work_order",
+          "recordId": "{{trigger.data.work_order_id}}",
+          "action": "start",
+          "when": {
+            "op": "eq",
+            "field": "biz_status",
+            "value": "planned"
+          }
+        },
+        {
+          "type": "notify.send",
+          "category": "record",
+          "title": "报工已提交",
+          "body": "{{trigger.data.title}} 已回写生产工单。",
+          "recipients": [
+            {
+              "type": "role",
+              "roleCode": "planner"
+            },
+            {
+              "type": "role",
+              "roleCode": "workshop_manager"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "mfg_work_order_autocomplete",
+      "name": "工单达到计划数量自动完工",
+      "triggerType": "record.updated",
+      "triggerConfig": {
+        "objectCode": "mfg_work_order",
+        "watchFields": ["completed_qty"]
+      },
+      "conditionAst": {
+        "op": "gte",
+        "field": "completion_rate",
+        "value": "100"
+      },
+      "actions": [
+        {
+          "type": "record.transition",
+          "objectCode": "mfg_work_order",
+          "recordId": "{{trigger.recordId}}",
+          "action": "complete"
+        },
+        {
+          "type": "notify.send",
+          "category": "record",
+          "title": "生产工单已完工",
+          "body": "{{trigger.data.title}} 已达到计划数量。",
+          "recipients": [
+            {
+              "type": "role",
+              "roleCode": "planner"
+            },
+            {
+              "type": "role",
+              "roleCode": "workshop_manager"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "mfg_defect_alert_flow",
+      "name": "不良率超标自动建质量异常",
+      "when": {
+        "all": [
+          {
+            "param": "report_level",
+            "in": ["standard", "detailed"]
+          },
+          {
+            "param": "need_leader_approve",
+            "equals": true
+          }
+        ]
+      },
+      "triggerType": "flow.approved",
+      "triggerConfig": {
+        "flowCode": "mfg_report_flow"
+      },
+      "conditionAst": {
+        "op": "gt",
+        "field": "defect_rate",
+        "value": "{{defect_alert_rate}}"
+      },
+      "actions": [
+        {
+          "type": "record.create",
+          "objectCode": "mfg_quality_issue",
+          "submit": false,
+          "data": {
+            "title": "不良率预警：{{trigger.data.title}}",
+            "work_order_id": "{{trigger.data.work_order_id}}",
+            "description": "报工不良率 {{trigger.data.defect_rate}}% 超过阈值 {{defect_alert_rate}}%",
+            "defect_qty": "{{trigger.data.defect_qty}}",
+            "workshop": "{{trigger.data.line}}",
+            "issue_status": "open"
+          }
+        },
+        {
+          "type": "notify.send",
+          "category": "todo",
+          "urgent": true,
+          "title": "不良率超标",
+          "body": "{{trigger.data.title}} 不良率超阈值，请质检员处理。",
+          "recipients": [
+            {
+              "type": "role",
+              "roleCode": "quality_inspector"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "mfg_defect_alert_direct",
+      "name": "免审批报工不良率超标告警",
+      "when": {
+        "any": [
+          {
+            "param": "report_level",
+            "equals": "simple"
+          },
+          {
+            "param": "need_leader_approve",
+            "equals": false
+          }
+        ]
+      },
+      "triggerType": "record.created",
+      "triggerConfig": {
+        "objectCode": "mfg_production_report"
+      },
+      "conditionAst": {
+        "op": "gt",
+        "field": "defect_rate",
+        "value": "{{defect_alert_rate}}"
+      },
+      "actions": [
+        {
+          "type": "record.create",
+          "objectCode": "mfg_quality_issue",
+          "submit": false,
+          "data": {
+            "title": "不良率预警：{{trigger.data.title}}",
+            "work_order_id": "{{trigger.data.work_order_id}}",
+            "description": "报工不良率 {{trigger.data.defect_rate}}% 超过阈值 {{defect_alert_rate}}%",
+            "defect_qty": "{{trigger.data.defect_qty}}",
+            "workshop": "{{trigger.data.line}}",
+            "issue_status": "open"
+          }
+        },
+        {
+          "type": "notify.send",
+          "category": "todo",
+          "urgent": true,
+          "title": "不良率超标",
+          "body": "{{trigger.data.title}} 不良率超阈值，请质检员处理。",
+          "recipients": [
+            {
+              "type": "role",
+              "roleCode": "quality_inspector"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "code": "mfg_inspection_abnormal",
+      "name": "点检异常自动报修",
+      "triggerType": "record.created",
+      "triggerConfig": {
+        "objectCode": "mfg_inspection"
+      },
+      "conditionAst": {
+        "op": "gt",
+        "field": "abnormal_count",
+        "value": "0"
+      },
+      "actions": [
+        {
+          "type": "record.create",
+          "objectCode": "office_ticket",
+          "submit": false,
+          "data": {
+            "title": "设备点检异常：{{trigger.data.title}}",
+            "ticket_type": "equipment",
+            "urgency": "high",
+            "description": "点检发现 {{trigger.data.abnormal_count}} 项异常，请安排维修。",
+            "equipment_id": "{{trigger.data.equipment_id}}",
+            "biz_status": "dispatched"
+          }
+        },
+        {
+          "type": "notify.send",
+          "category": "todo",
+          "title": "设备点检异常",
+          "body": "{{trigger.data.title}} 存在异常项，已自动创建维修工单。",
+          "recipients": [
+            {
+              "type": "role",
+              "roleCode": "equipment_repair"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "permissions": [
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_material",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_material",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_material",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_material",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_material",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_material",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_material",
+      "actions": ["read", "export"]
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_product",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_product",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_product",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_product",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_product",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_product",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_product",
+      "actions": ["read", "export"]
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_equipment",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_equipment",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_equipment",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_equipment",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_equipment",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_equipment",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_equipment",
+      "actions": ["read", "export"]
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_plan",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_plan",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_plan",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_plan",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_plan",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_plan",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_plan",
+      "actions": ["read", "export"]
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_work_order",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_work_order",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_work_order",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_work_order",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_work_order",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_work_order",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_work_order",
+      "actions": ["read", "export"]
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_dispatch",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_dispatch",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_dispatch",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_dispatch",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_dispatch",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_dispatch",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_dispatch",
+      "actions": ["read", "export"]
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_production_report",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_production_report",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_production_report",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_production_report",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_production_report",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_production_report",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_production_report",
+      "actions": ["read", "export"]
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_qc_record",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_qc_record",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_qc_record",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_qc_record",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_qc_record",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_qc_record",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_qc_record",
+      "actions": ["read", "export"]
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_quality_issue",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_quality_issue",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_quality_issue",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_quality_issue",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_quality_issue",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_quality_issue",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_quality_issue",
+      "actions": ["read", "export"]
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_downtime",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_downtime",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_downtime",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_downtime",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_downtime",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_downtime",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_downtime",
+      "actions": ["read", "export"]
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_inspection",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_inspection",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_inspection",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_inspection",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_inspection",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_inspection",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_inspection",
+      "actions": ["read", "export"]
+    }
+  ],
+  "dataScopes": [
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_material",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_material",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_material",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_material",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_material",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_material",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_material",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_product",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_product",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_product",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_product",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_product",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_product",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_product",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_equipment",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_equipment",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_equipment",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_equipment",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_equipment",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_equipment",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_equipment",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_plan",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_plan",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_plan",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_plan",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_plan",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_plan",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_plan",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_work_order",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_work_order",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_work_order",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_work_order",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_work_order",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_work_order",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_work_order",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_dispatch",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_dispatch",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_dispatch",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_dispatch",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_dispatch",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_dispatch",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_dispatch",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_production_report",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_production_report",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_production_report",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_production_report",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_production_report",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_production_report",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_production_report",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_qc_record",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_qc_record",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_qc_record",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_qc_record",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_qc_record",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_qc_record",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_qc_record",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_quality_issue",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_quality_issue",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_quality_issue",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_quality_issue",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_quality_issue",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_quality_issue",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_quality_issue",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_downtime",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_downtime",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_downtime",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_downtime",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_downtime",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_downtime",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_downtime",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "mfg_inspection",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "mfg_inspection",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "workshop_manager",
+      "objectCode": "mfg_inspection",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "planner",
+      "objectCode": "mfg_inspection",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "mfg_inspection",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "equipment_repair",
+      "objectCode": "mfg_inspection",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "mfg_inspection",
+      "scopeType": "all"
+    }
+  ]
+}

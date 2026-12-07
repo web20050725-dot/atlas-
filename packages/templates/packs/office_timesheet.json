@@ -1,0 +1,322 @@
+{
+  "code": "office_timesheet",
+  "name": "工时填报",
+  "version": "1.0.0",
+  "category": "office",
+  "description": "项目/工单工时明细，日总工时汇总与主管确认，每周五提醒未填人员。",
+  "requires": ["org_office_base"],
+  "objects": [
+    {
+      "code": "office_timesheet",
+      "name": "工时填报",
+      "groupName": "企业办公",
+      "icon": "timer",
+      "schema": {
+        "titleTemplate": "{title} · {report_user}的工时填报",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "applicant",
+            "name": "申请人",
+            "type": "user",
+            "required": true,
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "dept",
+            "name": "所属部门",
+            "type": "org",
+            "required": true,
+            "config": {
+              "defaultCurrentOrg": true
+            }
+          },
+          {
+            "code": "apply_date",
+            "name": "申请日期",
+            "type": "date",
+            "required": true,
+            "config": {
+              "defaultToday": true
+            }
+          },
+          {
+            "code": "report_user",
+            "name": "填报人",
+            "type": "user",
+            "required": true,
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "work_date",
+            "name": "填报日期",
+            "type": "date",
+            "required": true
+          },
+          {
+            "code": "total_hours",
+            "name": "当日总工时",
+            "type": "rollup",
+            "config": {
+              "subtableCode": "time_lines",
+              "fieldCode": "hours",
+              "agg": "sum"
+            }
+          },
+          {
+            "code": "biz_status",
+            "name": "业务状态",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "draft",
+                  "label": "草稿"
+                },
+                {
+                  "value": "processing",
+                  "label": "确认中"
+                },
+                {
+                  "value": "approved",
+                  "label": "已确认"
+                },
+                {
+                  "value": "rejected",
+                  "label": "已退回"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "applicant",
+                "dept",
+                "apply_date",
+                "report_user",
+                "work_date",
+                "total_hours",
+                "biz_status",
+                "remark"
+              ]
+            }
+          ]
+        },
+        "subtables": [
+          {
+            "code": "time_lines",
+            "name": "工时明细",
+            "fields": [
+              {
+                "code": "project",
+                "name": "项目/工单",
+                "type": "text"
+              },
+              {
+                "code": "work_type",
+                "name": "工作类型",
+                "type": "select",
+                "config": {
+                  "options": [
+                    {
+                      "value": "project",
+                      "label": "项目"
+                    },
+                    {
+                      "value": "support",
+                      "label": "支持"
+                    },
+                    {
+                      "value": "meeting",
+                      "label": "会议"
+                    },
+                    {
+                      "value": "other",
+                      "label": "其他"
+                    }
+                  ]
+                },
+                "required": true
+              },
+              {
+                "code": "hours",
+                "name": "工时数",
+                "type": "number",
+                "required": true,
+                "config": {
+                  "precision": 1,
+                  "min": 0,
+                  "max": 24
+                }
+              },
+              {
+                "code": "line_remark",
+                "name": "说明",
+                "type": "text"
+              }
+            ]
+          }
+        ],
+        "indexes": ["work_date", "biz_status"],
+        "rules": [
+          {
+            "id": "r_timesheet_max",
+            "name": "当日总工时不得超过 24 小时",
+            "when": {
+              "op": "gt",
+              "field": "total_hours",
+              "value": "24"
+            },
+            "effects": [
+              {
+                "type": "set_value",
+                "field": "biz_status",
+                "value": "draft"
+              }
+            ]
+          }
+        ]
+      },
+      "flowCode": "office_timesheet_flow"
+    }
+  ],
+  "flows": [
+    {
+      "code": "office_timesheet_flow",
+      "name": "工时确认流",
+      "objectCode": "office_timesheet",
+      "definition": {
+        "root": {
+          "id": "ts_start",
+          "type": "start",
+          "name": "发起",
+          "next": {
+            "id": "ts_manager",
+            "type": "approve",
+            "name": "直属主管确认",
+            "assigneeStrategy": {
+              "type": "direct_manager",
+              "level": 1
+            },
+            "multiMode": "or",
+            "emptyStrategy": "skip",
+            "next": {
+              "id": "ts_end",
+              "type": "end",
+              "name": "结束"
+            }
+          }
+        },
+        "settings": {
+          "allowWithdraw": true,
+          "withdrawRule": "before_first_approve",
+          "autoApproveIfSameAsStarter": true,
+          "dedupeConsecutiveApprover": true,
+          "notifyStarterOnApprove": true
+        }
+      }
+    }
+  ],
+  "automations": [
+    {
+      "code": "office_timesheet_weekly_reminder",
+      "name": "每周五工时填报提醒",
+      "triggerType": "schedule",
+      "triggerConfig": {
+        "cron": "0 17 * * 5",
+        "timezone": "Asia/Shanghai"
+      },
+      "actions": [
+        {
+          "type": "notify.send",
+          "category": "todo",
+          "title": "本周工时还未填满",
+          "body": "请在本周五 17:00 前完成工时填报。",
+          "recipients": [
+            {
+              "type": "role",
+              "roleCode": "staff"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "permissions": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_timesheet",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "manager",
+      "objectCode": "office_timesheet",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "office_timesheet",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "office_timesheet",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "gm",
+      "objectCode": "office_timesheet",
+      "actions": ["read", "export", "print"]
+    }
+  ],
+  "dataScopes": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_timesheet",
+      "scopeType": "self"
+    },
+    {
+      "roleCode": "manager",
+      "objectCode": "office_timesheet",
+      "scopeType": "dept"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "office_timesheet",
+      "scopeType": "dept"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "office_timesheet",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "gm",
+      "objectCode": "office_timesheet",
+      "scopeType": "all"
+    }
+  ]
+}

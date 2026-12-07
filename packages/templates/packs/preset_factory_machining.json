@@ -1,0 +1,107 @@
+{
+  "code": "preset_factory_machining",
+  "name": "机械/五金加工厂预设",
+  "version": "1.0.0",
+  "category": "preset",
+  "description": "公司→工厂→冲压/机加/装配车间→产线班组，含质检、仓库、采购、财务；工厂生产按精细档。",
+  "orgTypes": [
+    {
+      "code": "company",
+      "name": "公司",
+      "allowedParents": null
+    },
+    {
+      "code": "factory",
+      "name": "工厂",
+      "allowedParents": ["company"]
+    },
+    {
+      "code": "workshop",
+      "name": "车间",
+      "allowedParents": ["factory"]
+    },
+    {
+      "code": "department",
+      "name": "部门",
+      "allowedParents": ["company", "factory"]
+    }
+  ],
+  "orgUnits": [
+    {
+      "code": "hq",
+      "name": "公司总部",
+      "typeCode": "company",
+      "parentCode": null,
+      "sort": 0
+    },
+    {
+      "code": "plant_1",
+      "name": "第一工厂",
+      "typeCode": "factory",
+      "parentCode": "hq",
+      "sort": 10
+    },
+    {
+      "code": "workshop_stamping",
+      "name": "冲压车间",
+      "typeCode": "workshop",
+      "parentCode": "plant_1",
+      "sort": 10
+    },
+    {
+      "code": "workshop_machining",
+      "name": "机加车间",
+      "typeCode": "workshop",
+      "parentCode": "plant_1",
+      "sort": 20
+    },
+    {
+      "code": "workshop_assembly",
+      "name": "装配车间",
+      "typeCode": "workshop",
+      "parentCode": "plant_1",
+      "sort": 30
+    },
+    {
+      "code": "dept_quality",
+      "name": "质检部",
+      "typeCode": "department",
+      "parentCode": "plant_1",
+      "sort": 40
+    },
+    {
+      "code": "dept_warehouse",
+      "name": "仓库",
+      "typeCode": "department",
+      "parentCode": "plant_1",
+      "sort": 50
+    },
+    {
+      "code": "dept_purchase",
+      "name": "采购部",
+      "typeCode": "department",
+      "parentCode": "hq",
+      "sort": 60
+    },
+    {
+      "code": "dept_finance",
+      "name": "财务部",
+      "typeCode": "department",
+      "parentCode": "hq",
+      "sort": 70
+    }
+  ],
+  "includes": [
+    {
+      "code": "factory_production",
+      "params": {
+        "report_level": "detailed",
+        "need_leader_approve": true,
+        "defect_alert_rate": 3
+      }
+    },
+    "office_expense",
+    "office_purchase_req",
+    "dashboard_factory_default"
+  ]
+}

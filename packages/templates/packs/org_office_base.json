@@ -1,0 +1,39 @@
+{
+  "code": "org_office_base",
+  "name": "企业办公角色基线",
+  "version": "1.0.0",
+  "category": "base",
+  "description": "企业办公模板共享角色；安装任一办公模板时自动补齐，不重复创建。",
+  "roles": [
+    {
+      "code": "finance",
+      "name": "财务",
+      "description": "费用审核、付款办理与财务查询"
+    },
+    {
+      "code": "hr",
+      "name": "人事",
+      "description": "请假、加班与人事备案"
+    },
+    {
+      "code": "admin_staff",
+      "name": "行政",
+      "description": "用印、行政办理与资产事务"
+    },
+    {
+      "code": "purchaser",
+      "name": "采购员",
+      "description": "采购申请办理与采购订单维护"
+    },
+    {
+      "code": "gm",
+      "name": "总经理",
+      "description": "大额采购与重大事项审批"
+    },
+    {
+      "code": "service_desk",
+      "name": "服务台",
+      "description": "内部工单派单与协调"
+    }
+  ]
+}

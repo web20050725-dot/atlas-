@@ -24,7 +24,7 @@ export class ConfigRepository {
       this.db
         .select({ code: objectDefs.code })
         .from(objectDefs)
-        .where(eq(objectDefs.tenantId, tenantId)),
+        .where(and(eq(objectDefs.tenantId, tenantId), eq(objectDefs.status, 'active'))),
       this.db
         .select({ code: roles.code })
         .from(roles)
@@ -42,7 +42,7 @@ export class ConfigRepository {
     const objectSchemas = await this.db
       .select({ code: objectDefs.code, schemaJson: objectDefs.schemaJson })
       .from(objectDefs)
-      .where(eq(objectDefs.tenantId, tenantId));
+      .where(and(eq(objectDefs.tenantId, tenantId), eq(objectDefs.status, 'active')));
     for (const object of objectSchemas) {
       const fields = Array.isArray((object.schemaJson as { fields?: unknown }).fields)
         ? ((object.schemaJson as { fields: Array<{ code?: unknown }> }).fields ?? [])

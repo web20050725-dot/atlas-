@@ -17,6 +17,7 @@ import { OpenApiModule } from './modules/openapi/openapi.module';
 import { OrgModule } from './modules/org/org.module';
 import { RecordModule } from './modules/record/record.module';
 import { ReportModule } from './modules/report/report.module';
+import { TemplateModule } from './modules/template/template.module';
 import { SystemModule } from './modules/system/system.module';
 
 @Module({
@@ -79,6 +80,7 @@ import { SystemModule } from './modules/system/system.module';
     MetaModule,
     RecordModule,
     ReportModule,
+    TemplateModule,
     AutomationModule,
     NotificationModule,
     SystemModule,

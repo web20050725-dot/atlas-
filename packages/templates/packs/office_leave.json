@@ -1,0 +1,353 @@
+{
+  "code": "office_leave",
+  "name": "请假申请",
+  "version": "1.0.0",
+  "category": "office",
+  "description": "事假/病假/年假/调休，天数公式校验，超过 3 天加部门负责人与人事审核。",
+  "requires": ["org_office_base"],
+  "objects": [
+    {
+      "code": "office_leave",
+      "name": "请假申请",
+      "groupName": "企业办公",
+      "icon": "calendar",
+      "schema": {
+        "titleTemplate": "{title} · {leave_user}请假申请",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "applicant",
+            "name": "申请人",
+            "type": "user",
+            "required": true,
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "dept",
+            "name": "所属部门",
+            "type": "org",
+            "required": true,
+            "config": {
+              "defaultCurrentOrg": true
+            }
+          },
+          {
+            "code": "apply_date",
+            "name": "申请日期",
+            "type": "date",
+            "required": true,
+            "config": {
+              "defaultToday": true
+            }
+          },
+          {
+            "code": "leave_user",
+            "name": "请假人",
+            "type": "user",
+            "required": true,
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "leave_type",
+            "name": "请假类型",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "personal",
+                  "label": "事假"
+                },
+                {
+                  "value": "sick",
+                  "label": "病假"
+                },
+                {
+                  "value": "annual",
+                  "label": "年假"
+                },
+                {
+                  "value": "comp",
+                  "label": "调休"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "start_at",
+            "name": "开始时间",
+            "type": "datetime",
+            "required": true
+          },
+          {
+            "code": "end_at",
+            "name": "结束时间",
+            "type": "datetime",
+            "required": true
+          },
+          {
+            "code": "days",
+            "name": "请假天数",
+            "type": "formula",
+            "config": {
+              "expr": "ADD(DATE_DIFF_DAYS(start_at, end_at), 1)",
+              "resultType": "number",
+              "precision": 1
+            }
+          },
+          {
+            "code": "reason",
+            "name": "请假事由",
+            "type": "textarea",
+            "required": true
+          },
+          {
+            "code": "sick_proof",
+            "name": "病假证明",
+            "type": "image",
+            "config": {
+              "maxCount": 3
+            }
+          },
+          {
+            "code": "biz_status",
+            "name": "业务状态",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "draft",
+                  "label": "草稿"
+                },
+                {
+                  "value": "processing",
+                  "label": "审批中"
+                },
+                {
+                  "value": "approved",
+                  "label": "已通过"
+                },
+                {
+                  "value": "rejected",
+                  "label": "已驳回"
+                }
+              ]
+            },
+            "required": true
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "applicant",
+                "dept",
+                "apply_date",
+                "leave_user",
+                "leave_type",
+                "start_at",
+                "end_at",
+                "days",
+                "reason",
+                "sick_proof",
+                "biz_status"
+              ]
+            }
+          ]
+        },
+        "indexes": ["start_at", "biz_status"],
+        "rules": [
+          {
+            "id": "r_leave_sick",
+            "name": "病假必须上传证明",
+            "when": {
+              "op": "eq",
+              "field": "leave_type",
+              "value": "sick"
+            },
+            "effects": [
+              {
+                "type": "show",
+                "fields": ["sick_proof"]
+              },
+              {
+                "type": "require",
+                "fields": ["sick_proof"]
+              }
+            ]
+          }
+        ]
+      },
+      "flowCode": "office_leave_flow"
+    }
+  ],
+  "flows": [
+    {
+      "code": "office_leave_flow",
+      "name": "请假审批流",
+      "objectCode": "office_leave",
+      "definition": {
+        "root": {
+          "id": "lv_start",
+          "type": "start",
+          "name": "发起",
+          "next": {
+            "id": "lv_manager",
+            "type": "approve",
+            "name": "直属主管审批",
+            "assigneeStrategy": {
+              "type": "direct_manager",
+              "level": 1
+            },
+            "multiMode": "or",
+            "emptyStrategy": "skip",
+            "next": {
+              "id": "lv_days_gateway",
+              "type": "condition_gateway",
+              "name": "请假天数分级",
+              "branches": [
+                {
+                  "id": "b_leave_long",
+                  "name": "大于 3 天",
+                  "priority": 1,
+                  "next": {
+                    "id": "lv_dept_head",
+                    "type": "approve",
+                    "name": "部门负责人审批",
+                    "assigneeStrategy": {
+                      "type": "direct_manager",
+                      "level": 2
+                    },
+                    "multiMode": "or",
+                    "emptyStrategy": "skip",
+                    "next": {
+                      "id": "lv_hr",
+                      "type": "approve",
+                      "name": "人事审核",
+                      "assigneeStrategy": {
+                        "type": "role",
+                        "roleCodes": ["hr"]
+                      },
+                      "multiMode": "or",
+                      "emptyStrategy": "skip"
+                    }
+                  },
+                  "conditionAst": {
+                    "op": "gt",
+                    "field": "days",
+                    "value": "3"
+                  }
+                },
+                {
+                  "id": "b_leave_default",
+                  "name": "默认分支",
+                  "priority": 99,
+                  "next": {
+                    "id": "lv_cc_hr",
+                    "type": "cc",
+                    "name": "抄送人事",
+                    "assigneeStrategy": {
+                      "type": "role",
+                      "roleCodes": ["hr"]
+                    }
+                  },
+                  "isDefault": true
+                }
+              ],
+              "next": {
+                "id": "lv_end",
+                "type": "end",
+                "name": "结束"
+              }
+            }
+          }
+        },
+        "settings": {
+          "allowWithdraw": true,
+          "withdrawRule": "before_first_approve",
+          "autoApproveIfSameAsStarter": true,
+          "dedupeConsecutiveApprover": true,
+          "notifyStarterOnApprove": true
+        }
+      }
+    }
+  ],
+  "permissions": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_leave",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "manager",
+      "objectCode": "office_leave",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "office_leave",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "office_leave",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "gm",
+      "objectCode": "office_leave",
+      "actions": ["read", "export", "print"]
+    },
+    {
+      "roleCode": "hr",
+      "objectCode": "office_leave",
+      "actions": ["read", "write", "export", "print"]
+    }
+  ],
+  "dataScopes": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_leave",
+      "scopeType": "self"
+    },
+    {
+      "roleCode": "manager",
+      "objectCode": "office_leave",
+      "scopeType": "dept"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "office_leave",
+      "scopeType": "dept"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "office_leave",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "gm",
+      "objectCode": "office_leave",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr",
+      "objectCode": "office_leave",
+      "scopeType": "all"
+    }
+  ]
+}

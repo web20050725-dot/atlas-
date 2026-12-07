@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前处于 **M2 · 业务引擎**，WP-01 脚手架、WP-02 数据底座、WP-03 条件/卡片共享包、WP-04 表单/流程/变更集共享包、WP-05 认证/审计、WP-06 组织/人员、WP-07 权限/变更集配置引擎、WP-08 文件服务、WP-09 元数据/业务记录引擎、WP-10 审批流运行时引擎、WP-11 Worker/自动化引擎、WP-12 通知中心/多通道路由与 WP-13 报表/看板引擎已完成。
+企业 / 工厂一体化可配置管理平台。当前进入 **M3 · 模板、OpenClaw 入口与电脑端**，WP-01 ~ WP-14 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板与业务模板安装/升级引擎。
 
 ## 技术栈
 
@@ -84,6 +84,14 @@ pnpm dev
 - 聚合结果按 `limit` 返回（默认 500、最大 2000），同时返回列元数据、`truncated` 与 `elapsedMs`；10 万条记录、近 30 天按产线分组场景的 P95 目标为 < 1000 ms。
 - `team_leader` / `staff` 内置角色默认拥有 `report:dashboard:read`，保证员工工作台可读取被授权看板；图表渲染与拖拽设计器由 WP-17 / WP-18 交付。
 
+## 业务模板基线
+
+- `@atlas/templates` 内置 19 个纯 JSON 模板包：2 个基础角色包、9 套企业办公、1 套工厂生产全链路、2 套默认看板、5 套行业预设（含食品厂）。
+- 模板通过 `GET /api/v1/templates` 查看，`POST /templates/:code/install|upgrade|uninstall` 只生成变更集草稿，永不自动发布；所有配置改动仍统一走 `POST /api/v1/config/changesets`。
+- 安装时 `compileTemplate()` 展开 `requires/includes` 闭包，已安装依赖包跳过；升级以 `installed_templates.manifest_json` 为旧模板基线做三方合并，客户改过的字段/流程/自动化/看板保留并返回冲突。
+- 卸载只生成 `automation.remove`、`flow.archive`、`dashboard.remove`、`object.archive`，不物理删除历史业务记录；行业预设按 `manifest.bundle` 级联卸载业务模板，基础角色包保留。
+- 工厂模板支持 `report_level=simple|standard|detailed` 与 `need_leader_approve` 参数，覆盖报工回写工单、自动完工、不良率告警、点检异常报修四条联动；食品厂预设额外带出批次/保质期、留样质检与清洗消毒点检。
+
 ## 认证基线
 
 - 密码统一使用 `argon2id`（64 MB / 3 次 / 并行 1），首次登录强制改密。
@@ -102,6 +110,7 @@ pnpm db:migrate
 - 禁止修改已执行的历史迁移；结构变更必须新增迁移文件。
 - `audit_logs` / `flow_logs` 为只追加表，`0001-append-only-grants.sql` 会撤销应用账号的 `UPDATE` / `DELETE`。
 - 数据库集成测试：`TEST_DATABASE_URL=postgres://... pnpm test`；未提供该变量时自动跳过。
+- WP-14 新增 `0003-config-changeset-metadata.sql`，为 `config_changesets` 增加 `metadata_json`，用于模板安装记录与配置发布同事务提交。
 
 ## 质量门禁
 
@@ -112,7 +121,7 @@ pnpm test
 pnpm build
 ```
 
-四个命令必须全部通过；当前全仓 195 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
+四个命令必须全部通过；当前全仓 207 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
 
 ## 约定
 

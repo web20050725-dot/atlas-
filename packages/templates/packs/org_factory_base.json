@@ -1,0 +1,30 @@
+{
+  "code": "org_factory_base",
+  "name": "工厂角色基线",
+  "version": "1.0.0",
+  "category": "base",
+  "description": "工厂模板共享角色；安装工厂生产模板时自动补齐。",
+  "requires": ["org_office_base"],
+  "roles": [
+    {
+      "code": "workshop_manager",
+      "name": "车间主任",
+      "description": "生产计划、工单与车间异常处理"
+    },
+    {
+      "code": "quality_inspector",
+      "name": "质检员",
+      "description": "质检记录、质量异常与验收"
+    },
+    {
+      "code": "equipment_repair",
+      "name": "设备维修员",
+      "description": "设备点检异常与维修工单"
+    },
+    {
+      "code": "planner",
+      "name": "计划员",
+      "description": "生产计划与工单进度跟踪"
+    }
+  ]
+}

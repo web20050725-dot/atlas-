@@ -1,0 +1,340 @@
+{
+  "code": "office_purchase_order",
+  "name": "采购订单",
+  "version": "1.0.0",
+  "category": "office",
+  "description": "采购订单、来源申请、供应商、交期、物料明细与到货状态；大额合同复核。",
+  "requires": ["org_office_base"],
+  "objects": [
+    {
+      "code": "office_purchase_order",
+      "name": "采购订单",
+      "groupName": "企业办公",
+      "icon": "shopping-cart",
+      "schema": {
+        "titleTemplate": "{title} · 采购订单 {order_no}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "applicant",
+            "name": "申请人",
+            "type": "user",
+            "required": true,
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "dept",
+            "name": "所属部门",
+            "type": "org",
+            "required": true,
+            "config": {
+              "defaultCurrentOrg": true
+            }
+          },
+          {
+            "code": "apply_date",
+            "name": "申请日期",
+            "type": "date",
+            "required": true,
+            "config": {
+              "defaultToday": true
+            }
+          },
+          {
+            "code": "order_no",
+            "name": "订单号",
+            "type": "text",
+            "unique": true,
+            "config": {
+              "scanEnabled": true
+            }
+          },
+          {
+            "code": "source_request_id",
+            "name": "来源采购申请",
+            "type": "relation",
+            "config": {
+              "targetObject": "office_purchase_req",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "supplier",
+            "name": "供应商",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "unit_price",
+            "name": "采购单价",
+            "type": "money",
+            "config": {
+              "precision": 2
+            }
+          },
+          {
+            "code": "expected_delivery",
+            "name": "预计交期",
+            "type": "date"
+          },
+          {
+            "code": "total_amount",
+            "name": "订单总金额",
+            "type": "rollup",
+            "config": {
+              "subtableCode": "po_lines",
+              "fieldCode": "line_amount",
+              "agg": "sum"
+            }
+          },
+          {
+            "code": "biz_status",
+            "name": "业务状态",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "pending_delivery",
+                  "label": "待发货"
+                },
+                {
+                  "value": "partial",
+                  "label": "部分到货"
+                },
+                {
+                  "value": "received",
+                  "label": "已入库"
+                },
+                {
+                  "value": "closed",
+                  "label": "已关闭"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "applicant",
+                "dept",
+                "apply_date",
+                "order_no",
+                "source_request_id",
+                "supplier",
+                "expected_delivery",
+                "unit_price",
+                "total_amount",
+                "biz_status",
+                "remark"
+              ]
+            }
+          ]
+        },
+        "subtables": [
+          {
+            "code": "po_lines",
+            "name": "物料明细",
+            "fields": [
+              {
+                "code": "item_name",
+                "name": "物料名称",
+                "type": "text",
+                "required": true
+              },
+              {
+                "code": "spec",
+                "name": "规格",
+                "type": "text"
+              },
+              {
+                "code": "qty",
+                "name": "数量",
+                "type": "number",
+                "required": true,
+                "config": {
+                  "precision": 2
+                }
+              },
+              {
+                "code": "unit",
+                "name": "单位",
+                "type": "text"
+              },
+              {
+                "code": "unit_price",
+                "name": "单价",
+                "type": "money",
+                "config": {
+                  "precision": 2
+                }
+              },
+              {
+                "code": "line_amount",
+                "name": "金额",
+                "type": "formula",
+                "config": {
+                  "expr": "MUL(qty, unit_price)",
+                  "resultType": "money",
+                  "precision": 2
+                }
+              }
+            ]
+          }
+        ],
+        "indexes": ["supplier", "biz_status"]
+      },
+      "flowCode": "office_purchase_order_flow"
+    }
+  ],
+  "flows": [
+    {
+      "code": "office_purchase_order_flow",
+      "name": "采购订单复核流",
+      "objectCode": "office_purchase_order",
+      "definition": {
+        "root": {
+          "id": "po_start",
+          "type": "start",
+          "name": "发起",
+          "next": {
+            "id": "po_contract_gateway",
+            "type": "condition_gateway",
+            "name": "大额合同复核",
+            "branches": [
+              {
+                "id": "b_po_big",
+                "name": "金额大于 50000",
+                "priority": 1,
+                "next": {
+                  "id": "po_gm",
+                  "type": "approve",
+                  "name": "总经理复核",
+                  "assigneeStrategy": {
+                    "type": "role",
+                    "roleCodes": ["gm"]
+                  },
+                  "multiMode": "or",
+                  "emptyStrategy": "skip"
+                },
+                "conditionAst": {
+                  "op": "gt",
+                  "field": "total_amount",
+                  "value": "50000"
+                }
+              },
+              {
+                "id": "b_po_default",
+                "name": "默认分支",
+                "priority": 99,
+                "next": {
+                  "id": "po_cc_finance",
+                  "type": "cc",
+                  "name": "抄送财务",
+                  "assigneeStrategy": {
+                    "type": "role",
+                    "roleCodes": ["finance"]
+                  }
+                },
+                "isDefault": true
+              }
+            ],
+            "next": {
+              "id": "po_end",
+              "type": "end",
+              "name": "结束"
+            }
+          }
+        },
+        "settings": {
+          "allowWithdraw": true,
+          "withdrawRule": "before_first_approve",
+          "autoApproveIfSameAsStarter": true,
+          "dedupeConsecutiveApprover": true,
+          "notifyStarterOnApprove": true
+        }
+      }
+    }
+  ],
+  "permissions": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_purchase_order",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "manager",
+      "objectCode": "office_purchase_order",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "office_purchase_order",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "office_purchase_order",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "gm",
+      "objectCode": "office_purchase_order",
+      "actions": ["read", "export", "print"]
+    }
+  ],
+  "dataScopes": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_purchase_order",
+      "scopeType": "self"
+    },
+    {
+      "roleCode": "manager",
+      "objectCode": "office_purchase_order",
+      "scopeType": "dept"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "office_purchase_order",
+      "scopeType": "dept"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "office_purchase_order",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "gm",
+      "objectCode": "office_purchase_order",
+      "scopeType": "all"
+    }
+  ],
+  "fieldPermissions": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_purchase_order",
+      "fieldCode": "unit_price",
+      "access": "hidden"
+    }
+  ]
+}

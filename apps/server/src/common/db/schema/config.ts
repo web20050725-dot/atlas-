@@ -28,6 +28,7 @@ export const configChangesets = pgTable('config_changesets', {
   isHighRisk: boolean('is_high_risk').notNull().default(false),
   validationJson: jsonb('validation_json').$type<unknown>(),
   impactJson: jsonb('impact_json').$type<unknown>(),
+  metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().notNull().default({}),
   conversationId: uuid('conversation_id'),
   createdBy: uuid('created_by')
     .notNull()

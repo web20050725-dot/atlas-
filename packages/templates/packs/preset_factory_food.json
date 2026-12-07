@@ -1,0 +1,444 @@
+{
+  "code": "preset_factory_food",
+  "name": "食品/轻加工厂预设",
+  "version": "1.0.0",
+  "category": "preset",
+  "description": "公司→工厂→原料预处理/灌装/包装车间、品控部、冷链仓、采购、财务；扩展批次号、保质期、留样质检与清洗消毒点检。",
+  "orgTypes": [
+    {
+      "code": "company",
+      "name": "公司",
+      "allowedParents": null
+    },
+    {
+      "code": "factory",
+      "name": "工厂",
+      "allowedParents": ["company"]
+    },
+    {
+      "code": "workshop",
+      "name": "车间",
+      "allowedParents": ["factory"]
+    },
+    {
+      "code": "department",
+      "name": "部门",
+      "allowedParents": ["company", "factory"]
+    }
+  ],
+  "orgUnits": [
+    {
+      "code": "hq",
+      "name": "公司总部",
+      "typeCode": "company",
+      "parentCode": null,
+      "sort": 0
+    },
+    {
+      "code": "plant_food",
+      "name": "食品工厂",
+      "typeCode": "factory",
+      "parentCode": "hq",
+      "sort": 10
+    },
+    {
+      "code": "workshop_pretreatment",
+      "name": "原料预处理车间",
+      "typeCode": "workshop",
+      "parentCode": "plant_food",
+      "sort": 10
+    },
+    {
+      "code": "workshop_filling",
+      "name": "灌装车间",
+      "typeCode": "workshop",
+      "parentCode": "plant_food",
+      "sort": 20
+    },
+    {
+      "code": "workshop_packaging",
+      "name": "包装车间",
+      "typeCode": "workshop",
+      "parentCode": "plant_food",
+      "sort": 30
+    },
+    {
+      "code": "dept_quality",
+      "name": "品控部",
+      "typeCode": "department",
+      "parentCode": "plant_food",
+      "sort": 40
+    },
+    {
+      "code": "dept_cold_warehouse",
+      "name": "冷链仓",
+      "typeCode": "department",
+      "parentCode": "plant_food",
+      "sort": 50
+    },
+    {
+      "code": "dept_purchase",
+      "name": "采购部",
+      "typeCode": "department",
+      "parentCode": "hq",
+      "sort": 60
+    },
+    {
+      "code": "dept_finance",
+      "name": "财务部",
+      "typeCode": "department",
+      "parentCode": "hq",
+      "sort": 70
+    }
+  ],
+  "includes": [
+    {
+      "code": "factory_production",
+      "params": {
+        "report_level": "standard",
+        "need_leader_approve": true,
+        "defect_alert_rate": 2
+      }
+    },
+    "office_expense",
+    "office_purchase_req",
+    "dashboard_factory_default"
+  ],
+  "fieldAdditions": [
+    {
+      "objectCode": "mfg_work_order",
+      "fields": [
+        {
+          "code": "batch_no",
+          "name": "生产批次号",
+          "type": "text",
+          "config": {
+            "scanEnabled": true
+          }
+        },
+        {
+          "code": "shelf_life_days",
+          "name": "保质期（天）",
+          "type": "number",
+          "config": {
+            "precision": 0,
+            "min": 0
+          }
+        }
+      ]
+    },
+    {
+      "objectCode": "mfg_production_report",
+      "fields": [
+        {
+          "code": "batch_no",
+          "name": "生产批次号",
+          "type": "text",
+          "config": {
+            "scanEnabled": true
+          }
+        },
+        {
+          "code": "shelf_life_days",
+          "name": "保质期（天）",
+          "type": "number",
+          "config": {
+            "precision": 0,
+            "min": 0
+          }
+        }
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "code": "food_sample_qc",
+      "name": "食品留样质检",
+      "groupName": "食品质量",
+      "icon": "flask-conical",
+      "schema": {
+        "titleTemplate": "{sample_no} · 留样质检",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "留样名称",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "sample_no",
+            "name": "留样编号",
+            "type": "text",
+            "required": true,
+            "unique": true
+          },
+          {
+            "code": "batch_no",
+            "name": "生产批次号",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "product_id",
+            "name": "产品",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_product",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "sample_date",
+            "name": "留样日期",
+            "type": "date",
+            "required": true
+          },
+          {
+            "code": "sample_result",
+            "name": "留样结果",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "pass",
+                  "label": "合格"
+                },
+                {
+                  "value": "fail",
+                  "label": "不合格"
+                },
+                {
+                  "value": "observe",
+                  "label": "观察中"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "keeper",
+            "name": "留样人",
+            "type": "user"
+          },
+          {
+            "code": "photos",
+            "name": "留样照片",
+            "type": "image",
+            "config": {
+              "maxCount": 4
+            }
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "sample_no",
+                "batch_no",
+                "product_id",
+                "sample_date",
+                "sample_result",
+                "keeper",
+                "photos",
+                "remark"
+              ]
+            }
+          ]
+        },
+        "indexes": ["batch_no", "sample_date", "sample_result"]
+      }
+    },
+    {
+      "code": "food_cleaning_check",
+      "name": "清洗消毒点检",
+      "groupName": "食品质量",
+      "icon": "spray-can",
+      "schema": {
+        "titleTemplate": "{area} · 清洗消毒点检",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "点检主题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "area",
+            "name": "区域",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "check_date",
+            "name": "点检日期",
+            "type": "date",
+            "required": true,
+            "config": {
+              "defaultToday": true
+            }
+          },
+          {
+            "code": "shift",
+            "name": "班次",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "day",
+                  "label": "早班"
+                },
+                {
+                  "value": "night",
+                  "label": "晚班"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "cleaner",
+            "name": "清洁人",
+            "type": "user",
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "conclusion",
+            "name": "结论",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "pass",
+                  "label": "合格"
+                },
+                {
+                  "value": "fail",
+                  "label": "不合格"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": ["title", "area", "check_date", "shift", "cleaner", "conclusion", "remark"]
+            }
+          ]
+        },
+        "subtables": [
+          {
+            "code": "cleaning_items",
+            "name": "清洗消毒项",
+            "fields": [
+              {
+                "code": "item_name",
+                "name": "项目",
+                "type": "text",
+                "required": true
+              },
+              {
+                "code": "standard",
+                "name": "标准",
+                "type": "text"
+              },
+              {
+                "code": "item_result",
+                "name": "结果",
+                "type": "select",
+                "config": {
+                  "options": [
+                    {
+                      "value": "normal",
+                      "label": "正常"
+                    },
+                    {
+                      "value": "abnormal",
+                      "label": "异常"
+                    }
+                  ]
+                },
+                "required": true
+              },
+              {
+                "code": "item_photo",
+                "name": "照片",
+                "type": "image",
+                "config": {
+                  "maxCount": 2
+                }
+              }
+            ]
+          }
+        ],
+        "indexes": ["check_date", "area", "conclusion"]
+      }
+    }
+  ],
+  "permissions": [
+    {
+      "roleCode": "staff",
+      "objectCode": "food_sample_qc",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "food_sample_qc",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "food_cleaning_check",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "food_cleaning_check",
+      "actions": ["read", "write"]
+    }
+  ],
+  "dataScopes": [
+    {
+      "roleCode": "staff",
+      "objectCode": "food_sample_qc",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "food_sample_qc",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "staff",
+      "objectCode": "food_cleaning_check",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "quality_inspector",
+      "objectCode": "food_cleaning_check",
+      "scopeType": "all"
+    }
+  ]
+}

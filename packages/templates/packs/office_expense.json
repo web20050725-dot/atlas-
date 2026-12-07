@@ -1,0 +1,443 @@
+{
+  "code": "office_expense",
+  "name": "报销申请",
+  "version": "1.0.0",
+  "category": "office",
+  "description": "差旅/办公/招待报销，费用明细子表，金额分级审批与出纳付款办理。",
+  "requires": ["org_office_base", "office_travel"],
+  "params": [],
+  "objects": [
+    {
+      "code": "office_expense",
+      "name": "报销申请",
+      "groupName": "企业办公",
+      "icon": "receipt",
+      "schema": {
+        "titleTemplate": "{title} · {applicant}的报销单",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "applicant",
+            "name": "申请人",
+            "type": "user",
+            "required": true,
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "dept",
+            "name": "所属部门",
+            "type": "org",
+            "required": true,
+            "config": {
+              "defaultCurrentOrg": true
+            }
+          },
+          {
+            "code": "apply_date",
+            "name": "申请日期",
+            "type": "date",
+            "required": true,
+            "config": {
+              "defaultToday": true
+            }
+          },
+          {
+            "code": "expense_type",
+            "name": "报销类型",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "travel",
+                  "label": "差旅"
+                },
+                {
+                  "value": "office",
+                  "label": "办公"
+                },
+                {
+                  "value": "reception",
+                  "label": "招待"
+                },
+                {
+                  "value": "other",
+                  "label": "其他"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "travel_request_id",
+            "name": "关联出差单",
+            "type": "relation",
+            "config": {
+              "targetObject": "office_travel",
+              "displayField": "title",
+              "filterAst": {
+                "op": "eq",
+                "field": "applicant",
+                "value": "$currentUser.id"
+              }
+            }
+          },
+          {
+            "code": "expense_date",
+            "name": "费用发生日期",
+            "type": "date",
+            "required": true
+          },
+          {
+            "code": "total_amount",
+            "name": "报销总金额",
+            "type": "rollup",
+            "config": {
+              "subtableCode": "expense_lines",
+              "fieldCode": "line_amount",
+              "agg": "sum"
+            }
+          },
+          {
+            "code": "pay_voucher_no",
+            "name": "付款凭证号",
+            "type": "text"
+          },
+          {
+            "code": "pay_date",
+            "name": "付款日期",
+            "type": "date"
+          },
+          {
+            "code": "biz_status",
+            "name": "业务状态",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "draft",
+                  "label": "草稿"
+                },
+                {
+                  "value": "processing",
+                  "label": "审批中"
+                },
+                {
+                  "value": "approved",
+                  "label": "已审批"
+                },
+                {
+                  "value": "paid",
+                  "label": "已支付"
+                },
+                {
+                  "value": "rejected",
+                  "label": "已驳回"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "applicant",
+                "dept",
+                "apply_date",
+                "expense_type",
+                "travel_request_id",
+                "expense_date",
+                "total_amount",
+                "pay_voucher_no",
+                "pay_date",
+                "biz_status",
+                "remark"
+              ]
+            }
+          ]
+        },
+        "subtables": [
+          {
+            "code": "expense_lines",
+            "name": "费用明细",
+            "fields": [
+              {
+                "code": "line_date",
+                "name": "日期",
+                "type": "date",
+                "required": true
+              },
+              {
+                "code": "account",
+                "name": "费用科目",
+                "type": "select",
+                "config": {
+                  "options": [
+                    {
+                      "value": "travel",
+                      "label": "差旅费"
+                    },
+                    {
+                      "value": "meal",
+                      "label": "餐饮费"
+                    },
+                    {
+                      "value": "office",
+                      "label": "办公费"
+                    },
+                    {
+                      "value": "other",
+                      "label": "其他"
+                    }
+                  ]
+                },
+                "required": true
+              },
+              {
+                "code": "amount",
+                "name": "金额",
+                "type": "money",
+                "required": true,
+                "config": {
+                  "precision": 2
+                }
+              },
+              {
+                "code": "invoice_files",
+                "name": "发票图片",
+                "type": "image",
+                "config": {
+                  "maxCount": 5
+                }
+              },
+              {
+                "code": "line_remark",
+                "name": "备注",
+                "type": "text"
+              }
+            ]
+          }
+        ],
+        "indexes": ["expense_date", "biz_status"],
+        "rules": [
+          {
+            "id": "r_expense_travel",
+            "name": "差旅报销必须关联出差单",
+            "when": {
+              "op": "eq",
+              "field": "expense_type",
+              "value": "travel"
+            },
+            "effects": [
+              {
+                "type": "show",
+                "fields": ["travel_request_id"]
+              },
+              {
+                "type": "require",
+                "fields": ["travel_request_id"]
+              }
+            ]
+          }
+        ]
+      },
+      "flowCode": "office_expense_flow"
+    }
+  ],
+  "flows": [
+    {
+      "code": "office_expense_flow",
+      "name": "报销审批流",
+      "objectCode": "office_expense",
+      "definition": {
+        "root": {
+          "id": "exp_start",
+          "type": "start",
+          "name": "发起",
+          "next": {
+            "id": "exp_manager",
+            "type": "approve",
+            "name": "直属主管审批",
+            "assigneeStrategy": {
+              "type": "direct_manager",
+              "level": 1
+            },
+            "multiMode": "or",
+            "emptyStrategy": "skip",
+            "next": {
+              "id": "exp_amount_gateway",
+              "type": "condition_gateway",
+              "name": "金额分级",
+              "branches": [
+                {
+                  "id": "b_expense_big",
+                  "name": "金额大于 5000",
+                  "priority": 1,
+                  "next": {
+                    "id": "exp_dept_head",
+                    "type": "approve",
+                    "name": "部门负责人审批",
+                    "assigneeStrategy": {
+                      "type": "direct_manager",
+                      "level": 2
+                    },
+                    "multiMode": "or",
+                    "emptyStrategy": "skip",
+                    "next": {
+                      "id": "exp_finance_big",
+                      "type": "approve",
+                      "name": "财务审核",
+                      "assigneeStrategy": {
+                        "type": "role",
+                        "roleCodes": ["finance"]
+                      },
+                      "multiMode": "or",
+                      "emptyStrategy": "skip",
+                      "next": {
+                        "id": "exp_cashier_big",
+                        "type": "handle",
+                        "name": "出纳付款",
+                        "assigneeStrategy": {
+                          "type": "role",
+                          "roleCodes": ["finance"]
+                        },
+                        "emptyStrategy": "skip",
+                        "requiredFields": ["pay_date", "pay_voucher_no"]
+                      }
+                    }
+                  },
+                  "conditionAst": {
+                    "op": "gt",
+                    "field": "total_amount",
+                    "value": "5000"
+                  }
+                },
+                {
+                  "id": "b_expense_default",
+                  "name": "默认分支",
+                  "priority": 99,
+                  "next": {
+                    "id": "exp_finance_small",
+                    "type": "approve",
+                    "name": "财务审核",
+                    "assigneeStrategy": {
+                      "type": "role",
+                      "roleCodes": ["finance"]
+                    },
+                    "multiMode": "or",
+                    "emptyStrategy": "skip",
+                    "next": {
+                      "id": "exp_cashier_small",
+                      "type": "handle",
+                      "name": "出纳付款",
+                      "assigneeStrategy": {
+                        "type": "role",
+                        "roleCodes": ["finance"]
+                      },
+                      "emptyStrategy": "skip",
+                      "requiredFields": ["pay_date", "pay_voucher_no"]
+                    }
+                  },
+                  "isDefault": true
+                }
+              ],
+              "next": {
+                "id": "exp_end",
+                "type": "end",
+                "name": "结束"
+              }
+            }
+          }
+        },
+        "settings": {
+          "allowWithdraw": true,
+          "withdrawRule": "before_first_approve",
+          "autoApproveIfSameAsStarter": true,
+          "dedupeConsecutiveApprover": true,
+          "notifyStarterOnApprove": true
+        }
+      }
+    }
+  ],
+  "permissions": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_expense",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "manager",
+      "objectCode": "office_expense",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "office_expense",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "office_expense",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "gm",
+      "objectCode": "office_expense",
+      "actions": ["read", "export", "print"]
+    }
+  ],
+  "dataScopes": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_expense",
+      "scopeType": "self"
+    },
+    {
+      "roleCode": "manager",
+      "objectCode": "office_expense",
+      "scopeType": "dept"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "office_expense",
+      "scopeType": "dept"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "office_expense",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "gm",
+      "objectCode": "office_expense",
+      "scopeType": "all"
+    }
+  ],
+  "guideTasks": [
+    {
+      "code": "guide_expense_first",
+      "title": "提交第一笔报销",
+      "description": "体验费用明细、发票上传与金额分级审批。",
+      "category": "office",
+      "targetPath": "/studio/objects/office_expense"
+    }
+  ]
+}

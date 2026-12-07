@@ -1,0 +1,107 @@
+{
+  "code": "preset_factory_assembly",
+  "name": "电子组装厂预设",
+  "version": "1.0.0",
+  "category": "preset",
+  "description": "公司→工厂→SMT/组装/测试/包装线、品质部、PMC、仓库；工厂生产按标准档。",
+  "orgTypes": [
+    {
+      "code": "company",
+      "name": "公司",
+      "allowedParents": null
+    },
+    {
+      "code": "factory",
+      "name": "工厂",
+      "allowedParents": ["company"]
+    },
+    {
+      "code": "workshop",
+      "name": "车间",
+      "allowedParents": ["factory"]
+    },
+    {
+      "code": "department",
+      "name": "部门",
+      "allowedParents": ["company", "factory"]
+    }
+  ],
+  "orgUnits": [
+    {
+      "code": "hq",
+      "name": "公司总部",
+      "typeCode": "company",
+      "parentCode": null,
+      "sort": 0
+    },
+    {
+      "code": "plant_1",
+      "name": "电子工厂",
+      "typeCode": "factory",
+      "parentCode": "hq",
+      "sort": 10
+    },
+    {
+      "code": "workshop_smt",
+      "name": "SMT 车间",
+      "typeCode": "workshop",
+      "parentCode": "plant_1",
+      "sort": 10
+    },
+    {
+      "code": "workshop_assembly",
+      "name": "组装车间",
+      "typeCode": "workshop",
+      "parentCode": "plant_1",
+      "sort": 20
+    },
+    {
+      "code": "workshop_test",
+      "name": "测试车间",
+      "typeCode": "workshop",
+      "parentCode": "plant_1",
+      "sort": 30
+    },
+    {
+      "code": "workshop_packaging",
+      "name": "包装车间",
+      "typeCode": "workshop",
+      "parentCode": "plant_1",
+      "sort": 40
+    },
+    {
+      "code": "dept_quality",
+      "name": "品质部",
+      "typeCode": "department",
+      "parentCode": "plant_1",
+      "sort": 50
+    },
+    {
+      "code": "dept_pmc",
+      "name": "PMC",
+      "typeCode": "department",
+      "parentCode": "plant_1",
+      "sort": 60
+    },
+    {
+      "code": "dept_warehouse",
+      "name": "仓库",
+      "typeCode": "department",
+      "parentCode": "plant_1",
+      "sort": 70
+    }
+  ],
+  "includes": [
+    {
+      "code": "factory_production",
+      "params": {
+        "report_level": "standard",
+        "need_leader_approve": true,
+        "defect_alert_rate": 2
+      }
+    },
+    "office_expense",
+    "office_purchase_req",
+    "dashboard_factory_default"
+  ]
+}

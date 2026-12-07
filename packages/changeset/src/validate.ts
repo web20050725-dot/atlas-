@@ -243,6 +243,9 @@ export function validateChangeset(
       case 'flow.settings.update':
         requireFlow(op.flowCode, index, 'flowCode');
         break;
+      case 'flow.archive':
+        requireFlow(op.code, index, 'code');
+        break;
       case 'automation.upsert':
       case 'automation.toggle':
       case 'automation.remove':
@@ -304,6 +307,12 @@ export function isHighRiskChangeset(ops: readonly AtomicOp[]): HighRiskResult {
         break;
       case 'automation.remove':
         reasons.push(`删除自动化规则：${op.code}`);
+        break;
+      case 'flow.archive':
+        reasons.push(`归档审批流程：${op.code}`);
+        break;
+      case 'dashboard.remove':
+        reasons.push(`删除看板：${op.code}`);
         break;
       default:
         break;

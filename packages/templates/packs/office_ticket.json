@@ -1,0 +1,368 @@
+{
+  "code": "office_ticket",
+  "name": "内部工单",
+  "version": "1.0.0",
+  "category": "office",
+  "description": "IT/设备维修/行政/售后工单，派单、处理、验收闭环，支持超时提醒与设备关联。",
+  "requires": ["org_office_base"],
+  "objects": [
+    {
+      "code": "office_ticket",
+      "name": "内部工单",
+      "groupName": "企业办公",
+      "icon": "life-buoy",
+      "schema": {
+        "titleTemplate": "{title} · {ticket_type}工单",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "applicant",
+            "name": "申请人",
+            "type": "user",
+            "required": true,
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "dept",
+            "name": "所属部门",
+            "type": "org",
+            "required": true,
+            "config": {
+              "defaultCurrentOrg": true
+            }
+          },
+          {
+            "code": "apply_date",
+            "name": "申请日期",
+            "type": "date",
+            "required": true,
+            "config": {
+              "defaultToday": true
+            }
+          },
+          {
+            "code": "ticket_type",
+            "name": "工单类型",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "it",
+                  "label": "IT"
+                },
+                {
+                  "value": "equipment",
+                  "label": "设备维修"
+                },
+                {
+                  "value": "admin",
+                  "label": "行政"
+                },
+                {
+                  "value": "after_sales",
+                  "label": "售后"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "urgency",
+            "name": "紧急程度",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "low",
+                  "label": "低"
+                },
+                {
+                  "value": "normal",
+                  "label": "普通"
+                },
+                {
+                  "value": "high",
+                  "label": "高"
+                },
+                {
+                  "value": "urgent",
+                  "label": "紧急"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "description",
+            "name": "问题描述",
+            "type": "textarea",
+            "required": true
+          },
+          {
+            "code": "photos",
+            "name": "现场照片",
+            "type": "image",
+            "config": {
+              "maxCount": 6
+            }
+          },
+          {
+            "code": "equipment_id",
+            "name": "关联设备",
+            "type": "relation",
+            "config": {
+              "targetObject": "mfg_equipment",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "assignee",
+            "name": "指派处理人",
+            "type": "user"
+          },
+          {
+            "code": "deadline",
+            "name": "截止时间",
+            "type": "datetime"
+          },
+          {
+            "code": "result",
+            "name": "处理结果",
+            "type": "textarea"
+          },
+          {
+            "code": "result_photos",
+            "name": "处理照片",
+            "type": "image",
+            "config": {
+              "maxCount": 6
+            }
+          },
+          {
+            "code": "rating",
+            "name": "验收评价",
+            "type": "number",
+            "config": {
+              "precision": 0,
+              "min": 1,
+              "max": 5
+            }
+          },
+          {
+            "code": "biz_status",
+            "name": "业务状态",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "draft",
+                  "label": "草稿"
+                },
+                {
+                  "value": "dispatched",
+                  "label": "待处理"
+                },
+                {
+                  "value": "processing",
+                  "label": "处理中"
+                },
+                {
+                  "value": "accepted",
+                  "label": "已验收"
+                },
+                {
+                  "value": "rework",
+                  "label": "退回重修"
+                },
+                {
+                  "value": "closed",
+                  "label": "已关闭"
+                }
+              ]
+            },
+            "required": true
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "applicant",
+                "dept",
+                "apply_date",
+                "ticket_type",
+                "urgency",
+                "description",
+                "photos",
+                "equipment_id",
+                "assignee",
+                "deadline",
+                "result",
+                "result_photos",
+                "rating",
+                "biz_status"
+              ]
+            }
+          ]
+        },
+        "indexes": ["ticket_type", "assignee", "deadline", "biz_status"],
+        "rules": [
+          {
+            "id": "r_ticket_equipment",
+            "name": "设备维修必须关联设备",
+            "when": {
+              "op": "eq",
+              "field": "ticket_type",
+              "value": "equipment"
+            },
+            "effects": [
+              {
+                "type": "show",
+                "fields": ["equipment_id"]
+              },
+              {
+                "type": "require",
+                "fields": ["equipment_id"]
+              }
+            ]
+          }
+        ]
+      },
+      "flowCode": "office_ticket_flow"
+    }
+  ],
+  "flows": [
+    {
+      "code": "office_ticket_flow",
+      "name": "内部工单处理流",
+      "objectCode": "office_ticket",
+      "definition": {
+        "root": {
+          "id": "tkt_start",
+          "type": "start",
+          "name": "发起",
+          "next": {
+            "id": "tkt_dispatch",
+            "type": "handle",
+            "name": "服务台派单",
+            "assigneeStrategy": {
+              "type": "role",
+              "roleCodes": ["service_desk"]
+            },
+            "emptyStrategy": "skip",
+            "requiredFields": ["assignee", "deadline"],
+            "next": {
+              "id": "tkt_handle",
+              "type": "handle",
+              "name": "处理人处理",
+              "assigneeStrategy": {
+                "type": "form_user_field",
+                "fieldCode": "assignee"
+              },
+              "emptyStrategy": "skip",
+              "requiredFields": ["result", "result_photos"],
+              "next": {
+                "id": "tkt_accept",
+                "type": "approve",
+                "name": "发起人验收",
+                "assigneeStrategy": {
+                  "type": "starter_self"
+                },
+                "multiMode": "or",
+                "emptyStrategy": "skip",
+                "next": {
+                  "id": "tkt_end",
+                  "type": "end",
+                  "name": "结束"
+                }
+              }
+            }
+          }
+        },
+        "settings": {
+          "allowWithdraw": true,
+          "withdrawRule": "before_first_approve",
+          "autoApproveIfSameAsStarter": true,
+          "dedupeConsecutiveApprover": true,
+          "notifyStarterOnApprove": true
+        }
+      }
+    }
+  ],
+  "permissions": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_ticket",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "manager",
+      "objectCode": "office_ticket",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "office_ticket",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "office_ticket",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "gm",
+      "objectCode": "office_ticket",
+      "actions": ["read", "export", "print"]
+    },
+    {
+      "roleCode": "service_desk",
+      "objectCode": "office_ticket",
+      "actions": ["read", "write", "export", "print"]
+    }
+  ],
+  "dataScopes": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_ticket",
+      "scopeType": "self"
+    },
+    {
+      "roleCode": "manager",
+      "objectCode": "office_ticket",
+      "scopeType": "dept"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "office_ticket",
+      "scopeType": "dept"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "office_ticket",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "gm",
+      "objectCode": "office_ticket",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "service_desk",
+      "objectCode": "office_ticket",
+      "scopeType": "all"
+    }
+  ]
+}

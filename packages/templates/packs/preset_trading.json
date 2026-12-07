@@ -1,0 +1,71 @@
+{
+  "code": "preset_trading",
+  "name": "贸易/销售公司预设",
+  "version": "1.0.0",
+  "category": "preset",
+  "description": "公司→销售一部/二部、采购、仓储、财务，预装报销、出差、采购申请、采购订单、用印与看板。",
+  "orgTypes": [
+    {
+      "code": "company",
+      "name": "公司",
+      "allowedParents": null
+    },
+    {
+      "code": "department",
+      "name": "部门",
+      "allowedParents": ["company"]
+    }
+  ],
+  "orgUnits": [
+    {
+      "code": "hq",
+      "name": "公司总部",
+      "typeCode": "company",
+      "parentCode": null,
+      "sort": 0
+    },
+    {
+      "code": "dept_sales_1",
+      "name": "销售一部",
+      "typeCode": "department",
+      "parentCode": "hq",
+      "sort": 10
+    },
+    {
+      "code": "dept_sales_2",
+      "name": "销售二部",
+      "typeCode": "department",
+      "parentCode": "hq",
+      "sort": 20
+    },
+    {
+      "code": "dept_purchase",
+      "name": "采购部",
+      "typeCode": "department",
+      "parentCode": "hq",
+      "sort": 30
+    },
+    {
+      "code": "dept_warehouse",
+      "name": "仓储部",
+      "typeCode": "department",
+      "parentCode": "hq",
+      "sort": 40
+    },
+    {
+      "code": "dept_finance",
+      "name": "财务部",
+      "typeCode": "department",
+      "parentCode": "hq",
+      "sort": 50
+    }
+  ],
+  "includes": [
+    "office_expense",
+    "office_travel",
+    "office_purchase_req",
+    "office_purchase_order",
+    "office_seal",
+    "dashboard_office_default"
+  ]
+}

@@ -1,0 +1,284 @@
+{
+  "code": "office_overtime",
+  "name": "加班申请",
+  "version": "1.0.0",
+  "category": "office",
+  "description": "加班时段、时长公式、补偿方式，主管审批后抄送人事备案。",
+  "requires": ["org_office_base"],
+  "objects": [
+    {
+      "code": "office_overtime",
+      "name": "加班申请",
+      "groupName": "企业办公",
+      "icon": "clock",
+      "schema": {
+        "titleTemplate": "{title} · {overtime_user}加班申请",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "applicant",
+            "name": "申请人",
+            "type": "user",
+            "required": true,
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "dept",
+            "name": "所属部门",
+            "type": "org",
+            "required": true,
+            "config": {
+              "defaultCurrentOrg": true
+            }
+          },
+          {
+            "code": "apply_date",
+            "name": "申请日期",
+            "type": "date",
+            "required": true,
+            "config": {
+              "defaultToday": true
+            }
+          },
+          {
+            "code": "overtime_user",
+            "name": "加班人",
+            "type": "user",
+            "required": true,
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "overtime_date",
+            "name": "加班日期",
+            "type": "date",
+            "required": true
+          },
+          {
+            "code": "time_range",
+            "name": "加班时段",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "hours",
+            "name": "时长",
+            "type": "formula",
+            "config": {
+              "expr": "DATE_DIFF_HOURS(start_at, end_at)",
+              "resultType": "number",
+              "precision": 1
+            }
+          },
+          {
+            "code": "start_at",
+            "name": "开始时间",
+            "type": "datetime",
+            "required": true
+          },
+          {
+            "code": "end_at",
+            "name": "结束时间",
+            "type": "datetime",
+            "required": true
+          },
+          {
+            "code": "reason",
+            "name": "加班原因",
+            "type": "textarea",
+            "required": true
+          },
+          {
+            "code": "compensation",
+            "name": "补偿方式",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "comp",
+                  "label": "调休"
+                },
+                {
+                  "value": "pay",
+                  "label": "加班费"
+                }
+              ]
+            },
+            "required": true
+          },
+          {
+            "code": "biz_status",
+            "name": "业务状态",
+            "type": "select",
+            "config": {
+              "options": [
+                {
+                  "value": "draft",
+                  "label": "草稿"
+                },
+                {
+                  "value": "processing",
+                  "label": "审批中"
+                },
+                {
+                  "value": "approved",
+                  "label": "已通过"
+                },
+                {
+                  "value": "rejected",
+                  "label": "已驳回"
+                }
+              ]
+            },
+            "required": true
+          }
+        ],
+        "layout": {
+          "groups": [
+            {
+              "id": "g_basic",
+              "title": "基本信息",
+              "columns": 2,
+              "items": [
+                "title",
+                "applicant",
+                "dept",
+                "apply_date",
+                "overtime_user",
+                "overtime_date",
+                "time_range",
+                "hours",
+                "start_at",
+                "end_at",
+                "reason",
+                "compensation",
+                "biz_status"
+              ]
+            }
+          ]
+        },
+        "indexes": ["overtime_date", "biz_status"]
+      },
+      "flowCode": "office_overtime_flow"
+    }
+  ],
+  "flows": [
+    {
+      "code": "office_overtime_flow",
+      "name": "加班审批流",
+      "objectCode": "office_overtime",
+      "definition": {
+        "root": {
+          "id": "ot_start",
+          "type": "start",
+          "name": "发起",
+          "next": {
+            "id": "ot_manager",
+            "type": "approve",
+            "name": "直属主管审批",
+            "assigneeStrategy": {
+              "type": "direct_manager",
+              "level": 1
+            },
+            "multiMode": "or",
+            "emptyStrategy": "skip",
+            "next": {
+              "id": "ot_cc_hr",
+              "type": "cc",
+              "name": "抄送人事备案",
+              "assigneeStrategy": {
+                "type": "role",
+                "roleCodes": ["hr"]
+              },
+              "next": {
+                "id": "ot_end",
+                "type": "end",
+                "name": "结束"
+              }
+            }
+          }
+        },
+        "settings": {
+          "allowWithdraw": true,
+          "withdrawRule": "before_first_approve",
+          "autoApproveIfSameAsStarter": true,
+          "dedupeConsecutiveApprover": true,
+          "notifyStarterOnApprove": true
+        }
+      }
+    }
+  ],
+  "permissions": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_overtime",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "manager",
+      "objectCode": "office_overtime",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "office_overtime",
+      "actions": ["read", "write", "export"]
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "office_overtime",
+      "actions": ["read", "write", "export", "print"]
+    },
+    {
+      "roleCode": "gm",
+      "objectCode": "office_overtime",
+      "actions": ["read", "export", "print"]
+    },
+    {
+      "roleCode": "hr",
+      "objectCode": "office_overtime",
+      "actions": ["read", "write", "export"]
+    }
+  ],
+  "dataScopes": [
+    {
+      "roleCode": "staff",
+      "objectCode": "office_overtime",
+      "scopeType": "self"
+    },
+    {
+      "roleCode": "manager",
+      "objectCode": "office_overtime",
+      "scopeType": "dept"
+    },
+    {
+      "roleCode": "team_leader",
+      "objectCode": "office_overtime",
+      "scopeType": "dept"
+    },
+    {
+      "roleCode": "finance",
+      "objectCode": "office_overtime",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "gm",
+      "objectCode": "office_overtime",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr",
+      "objectCode": "office_overtime",
+      "scopeType": "all"
+    }
+  ]
+}

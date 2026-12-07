@@ -219,8 +219,10 @@ export class ConfigExecutor {
       }
 
       case 'org.unit.create': {
-        if (await findOrgByCode(tx, tenantId, op.code)) {
-          fail(`组织编码已存在：${op.code}`);
+        const existingOrg = await findOrgByCode(tx, tenantId, op.code);
+        if (existingOrg) {
+          if (existingOrg.status === 'active') return [];
+          fail(`组织编码已存在且已归档：${op.code}`);
         }
         const typeRows = await tx
           .select()
@@ -642,7 +644,6 @@ export class ConfigExecutor {
       }
 
       case 'object.create': {
-        if (await findObjectByCode(tx, tenantId, op.code)) fail(`业务对象编码已存在：${op.code}`);
         const schema = asObject(op.schema);
         const fields = getFields(schema);
         const codes = new Set<string>();
@@ -651,6 +652,23 @@ export class ConfigExecutor {
           if (!code) fail('对象字段缺少编码');
           if (codes.has(code)) fail(`对象字段编码重复：${code}`);
           codes.add(code);
+        }
+        const existing = await findObjectByCode(tx, tenantId, op.code);
+        if (existing) {
+          if (existing.status !== 'archived') fail(`业务对象编码已存在：${op.code}`);
+          await tx
+            .update(objectDefs)
+            .set({
+              name: op.name,
+              groupName: op.groupName ?? '默认分组',
+              icon: op.icon ?? null,
+              schemaJson: schema,
+              flowCode: op.flowCode ?? null,
+              status: 'active',
+              updatedAt: new Date(),
+            })
+            .where(and(eq(objectDefs.tenantId, tenantId), eq(objectDefs.id, existing.id)));
+          return [{ op: 'object.archive', code: op.code }];
         }
         await tx.insert(objectDefs).values({
           tenantId,
@@ -1070,6 +1088,24 @@ export class ConfigExecutor {
         ];
       }
 
+      case 'flow.archive': {
+        const current = await findFlowByCode(tx, tenantId, op.code);
+        if (!current) fail(`流程不存在：${op.code}`);
+        await tx
+          .update(flowDefs)
+          .set({ status: 'archived' })
+          .where(and(eq(flowDefs.tenantId, tenantId), eq(flowDefs.code, op.code)));
+        return [
+          {
+            op: 'flow.upsert',
+            code: current.code,
+            name: current.name,
+            objectCode: current.objectCode,
+            definition: getFlowDefinition(current) as { root: Record<string, unknown> },
+          },
+        ];
+      }
+
       case 'automation.upsert': {
         const rows = await tx
           .select()
@@ -1208,6 +1244,36 @@ export class ConfigExecutor {
               },
             ]
           : [];
+      }
+
+      case 'dashboard.remove': {
+        const rows = await tx
+          .select()
+          .from(dashboards)
+          .where(and(eq(dashboards.tenantId, tenantId), eq(dashboards.code, op.code)))
+          .limit(1);
+        const old = rows[0];
+        if (!old) fail(`看板不存在：${op.code}`);
+        const roleRows =
+          old.roleIds.length === 0
+            ? []
+            : await tx
+                .select({ id: roles.id, code: roles.code })
+                .from(roles)
+                .where(and(eq(roles.tenantId, tenantId), inArray(roles.id, old.roleIds)));
+        await tx
+          .delete(dashboards)
+          .where(and(eq(dashboards.tenantId, tenantId), eq(dashboards.code, op.code)));
+        return [
+          {
+            op: 'dashboard.upsert',
+            code: old.code,
+            name: old.name,
+            isScreen: old.isScreen,
+            roleCodes: roleRows.map((row) => row.code),
+            layout: asObject(old.layoutJson),
+          },
+        ];
       }
 
       case 'template.install':

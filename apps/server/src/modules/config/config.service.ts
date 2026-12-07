@@ -1,4 +1,4 @@
-import { and, count, eq, isNull, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   canAutoApply,
@@ -10,6 +10,7 @@ import {
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import { DATABASE } from '../../common/db/database.module';
 import type { Database } from '../../common/db/db';
+import type { TenantTx } from '../../common/db/tenant-context';
 import { records } from '../../common/db/schema/meta';
 import { flowInstances } from '../../common/db/schema/flow';
 import { users } from '../../common/db/schema/auth';
@@ -17,6 +18,7 @@ import { employments } from '../../common/db/schema/org';
 import { configChangesets, configVersions } from '../../common/db/schema/config';
 import { domainEvents } from '../../common/db/schema/automation';
 import { tenants } from '../../common/db/schema/system';
+import { installedTemplates } from '../../common/db/schema/report';
 import { AuditService } from '../audit/audit.service';
 import { assertPermission } from '../../common/auth/permissions';
 import { PermissionCacheService } from '../../common/security/permission-cache.service';
@@ -72,7 +74,12 @@ export class ConfigService {
     return changeset;
   }
 
-  async create(auth: AuthContext, input: CreateChangesetInput, source: ChangesetSource = 'ui') {
+  async create(
+    auth: AuthContext,
+    input: CreateChangesetInput,
+    source: ChangesetSource = 'ui',
+    metadata: Record<string, unknown> = {},
+  ) {
     assertPermission(auth.currentUser, 'cfg:changeset:propose');
     const tenant = await this.repository.getTenant(auth.tenant.id);
     if (!tenant) throw new AppException(ERROR_CODES.NOT_FOUND, '租户不存在', 404);
@@ -105,6 +112,7 @@ export class ConfigService {
       isHighRisk: highRisk,
       validationJson: { valid: true, highRiskReasons },
       impactJson: impact,
+      metadataJson: metadata,
       conversationId: input.conversationId ?? null,
       createdBy: auth.currentUser.id,
     });
@@ -216,6 +224,7 @@ export class ConfigService {
       });
       const updated = updatedRows[0];
       if (!updated) throw new Error('更新变更集状态失败');
+      await this.applyTemplateMetadata(tx, auth, changeset.metadataJson);
       return {
         changeset: updated,
         targetVersion,
@@ -240,6 +249,63 @@ export class ConfigService {
       detail: { version: result.targetVersion, source: result.source, title: result.title },
     });
     return result.changeset;
+  }
+
+  private async applyTemplateMetadata(
+    tx: TenantTx,
+    auth: AuthContext,
+    rawMetadata: Record<string, unknown> | null,
+  ): Promise<void> {
+    const metadata = (rawMetadata ?? {}) as {
+      templateInstalls?: Array<{
+        templateCode?: unknown;
+        version?: unknown;
+        manifest?: unknown;
+      }>;
+      templateUninstalls?: unknown[];
+    };
+    for (const install of metadata.templateInstalls ?? []) {
+      if (
+        typeof install.templateCode !== 'string' ||
+        typeof install.version !== 'string' ||
+        !install.manifest ||
+        typeof install.manifest !== 'object'
+      ) {
+        continue;
+      }
+      await tx
+        .insert(installedTemplates)
+        .values({
+          tenantId: auth.tenant.id,
+          templateCode: install.templateCode,
+          version: install.version,
+          manifestJson: install.manifest as Record<string, unknown>,
+          installedBy: auth.currentUser.id,
+          installedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: [installedTemplates.tenantId, installedTemplates.templateCode],
+          set: {
+            version: install.version,
+            manifestJson: install.manifest as Record<string, unknown>,
+            installedBy: auth.currentUser.id,
+            installedAt: new Date(),
+          },
+        });
+    }
+    const uninstalls = (metadata.templateUninstalls ?? []).filter(
+      (code): code is string => typeof code === 'string' && code.length > 0,
+    );
+    if (uninstalls.length > 0) {
+      await tx
+        .delete(installedTemplates)
+        .where(
+          and(
+            eq(installedTemplates.tenantId, auth.tenant.id),
+            inArray(installedTemplates.templateCode, uninstalls),
+          ),
+        );
+    }
   }
 
   async reject(auth: AuthContext, id: string, reason?: string) {
