@@ -6,6 +6,7 @@ import { SecurityModule } from './common/security/security.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
+import { OrgModule } from './modules/org/org.module';
 import { SystemModule } from './modules/system/system.module';
 
 @Module({
@@ -60,6 +61,7 @@ import { SystemModule } from './modules/system/system.module';
     SecurityModule,
     AuditModule,
     AuthModule,
+    OrgModule,
     SystemModule,
     HealthModule,
   ],

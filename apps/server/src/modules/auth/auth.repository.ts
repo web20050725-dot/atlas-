@@ -3,7 +3,7 @@ import { and, asc, count, desc, eq, gt, inArray, isNull, ne, sql } from 'drizzle
 import { DATABASE } from '../../common/db/database.module';
 import type { Database } from '../../common/db/db';
 import { inviteTokens, userIdentities, userSessions, users } from '../../common/db/schema/auth';
-import { employments, orgUnits, positions } from '../../common/db/schema/org';
+import { employments, orgUnitTypes, orgUnits, positions } from '../../common/db/schema/org';
 import { roleAssignments, rolePermissions, roles } from '../../common/db/schema/iam';
 import { systemSettings, tenants } from '../../common/db/schema/system';
 
@@ -460,6 +460,74 @@ export class AuthRepository {
       if (!adminUserId) {
         throw new Error('创建管理员失败');
       }
+
+      await tx.insert(orgUnitTypes).values([
+        { tenantId, code: 'group', name: '集团', allowedParents: [], sort: 10, isBuiltin: true },
+        {
+          tenantId,
+          code: 'company',
+          name: '公司',
+          allowedParents: ['group'],
+          sort: 20,
+          isBuiltin: true,
+        },
+        {
+          tenantId,
+          code: 'dept',
+          name: '部门',
+          allowedParents: ['company', 'dept', 'factory'],
+          sort: 30,
+          isBuiltin: true,
+        },
+        {
+          tenantId,
+          code: 'factory',
+          name: '工厂',
+          allowedParents: ['company', 'group'],
+          sort: 40,
+          isBuiltin: true,
+        },
+        {
+          tenantId,
+          code: 'workshop',
+          name: '车间',
+          allowedParents: ['factory', 'company'],
+          sort: 50,
+          isBuiltin: true,
+        },
+        {
+          tenantId,
+          code: 'line',
+          name: '产线',
+          allowedParents: ['workshop', 'factory'],
+          sort: 60,
+          isBuiltin: true,
+        },
+        {
+          tenantId,
+          code: 'team',
+          name: '班组',
+          allowedParents: ['line', 'workshop', 'dept'],
+          sort: 70,
+          isBuiltin: true,
+        },
+        {
+          tenantId,
+          code: 'station',
+          name: '工位',
+          allowedParents: ['line', 'team'],
+          sort: 80,
+          isBuiltin: true,
+        },
+        {
+          tenantId,
+          code: 'warehouse',
+          name: '仓库',
+          allowedParents: ['factory', 'company'],
+          sort: 90,
+          isBuiltin: true,
+        },
+      ]);
 
       if (roleId) {
         await tx.insert(roleAssignments).values({
