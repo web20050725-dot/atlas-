@@ -36,6 +36,7 @@ export async function appendDomainEvent(tx: TenantTx, event: DomainEventInput): 
     throw new AppException(ERROR_CODES.VALIDATION_FAILED, '事件深度不能为负数');
   }
 
+  const inheritedDepth = getTenantContext().automationDepth ?? 0;
   const [row] = await tx
     .insert(domainEvents)
     .values({
@@ -44,7 +45,7 @@ export async function appendDomainEvent(tx: TenantTx, event: DomainEventInput): 
       aggregateType: event.aggregateType,
       aggregateId: event.aggregateId,
       payload: event.payload,
-      depth: event.depth ?? 0,
+      depth: event.depth ?? inheritedDepth,
     })
     .returning({ id: domainEvents.id });
 

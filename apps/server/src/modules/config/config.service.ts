@@ -30,7 +30,7 @@ import type {
   CreateChangesetInput,
 } from './config.schemas';
 
-interface IssueWithDetails extends ChangesetIssue {
+export interface IssueWithDetails extends ChangesetIssue {
   details?: unknown;
 }
 

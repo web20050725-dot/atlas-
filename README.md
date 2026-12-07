@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前处于 **M2 · 业务引擎**，WP-01 脚手架、WP-02 数据底座、WP-03 条件/卡片共享包、WP-04 表单/流程/变更集共享包、WP-05 认证/审计、WP-06 组织/人员、WP-07 权限/变更集配置引擎、WP-08 文件服务、WP-09 元数据/业务记录引擎与 WP-10 审批流运行时引擎已完成。
+企业 / 工厂一体化可配置管理平台。当前处于 **M2 · 业务引擎**，WP-01 脚手架、WP-02 数据底座、WP-03 条件/卡片共享包、WP-04 表单/流程/变更集共享包、WP-05 认证/审计、WP-06 组织/人员、WP-07 权限/变更集配置引擎、WP-08 文件服务、WP-09 元数据/业务记录引擎、WP-10 审批流运行时引擎与 WP-11 Worker/自动化引擎已完成。
 
 ## 技术栈
 
@@ -15,6 +15,7 @@
 ```text
 apps/
   server/          NestJS + Fastify API
+  worker/          BullMQ 消费者、定时扫描、流程超时与自动化执行
   web/             React 电脑端（员工端 + 管理端）
 packages/
   shared-types/    前后端唯一契约源
@@ -61,6 +62,13 @@ pnpm dev
 - Excel 导入先预览后提交，单次上限 5000 行；导出生成任务编号并缓存 30 分钟，下载仅限任务创建人。
 - 打印模板 HTML 在保存与渲染时都经过白名单净化；PDF 渲染依赖 `PDF_RENDER_URL`，未配置时返回 503 `PRINT_PDF_UNAVAILABLE`。
 
+## 自动化基线
+
+- 业务事务写入 `domain_events` 事务发件箱，`worker` 每秒投递到 BullMQ `domain-events` 队列并回写 `dispatched_at`；未配置 `REDIS_URL` 时仅用于本地冒烟的进程内联消费，生产必须配置 Redis。
+- 触发器覆盖记录新建/更新/删除、流程发起/通过/驳回、定时 cron 与公开 Webhook；动作覆盖记录新建、更新、原子累加、状态流转、站内通知与外部 Webhook 调用。
+- 事件按 `event:{eventId}` 幂等，自动化产生的后续事件继承 `depth + 1`，第 5 层强制熔断 `AUTO_LOOP_DETECTED` 并通知配置管理员。
+- 失败执行记录 `automation_runs`，管理员重试从失败动作继续，不重复执行已成功动作；Webhook 接收使用 `x-atlas-signature` HMAC-SHA256 验签。
+
 ## 认证基线
 
 - 密码统一使用 `argon2id`（64 MB / 3 次 / 并行 1），首次登录强制改密。
@@ -89,7 +97,7 @@ pnpm test
 pnpm build
 ```
 
-四个命令必须全部通过；当前全仓 177 项测试。`pnpm build` 会同时构建共享包、服务端与电脑端。
+四个命令必须全部通过；当前全仓 185 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
 
 ## 约定
 

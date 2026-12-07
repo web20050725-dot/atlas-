@@ -7,6 +7,8 @@ export interface TenantContext {
   tenantId: string;
   userId?: string;
   traceId?: string;
+  /** 自动化执行深度；业务事件写入时继承，用于死循环熔断。 */
+  automationDepth?: number;
 }
 
 export type TenantTx = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -38,16 +40,23 @@ export async function withTenantTransaction<T>(
     throw new AppException(ERROR_CODES.INTERNAL_ERROR, 'tenantId 不能为空', 500);
   }
 
+  const parent = tenantStorage.getStore();
+  const merged: TenantContext = {
+    ...parent,
+    ...context,
+    automationDepth: context.automationDepth ?? parent?.automationDepth,
+  };
+
   return database.transaction(async (tx) => {
-    await tx.execute(sql`select set_config('app.tenant_id', ${context.tenantId}, true)`);
-    if (context.userId) {
-      await tx.execute(sql`select set_config('app.user_id', ${context.userId}, true)`);
+    await tx.execute(sql`select set_config('app.tenant_id', ${merged.tenantId}, true)`);
+    if (merged.userId) {
+      await tx.execute(sql`select set_config('app.user_id', ${merged.userId}, true)`);
     }
-    if (context.traceId) {
-      await tx.execute(sql`select set_config('app.trace_id', ${context.traceId}, true)`);
+    if (merged.traceId) {
+      await tx.execute(sql`select set_config('app.trace_id', ${merged.traceId}, true)`);
     }
 
-    return tenantStorage.run(context, () => work(tx));
+    return tenantStorage.run(merged, () => work(tx));
   });
 }
 
@@ -74,4 +83,20 @@ export async function tryTenantAdvisoryLock(
     sql`select pg_try_advisory_xact_lock(hashtext(${key})) as locked`,
   );
   return result.rows[0]?.locked === true;
+}
+
+/** 在不开启数据库事务的情况下设置租户上下文，供 worker/自动化动作复用。 */
+export function runWithTenantContext<T>(
+  context: TenantContext,
+  work: () => Promise<T>,
+): Promise<T> {
+  const parent = tenantStorage.getStore();
+  return tenantStorage.run(
+    {
+      ...parent,
+      ...context,
+      automationDepth: context.automationDepth ?? parent?.automationDepth,
+    },
+    work,
+  );
 }

@@ -5,6 +5,7 @@ import { DatabaseModule } from './common/db/database.module';
 import { SecurityModule } from './common/security/security.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { AutomationModule } from './modules/automation/automation.module';
 import { ConfigModule } from './modules/config/config.module';
 import { FileModule } from './modules/file/file.module';
 import { FlowModule } from './modules/flow/flow.module';
@@ -75,6 +76,7 @@ import { SystemModule } from './modules/system/system.module';
     FlowModule,
     MetaModule,
     RecordModule,
+    AutomationModule,
     SystemModule,
     OpenApiModule,
     HealthModule,

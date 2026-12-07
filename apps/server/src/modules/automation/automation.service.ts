@@ -1,0 +1,1031 @@
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { parseExpression } from 'cron-parser';
+import Decimal from 'decimal.js';
+import { AppException, ERROR_CODES } from '@atlas/shared-types';
+import { evaluateCondition } from '@atlas/expr';
+import { runWithTenantContext } from '../../common/db/tenant-context';
+import type { AuthContext } from '../auth/auth.types';
+import { FlowService } from '../flow/flow.service';
+import { RecordService } from '../record/record.service';
+import {
+  AutomationRepository,
+  type AutomationRow,
+  type AutomationRunRow,
+  type DomainEventRow,
+} from './automation.repository';
+
+const MAX_AUTOMATION_DEPTH = 5;
+const MAX_RECORD_CONFLICT_RETRIES = 12;
+const SCHEDULE_RECORD_LIMIT = 1000;
+
+type JsonObject = Record<string, unknown>;
+
+interface TriggerContext extends JsonObject {
+  trigger: {
+    eventType: string;
+    depth: number;
+    aggregateType: string;
+    aggregateId: string;
+    recordId?: string;
+    objectCode?: string;
+    flowCode?: string;
+    data: JsonObject;
+    payload: JsonObject;
+  };
+  actions: JsonObject[];
+}
+
+interface HandleResult {
+  matched: number;
+  succeeded: number;
+  failed: number;
+  skipped: number;
+}
+
+function asObject(value: unknown): JsonObject | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonObject) : null;
+}
+
+function asObjectArray(value: unknown): JsonObject[] {
+  return Array.isArray(value)
+    ? value.map(asObject).filter((item): item is JsonObject => !!item)
+    : [];
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof AppException) return `${error.code}: ${error.message}`;
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+function readPath(source: unknown, path: string): unknown {
+  let current: unknown = source;
+  for (const segment of path.split('.')) {
+    if (current === null || current === undefined) return undefined;
+    if (Array.isArray(current)) {
+      const index = Number(segment);
+      if (!Number.isInteger(index)) return undefined;
+      current = current[index];
+      continue;
+    }
+    if (typeof current !== 'object') return undefined;
+    current = (current as JsonObject)[segment];
+  }
+  return current;
+}
+
+function stringifyTemplateValue(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return JSON.stringify(value);
+}
+
+/** 递归解析 {{trigger.data.x}} / {{actions.0.id}}，整串占位保留原始类型。 */
+export function resolveTemplates(value: unknown, context: JsonObject): unknown {
+  if (typeof value === 'string') {
+    const whole = /^\s*\{\{\s*([^}]+?)\s*\}\}\s*$/.exec(value);
+    if (whole?.[1]) return readPath(context, whole[1].trim());
+    return value.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_match, path: string) =>
+      stringifyTemplateValue(readPath(context, path.trim())),
+    );
+  }
+  if (Array.isArray(value)) return value.map((item) => resolveTemplates(item, context));
+  const object = asObject(value);
+  if (object) {
+    return Object.fromEntries(
+      Object.entries(object).map(([key, item]) => [key, resolveTemplates(item, context)]),
+    );
+  }
+  return value;
+}
+
+function formatMinuteInZone(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '00';
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
+}
+
+function isPrivateHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (host === 'localhost' || host.endsWith('.local') || host === '0.0.0.0') return true;
+  if (host === '::1' || host === '[::1]') return true;
+  if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)) return true;
+  if (/^169\.254\./.test(host)) return true;
+  const match = /^172\.(\d{1,3})\./.exec(host);
+  if (match?.[1]) {
+    const second = Number(match[1]);
+    if (second >= 16 && second <= 31) return true;
+  }
+  return false;
+}
+
+@Injectable()
+export class AutomationService {
+  private readonly logger = new Logger(AutomationService.name);
+
+  constructor(
+    @Inject(AutomationRepository) private readonly repository: AutomationRepository,
+    @Inject(RecordService) private readonly records: RecordService,
+    @Inject(FlowService) private readonly flow: FlowService,
+  ) {}
+
+  async list(auth: AuthContext, triggerType?: string) {
+    this.assertConfigAdmin(auth);
+    const rows = await this.repository.listAutomations(auth.tenant.id);
+    return {
+      items: rows
+        .filter((row) => !triggerType || row.triggerType === triggerType)
+        .map((row) => ({
+          id: row.id,
+          code: row.code,
+          name: row.name,
+          triggerType: row.triggerType,
+          triggerConfig: row.triggerConfig,
+          conditionAst: row.conditionAst,
+          actions: row.actionsJson,
+          enabled: row.enabled,
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+        })),
+    };
+  }
+
+  async listRuns(auth: AuthContext, automationId: string, limit: number) {
+    this.assertConfigAdmin(auth);
+    const automation = await this.repository.findAutomationById(auth.tenant.id, automationId);
+    if (!automation) {
+      throw new AppException(ERROR_CODES.NOT_FOUND, '自动化规则不存在', 404);
+    }
+    const rows = await this.repository.listRuns(auth.tenant.id, automationId, limit);
+    return { items: rows.map((row) => this.toRunView(row)) };
+  }
+
+  async retryRun(auth: AuthContext, runId: string) {
+    this.assertConfigAdmin(auth);
+    const run = await this.repository.findRun(auth.tenant.id, runId);
+    if (!run) throw new AppException(ERROR_CODES.NOT_FOUND, '自动化执行记录不存在', 404);
+    if (run.status !== 'failed') {
+      throw new AppException(ERROR_CODES.VALIDATION_FAILED, '仅失败执行允许重试', 409);
+    }
+    const automation = await this.repository.findAutomationById(auth.tenant.id, run.automationId);
+    if (!automation) throw new AppException(ERROR_CODES.NOT_FOUND, '自动化规则不存在', 404);
+    const event = this.eventFromRun(run);
+    if (!event) throw new AppException(ERROR_CODES.VALIDATION_FAILED, '执行记录缺少事件快照', 409);
+    const previousOutput = asObject(run.outputJson);
+    const previousActions = asObjectArray(previousOutput?.actions);
+    const previousFailedIndex = previousOutput?.failedActionIndex;
+    const resume =
+      typeof previousFailedIndex === 'number' &&
+      Number.isInteger(previousFailedIndex) &&
+      previousFailedIndex >= 0
+        ? { actions: previousActions, startIndex: previousFailedIndex }
+        : undefined;
+
+    if (!(await this.repository.claimRunForRetry(auth.tenant.id, run.id))) {
+      throw new AppException(ERROR_CODES.VALIDATION_FAILED, '仅失败执行允许重试', 409);
+    }
+    const outcome = await this.executeRun(
+      { ...run, status: 'running', errorMessage: null, finishedAt: null, outputJson: null },
+      automation,
+      event,
+      resume,
+    );
+    const refreshed = await this.repository.findRun(auth.tenant.id, run.id);
+    return {
+      run: refreshed ? this.toRunView(refreshed) : null,
+      outcome,
+    };
+  }
+
+  /** worker 消费入口：按事件 ID 拉取发件箱并执行。 */
+  async processEvent(eventId: string): Promise<HandleResult> {
+    const event = await this.repository.findEvent(eventId);
+    if (!event) return { matched: 0, succeeded: 0, failed: 0, skipped: 0 };
+    return this.handleEvent(event);
+  }
+
+  async handleEvent(event: DomainEventRow): Promise<HandleResult> {
+    const triggerType = this.triggerTypeFor(event.eventType);
+    const candidates = await this.repository.listEnabledByTrigger(event.tenantId, triggerType);
+    const result: HandleResult = { matched: 0, succeeded: 0, failed: 0, skipped: 0 };
+
+    for (const automation of candidates) {
+      if (!this.matchesTrigger(automation, event)) continue;
+      result.matched += 1;
+      const run = await this.repository.insertRun({
+        tenantId: event.tenantId,
+        automationId: automation.id,
+        idempotencyKey: this.idempotencyKeyFor(automation, event),
+        eventId: event.id,
+        inputJson: { event: this.serializeEvent(event) },
+      });
+      if (!run) continue;
+
+      if (event.depth >= MAX_AUTOMATION_DEPTH) {
+        await this.repository.updateRun(event.tenantId, run.id, {
+          status: 'failed',
+          errorMessage: ERROR_CODES.AUTO_LOOP_DETECTED,
+          outputJson: { depth: event.depth, eventId: event.id },
+          finishedAt: new Date(),
+        });
+        await this.alertLoop(event.tenantId, automation, event);
+        result.failed += 1;
+        continue;
+      }
+
+      const outcome = await this.executeRun(run, automation, event);
+      if (outcome === 'succeeded') result.succeeded += 1;
+      else if (outcome === 'skipped') result.skipped += 1;
+      else result.failed += 1;
+    }
+    return result;
+  }
+
+  async scanSchedules(now = new Date()): Promise<number> {
+    const tenants = await this.repository.listTenants();
+    let created = 0;
+    for (const tenant of tenants) {
+      const schedules = await this.repository.listEnabledSchedules(tenant.id);
+      for (const automation of schedules) {
+        const config = automation.triggerConfig;
+        const cron = typeof config.cron === 'string' ? config.cron : '';
+        if (!cron) continue;
+        const timezone =
+          typeof config.timezone === 'string' && config.timezone
+            ? config.timezone
+            : tenant.timezone;
+        let due = false;
+        try {
+          const interval = parseExpression(cron, {
+            currentDate: new Date(now.getTime() - 60_000),
+            tz: timezone,
+          });
+          const next = interval.next().toDate();
+          due = next.getTime() <= now.getTime() && next.getTime() > now.getTime() - 120_000;
+        } catch {
+          this.logger.warn(`自动化 ${automation.code} 的 cron 表达式无效`);
+          continue;
+        }
+        if (!due) continue;
+        const scheduledMinute = formatMinuteInZone(now, timezone);
+        const existingRecordIds = new Set(
+          await this.repository.listScheduleEventRecordIds(
+            tenant.id,
+            automation.id,
+            scheduledMinute,
+          ),
+        );
+
+        const recordRows =
+          typeof config.queryObject === 'string' && config.queryObject
+            ? await this.repository.listRecords(
+                tenant.id,
+                config.queryObject,
+                SCHEDULE_RECORD_LIMIT,
+              )
+            : [null];
+        for (const record of recordRows) {
+          if (record && config.filterAst) {
+            try {
+              if (!evaluateCondition(config.filterAst as never, record.data)) continue;
+            } catch {
+              continue;
+            }
+          }
+          const dedupeKey = record?.id ?? null;
+          if (existingRecordIds.has(dedupeKey)) continue;
+          existingRecordIds.add(dedupeKey);
+          await this.repository.insertEvent({
+            tenantId: tenant.id,
+            eventType: 'automation.schedule',
+            aggregateType: 'automation',
+            aggregateId: automation.id,
+            payload: {
+              automationId: automation.id,
+              automationCode: automation.code,
+              scheduledMinute,
+              ...(record ? { recordId: record.id, objectCode: record.objectCode } : {}),
+            },
+          });
+          created += 1;
+        }
+      }
+    }
+    return created;
+  }
+
+  /** 流程超时扫描由 worker 周期调用；每个租户使用系统身份执行。 */
+  async scanFlowTimeouts(): Promise<void> {
+    const tenants = await this.repository.listTenants();
+    for (const tenant of tenants) {
+      try {
+        const auth = await this.systemAuth(tenant.id);
+        await this.flow.scanTimeouts(auth, 50);
+      } catch (error) {
+        this.logger.warn(`租户 ${tenant.id} 流程超时扫描失败：${errorMessage(error)}`);
+      }
+    }
+  }
+
+  async receiveWebhook(
+    hookKey: string,
+    body: unknown,
+    signature: string | undefined,
+  ): Promise<{ received: boolean; events: number }> {
+    if (!signature) {
+      throw new AppException(ERROR_CODES.AUTH_FORBIDDEN, '缺少 Webhook 签名', 401);
+    }
+    const tenants = await this.repository.listTenants();
+    const matches: Array<{ tenantId: string; automation: AutomationRow; secret: string }> = [];
+    for (const tenant of tenants) {
+      const hooks = await this.repository.listEnabledByTrigger(tenant.id, 'webhook');
+      for (const automation of hooks) {
+        const config = automation.triggerConfig;
+        if (config.hookKey !== hookKey) continue;
+        const secretRef = typeof config.secretRef === 'string' ? config.secretRef : '';
+        const secret = secretRef ? process.env[secretRef] : process.env.ATLAS_WEBHOOK_SECRET;
+        if (!secret) {
+          throw new AppException(
+            ERROR_CODES.CFG_VALIDATION_FAILED,
+            `Webhook 密钥未配置：${secretRef || 'ATLAS_WEBHOOK_SECRET'}`,
+            503,
+          );
+        }
+        matches.push({ tenantId: tenant.id, automation, secret });
+      }
+    }
+    if (matches.length === 0) {
+      throw new AppException(ERROR_CODES.NOT_FOUND, 'Webhook 不存在或未启用', 404);
+    }
+
+    const canonical = JSON.stringify(body ?? {});
+    const provided = signature.startsWith('sha256=') ? signature.slice(7) : signature;
+    const valid = matches.some(({ secret }) => {
+      const expected = createHmac('sha256', secret).update(canonical).digest('hex');
+      const left = Buffer.from(expected);
+      const right = Buffer.from(provided);
+      return left.length === right.length && timingSafeEqual(left, right);
+    });
+    if (!valid) {
+      throw new AppException(ERROR_CODES.AUTH_FORBIDDEN, 'Webhook 签名校验失败', 401);
+    }
+
+    for (const match of matches) {
+      await this.repository.insertEvent({
+        tenantId: match.tenantId,
+        eventType: 'automation.webhook',
+        aggregateType: 'automation',
+        aggregateId: match.automation.id,
+        payload: {
+          automationId: match.automation.id,
+          hookKey,
+          body: body ?? {},
+        },
+      });
+    }
+    return { received: true, events: matches.length };
+  }
+
+  private async executeRun(
+    run: AutomationRunRow,
+    automation: AutomationRow,
+    event: DomainEventRow,
+    resume?: { actions: JsonObject[]; startIndex: number },
+  ): Promise<'succeeded' | 'failed' | 'skipped'> {
+    const context: TriggerContext = {
+      trigger: {
+        eventType: event.eventType,
+        depth: event.depth,
+        aggregateType: event.aggregateType,
+        aggregateId: event.aggregateId,
+        data: {},
+        payload: event.payload,
+      },
+      actions: [...(resume?.actions ?? [])],
+    };
+
+    try {
+      const auth = await this.systemAuth(event.tenantId);
+      context.trigger = await this.buildTriggerContext(event);
+      if (automation.conditionAst && Object.keys(asObject(automation.conditionAst) ?? {}).length) {
+        const matched = evaluateCondition(automation.conditionAst as never, context.trigger.data, {
+          now: new Date().toISOString(),
+          today: new Date().toISOString().slice(0, 10),
+          currentUser: { id: auth.currentUser.id, name: auth.currentUser.name },
+        });
+        if (!matched) {
+          await this.repository.updateRun(event.tenantId, run.id, {
+            status: 'skipped',
+            outputJson: { reason: 'CONDITION_NOT_MATCHED' },
+            finishedAt: new Date(),
+          });
+          return 'skipped';
+        }
+      }
+
+      const actionResults: JsonObject[] = context.actions;
+      const actions = asObjectArray(automation.actionsJson);
+      for (let index = resume?.startIndex ?? 0; index < actions.length; index += 1) {
+        const action = actions[index];
+        if (!action) continue;
+        const type = typeof action.type === 'string' ? action.type : '';
+        if (!type)
+          throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, '自动化动作缺少 type', 500);
+        const resolved = resolveTemplates(action, context) as JsonObject;
+        const result = await runWithTenantContext(
+          {
+            tenantId: event.tenantId,
+            userId: auth.currentUser.id,
+            automationDepth: event.depth + 1,
+          },
+          () => this.executeAction(auth, resolved, context),
+        );
+        actionResults.push(result);
+        context.actions = actionResults;
+      }
+
+      await this.repository.updateRun(event.tenantId, run.id, {
+        status: 'succeeded',
+        outputJson: { actions: actionResults },
+        errorMessage: null,
+        finishedAt: new Date(),
+      });
+      return 'succeeded';
+    } catch (error) {
+      await this.repository.updateRun(event.tenantId, run.id, {
+        status: 'failed',
+        errorMessage: errorMessage(error).slice(0, 2000),
+        outputJson: { actions: context.actions, failedActionIndex: context.actions.length },
+        finishedAt: new Date(),
+      });
+      return 'failed';
+    }
+  }
+
+  private async executeAction(
+    auth: AuthContext,
+    action: JsonObject,
+    context: TriggerContext,
+  ): Promise<JsonObject> {
+    const type = action.type as string;
+    switch (type) {
+      case 'record.create': {
+        const objectCode = this.requiredString(action.objectCode, 'record.create.objectCode');
+        const data = asObject(action.data) ?? {};
+        const created = await this.records.create(auth, objectCode, {
+          data,
+          submit: action.submit === true,
+        });
+        return {
+          type,
+          id: created.id,
+          recordId: created.id,
+          serialNo: created.serialNo,
+          status: created.status,
+        };
+      }
+
+      case 'record.update': {
+        const objectCode = this.requiredString(action.objectCode, 'record.update.objectCode');
+        const record = await this.resolveTargetRecord(auth, action);
+        const data = asObject(action.data) ?? {};
+        const updated = await this.updateWithRetry(auth, objectCode, record.id, data);
+        return { type, id: record.id, recordId: record.id, version: updated.version };
+      }
+
+      case 'record.increment': {
+        const objectCode = this.requiredString(action.objectCode, 'record.increment.objectCode');
+        const field = this.requiredString(action.field, 'record.increment.field');
+        const by = new Decimal(String(action.by ?? 0));
+        if (!by.isFinite()) {
+          throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, 'increment.by 必须是数字');
+        }
+        const record = await this.resolveTargetRecord(auth, action);
+        let lastError: unknown;
+        for (let attempt = 0; attempt < MAX_RECORD_CONFLICT_RETRIES; attempt += 1) {
+          const current = await this.repository.findRecord(auth.tenant.id, objectCode, record.id);
+          if (!current) break;
+          const value = new Decimal(String((current.data as JsonObject)[field] ?? 0)).plus(by);
+          try {
+            const decimalValue = value.toString();
+            const updated = await this.records.update(auth, objectCode, current.id, {
+              version: current.version,
+              data: { [field]: decimalValue },
+            });
+            return {
+              type,
+              id: current.id,
+              recordId: current.id,
+              field,
+              value: decimalValue,
+              version: updated.version,
+            };
+          } catch (error) {
+            lastError = error;
+            if (
+              !(error instanceof AppException) ||
+              error.code !== ERROR_CODES.META_VERSION_CONFLICT
+            ) {
+              throw error;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 10 + attempt * 10));
+          }
+        }
+        throw lastError instanceof Error
+          ? lastError
+          : new AppException(ERROR_CODES.META_VERSION_CONFLICT, '记录并发更新冲突', 409);
+      }
+
+      case 'record.transition': {
+        const objectCode = this.requiredString(action.objectCode, 'record.transition.objectCode');
+        const transition = this.requiredString(action.action, 'record.transition.action');
+        const record = await this.resolveTargetRecord(auth, action);
+        let lastError: unknown;
+        for (let attempt = 0; attempt < MAX_RECORD_CONFLICT_RETRIES; attempt += 1) {
+          const current = await this.repository.findRecord(auth.tenant.id, objectCode, record.id);
+          if (!current) break;
+          if (action.when) {
+            try {
+              if (
+                !evaluateCondition(action.when as never, {
+                  ...(current.data as JsonObject),
+                  status: current.status,
+                })
+              ) {
+                return {
+                  type,
+                  id: current.id,
+                  recordId: current.id,
+                  skipped: true,
+                  reason: 'CONDITION_NOT_MATCHED',
+                };
+              }
+            } catch {
+              return {
+                type,
+                id: current.id,
+                recordId: current.id,
+                skipped: true,
+                reason: 'CONDITION_ERROR',
+              };
+            }
+          }
+          try {
+            const updated = await this.records.action(auth, objectCode, current.id, {
+              action: transition,
+            });
+            return {
+              type,
+              id: current.id,
+              recordId: current.id,
+              status: updated.status,
+              version: updated.version,
+            };
+          } catch (error) {
+            lastError = error;
+            if (
+              !(error instanceof AppException) ||
+              error.code !== ERROR_CODES.META_VERSION_CONFLICT
+            ) {
+              throw error;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 10 + attempt * 10));
+          }
+        }
+        throw lastError instanceof Error
+          ? lastError
+          : new AppException(ERROR_CODES.META_VERSION_CONFLICT, '记录并发更新冲突', 409);
+      }
+
+      case 'notify.send': {
+        const category = typeof action.category === 'string' ? action.category : 'todo';
+        const title = this.requiredString(action.title, 'notify.send.title');
+        const body = typeof action.body === 'string' ? action.body : '';
+        const target = asObject(action.target) ?? this.defaultTarget(context);
+        const userIds = await this.resolveRecipients(auth, action, context);
+        const notificationIds: string[] = [];
+        for (const userId of userIds) {
+          notificationIds.push(
+            await this.repository.insertNotification({
+              tenantId: auth.tenant.id,
+              userId,
+              category,
+              title,
+              cardJson: {
+                title,
+                body,
+                category,
+                target,
+                urgent: action.urgent === true,
+                createdAt: new Date().toISOString(),
+              },
+            }),
+          );
+        }
+        return { type, notificationIds, recipients: userIds.length };
+      }
+
+      case 'webhook.call': {
+        const url = this.requiredString(action.url, 'webhook.call.url');
+        const result = await this.callWebhook(url, action);
+        return { type, ...result };
+      }
+
+      case 'plugin.invoke':
+        throw new AppException(
+          ERROR_CODES.AUTO_ACTION_FAILED,
+          'plugin.invoke 为 P1 插件能力，当前版本尚未启用',
+          501,
+        );
+
+      default:
+        throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, `未知自动化动作：${type}`, 400);
+    }
+  }
+
+  private async updateWithRetry(
+    auth: AuthContext,
+    objectCode: string,
+    recordId: string,
+    data: JsonObject,
+  ) {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < MAX_RECORD_CONFLICT_RETRIES; attempt += 1) {
+      const current = await this.repository.findRecord(auth.tenant.id, objectCode, recordId);
+      if (!current) break;
+      try {
+        return await this.records.update(auth, objectCode, current.id, {
+          version: current.version,
+          data,
+        });
+      } catch (error) {
+        lastError = error;
+        if (!(error instanceof AppException) || error.code !== ERROR_CODES.META_VERSION_CONFLICT) {
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10 + attempt * 10));
+      }
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : new AppException(ERROR_CODES.META_VERSION_CONFLICT, '记录并发更新冲突', 409);
+  }
+
+  private async resolveTargetRecord(
+    auth: AuthContext,
+    action: JsonObject,
+  ): Promise<{ id: string }> {
+    const objectCode = this.requiredString(action.objectCode, 'action.objectCode');
+    if (typeof action.recordId === 'string' && action.recordId) {
+      const record = await this.repository.findRecord(auth.tenant.id, objectCode, action.recordId);
+      if (!record) {
+        throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, '目标记录不存在', 404);
+      }
+      return record;
+    }
+    const match = asObject(action.match);
+    if (match && typeof match.field === 'string') {
+      const record = await this.repository.findRecordByField(
+        auth.tenant.id,
+        objectCode,
+        match.field,
+        match.value,
+      );
+      if (!record) {
+        throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, '未找到匹配的目标记录', 404);
+      }
+      return record;
+    }
+    throw new AppException(
+      ERROR_CODES.AUTO_ACTION_FAILED,
+      'record.update/transition 需要 recordId 或 match',
+      400,
+    );
+  }
+
+  private async resolveRecipients(
+    auth: AuthContext,
+    action: JsonObject,
+    context: TriggerContext,
+  ): Promise<string[]> {
+    const raw = Array.isArray(action.recipients)
+      ? action.recipients
+      : action.recipients
+        ? [action.recipients]
+        : [];
+    const userIds: string[] = [];
+    for (const item of raw) {
+      const recipient = asObject(item);
+      if (!recipient) continue;
+      const type = typeof recipient.type === 'string' ? recipient.type : '';
+      if (type === 'user') {
+        if (typeof recipient.userId === 'string') userIds.push(recipient.userId);
+        if (Array.isArray(recipient.userIds)) {
+          userIds.push(...recipient.userIds.filter((id): id is string => typeof id === 'string'));
+        }
+      } else if (type === 'role' && typeof recipient.roleCode === 'string') {
+        userIds.push(
+          ...(await this.repository.loadRoleUserIds(auth.tenant.id, recipient.roleCode)),
+        );
+      } else if (type === 'org_leader') {
+        const leaderId = await this.repository.loadOrgLeaderId(auth.tenant.id, {
+          ...(typeof recipient.orgCode === 'string' ? { code: recipient.orgCode } : {}),
+          ...(typeof recipient.orgUnitId === 'string' ? { id: recipient.orgUnitId } : {}),
+        });
+        if (leaderId) userIds.push(leaderId);
+      } else if (type === 'form_user' && typeof recipient.field === 'string') {
+        const recordId =
+          typeof recipient.recordId === 'string'
+            ? recipient.recordId
+            : (context.trigger.recordId ?? '');
+        const objectCode =
+          typeof recipient.objectCode === 'string'
+            ? recipient.objectCode
+            : (context.trigger.objectCode ?? '');
+        if (!recordId || !objectCode) continue;
+        const record = await this.repository.findRecord(auth.tenant.id, objectCode, recordId);
+        const value = record ? (record.data as JsonObject)[recipient.field] : undefined;
+        if (typeof value === 'string') userIds.push(value);
+        if (Array.isArray(value)) {
+          userIds.push(...value.filter((id): id is string => typeof id === 'string'));
+        }
+      }
+    }
+    return [...new Set(userIds.filter(Boolean))];
+  }
+
+  private async callWebhook(rawUrl: string, action: JsonObject): Promise<JsonObject> {
+    let url: URL;
+    try {
+      url = new URL(rawUrl);
+    } catch {
+      throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, 'Webhook URL 不合法', 400);
+    }
+    if (!['http:', 'https:'].includes(url.protocol) || isPrivateHost(url.hostname)) {
+      throw new AppException(
+        ERROR_CODES.AUTO_ACTION_FAILED,
+        'Webhook 禁止访问内网或元数据地址',
+        400,
+      );
+    }
+    const headers = asObject(action.headers) ?? {};
+    const body =
+      typeof action.body === 'string'
+        ? action.body
+        : action.body === undefined
+          ? undefined
+          : JSON.stringify(action.body);
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10_000);
+      try {
+        const response = await fetch(url, {
+          method: typeof action.method === 'string' ? action.method : 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...Object.fromEntries(
+              Object.entries(headers)
+                .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+                .map(([key, value]) => [key, value]),
+            ),
+          },
+          ...(body === undefined ? {} : { body }),
+          signal: controller.signal,
+        });
+        const text = (await response.text()).slice(0, 2000);
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${text}`);
+        }
+        return { status: response.status, response: text };
+      } catch (error) {
+        lastError = error;
+        if (attempt < 2) {
+          await new Promise((resolve) => setTimeout(resolve, [10_000, 60_000][attempt] ?? 0));
+        }
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    throw new AppException(
+      ERROR_CODES.AUTO_ACTION_FAILED,
+      `Webhook 调用失败：${errorMessage(lastError)}`,
+      502,
+    );
+  }
+
+  private async buildTriggerContext(event: DomainEventRow): Promise<TriggerContext['trigger']> {
+    const payload = event.payload;
+    let data = asObject(payload.data) ?? {};
+    const recordId =
+      typeof payload.recordId === 'string'
+        ? payload.recordId
+        : event.aggregateType === 'record'
+          ? event.aggregateId
+          : undefined;
+    const objectCode = typeof payload.objectCode === 'string' ? payload.objectCode : undefined;
+    if (recordId && objectCode && (!payload.data || event.eventType === 'record.updated')) {
+      const record = await this.repository.findRecord(event.tenantId, objectCode, recordId);
+      if (record) data = { ...(record.data as JsonObject), status: record.status };
+    }
+    return {
+      eventType: event.eventType,
+      depth: event.depth,
+      aggregateType: event.aggregateType,
+      aggregateId: event.aggregateId,
+      recordId,
+      objectCode,
+      flowCode: typeof payload.flowCode === 'string' ? payload.flowCode : undefined,
+      data: { ...data, ...payload },
+      payload,
+    };
+  }
+
+  private idempotencyKeyFor(automation: AutomationRow, event: DomainEventRow): string {
+    if (automation.triggerType === 'schedule') {
+      const minute =
+        typeof event.payload.scheduledMinute === 'string' ? event.payload.scheduledMinute : '';
+      const recordId = typeof event.payload.recordId === 'string' ? event.payload.recordId : '';
+      return `sched:${automation.id}:${minute}${recordId ? `:${recordId}` : ''}`;
+    }
+    return `event:${event.id}`;
+  }
+
+  private triggerTypeFor(eventType: string): string {
+    if (eventType === 'record.status_changed') return 'record.updated';
+    if (eventType === 'automation.schedule') return 'schedule';
+    if (eventType === 'automation.webhook') return 'webhook';
+    return eventType;
+  }
+
+  private matchesTrigger(automation: AutomationRow, event: DomainEventRow): boolean {
+    const config = automation.triggerConfig;
+    const payload = event.payload;
+    if (automation.triggerType === 'schedule') {
+      return payload.automationId === automation.id;
+    }
+    if (automation.triggerType === 'webhook') {
+      return payload.automationId === automation.id;
+    }
+    if (automation.triggerType.startsWith('record.')) {
+      if (config.objectCode !== payload.objectCode) return false;
+      if (automation.triggerType === 'record.updated') {
+        const watched = Array.isArray(config.watchFields)
+          ? config.watchFields.filter((field): field is string => typeof field === 'string')
+          : [];
+        if (watched.length === 0) return true;
+        if (event.eventType === 'record.status_changed') return watched.includes('status');
+        const before = asObject(payload.before) ?? {};
+        const after = asObject(payload.after) ?? {};
+        const changed = new Set([...Object.keys(before), ...Object.keys(after)]);
+        return watched.some((field) => changed.has(field));
+      }
+      return true;
+    }
+    if (automation.triggerType.startsWith('flow.')) {
+      return config.flowCode === payload.flowCode;
+    }
+    return event.eventType === automation.triggerType;
+  }
+
+  private async systemAuth(tenantId: string): Promise<AuthContext> {
+    const tenant = await this.repository.loadTenant(tenantId);
+    const user = await this.repository.loadSystemUser(tenantId);
+    if (!tenant || !user) {
+      throw new AppException(ERROR_CODES.INTERNAL_ERROR, '自动化缺少租户或系统账号', 500);
+    }
+    const now = new Date();
+    return {
+      user,
+      tenant,
+      session: {
+        id: `worker:${randomUUID()}`,
+        tenantId,
+        userId: user.id,
+        tokenHash: 'worker',
+        clientType: 'worker',
+        deviceInfo: 'atlas-worker',
+        ip: null,
+        expiresAt: new Date(now.getTime() + 60_000),
+        lastActiveAt: now,
+        revokedAt: null,
+        createdAt: now,
+      },
+      currentUser: {
+        id: user.id,
+        username: user.username,
+        name: user.name,
+        employeeNo: user.employeeNo ?? undefined,
+        isConfigAdmin: true,
+        permissions: ['*'],
+        dataScope: 'all',
+        configVersion: tenant.configVersion,
+        mustChangePassword: false,
+      },
+      via: 'bearer',
+    };
+  }
+
+  private async alertLoop(
+    tenantId: string,
+    automation: AutomationRow,
+    event: DomainEventRow,
+  ): Promise<void> {
+    const admins = await this.repository.listConfigAdminIds(tenantId);
+    for (const userId of admins) {
+      await this.repository.insertNotification({
+        tenantId,
+        userId,
+        category: 'system',
+        title: '自动化死循环已熔断',
+        cardJson: {
+          title: '自动化死循环已熔断',
+          body: `规则 ${automation.name}（${automation.code}）在第 ${event.depth} 层被强制中止，错误码 AUTO_LOOP_DETECTED。`,
+          category: 'system',
+          target: { targetType: 'automation', id: automation.id },
+          createdAt: new Date().toISOString(),
+        },
+      });
+    }
+  }
+
+  private defaultTarget(context: TriggerContext): JsonObject {
+    if (context.trigger.recordId) {
+      return { targetType: 'record', id: context.trigger.recordId };
+    }
+    return { targetType: 'automation', id: context.trigger.aggregateId };
+  }
+
+  private eventFromRun(run: AutomationRunRow): DomainEventRow | null {
+    const input = asObject(run.inputJson);
+    const event = asObject(input?.event);
+    if (!event) return null;
+    const id = typeof event.id === 'string' ? event.id : '';
+    const tenantId = typeof event.tenantId === 'string' ? event.tenantId : run.tenantId;
+    const eventType = typeof event.eventType === 'string' ? event.eventType : '';
+    const aggregateType = typeof event.aggregateType === 'string' ? event.aggregateType : '';
+    const aggregateId = typeof event.aggregateId === 'string' ? event.aggregateId : '';
+    if (!id || !eventType || !aggregateType || !aggregateId) return null;
+    return {
+      id,
+      tenantId,
+      eventType,
+      aggregateType,
+      aggregateId,
+      payload: asObject(event.payload) ?? {},
+      depth: typeof event.depth === 'number' ? event.depth : 0,
+      dispatchedAt: null,
+      createdAt: new Date(),
+    };
+  }
+
+  private serializeEvent(event: DomainEventRow): JsonObject {
+    return {
+      id: event.id,
+      tenantId: event.tenantId,
+      eventType: event.eventType,
+      aggregateType: event.aggregateType,
+      aggregateId: event.aggregateId,
+      payload: event.payload,
+      depth: event.depth,
+    };
+  }
+
+  private toRunView(row: AutomationRunRow) {
+    return {
+      id: row.id,
+      automationId: row.automationId,
+      idempotencyKey: row.idempotencyKey,
+      eventId: row.eventId,
+      status: row.status,
+      input: row.inputJson,
+      output: row.outputJson,
+      errorMessage: row.errorMessage,
+      startedAt: row.startedAt,
+      finishedAt: row.finishedAt,
+    };
+  }
+
+  private requiredString(value: unknown, name: string): string {
+    if (typeof value !== 'string' || !value) {
+      throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, `${name} 不能为空`, 400);
+    }
+    return value;
+  }
+
+  private assertConfigAdmin(auth: AuthContext): void {
+    if (!auth.currentUser.isConfigAdmin) {
+      throw new AppException(ERROR_CODES.IAM_FORBIDDEN, '仅配置管理员可管理自动化规则', 403);
+    }
+  }
+}

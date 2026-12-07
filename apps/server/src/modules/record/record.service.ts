@@ -68,7 +68,7 @@ interface LoadedObject {
   schema: FormSchema;
 }
 
-interface RecordView {
+export interface RecordView {
   id: string;
   objectCode: string;
   serialNo: string | null;
