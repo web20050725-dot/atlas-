@@ -9,6 +9,8 @@ const envSchema = z.object({
   APP_VERSION: z.string().default('0.1.0'),
   DATABASE_URL: z.string().min(1).optional(),
   REDIS_URL: z.string().min(1).optional(),
+  /** 由安装脚本生成的高熵主密钥；仅用于派生 AES-256-GCM 数据密钥。 */
+  ATLAS_MASTER_KEY: z.string().min(16).optional(),
   S3_ENDPOINT: z.string().url().optional(),
   S3_REGION: z.string().default('us-east-1'),
   S3_BUCKET: z.string().default('atlas'),

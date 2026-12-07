@@ -9,6 +9,7 @@ export const demoUser: CurrentUser = {
   permissions: ['*'],
   dataScope: 'ALL',
   configVersion: 1,
+  mustChangePassword: false,
 };
 
 export const mockMeta = {

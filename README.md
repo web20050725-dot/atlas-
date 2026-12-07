@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前处于 **M1 · 底座与内核**，WP-01 脚手架与 WP-02 数据底座已完成。
+企业 / 工厂一体化可配置管理平台。当前处于 **M1 · 底座与内核**，WP-01 脚手架、WP-02 数据底座与 WP-05 认证/审计已完成。
 
 ## 技术栈
 
@@ -31,13 +31,24 @@ docs/              产品、架构、接口、数据、测试与任务拆解
 ```bash
 pnpm install
 cp deploy/compose/.env.example deploy/compose/.env
+cp apps/server/.env.example apps/server/.env
+# 本地自行生成 ATLAS_MASTER_KEY，禁止使用示例值
 pnpm db:up
 pnpm dev
 ```
 
 - 电脑端：<http://localhost:5173>
 - 服务端健康检查：<http://localhost:3000/api/v1/healthz>
+- 首次部署没有预设账号：调用 `GET /api/v1/system/bootstrap-status` 判断状态，再用 `POST /api/v1/system/bootstrap` 创建企业、超级管理员和高强度密码，初始化完成后接口永久关闭（电脑端向导页随 WP-18 接入）。
 - MSW 演示账号：`admin` / `atlas123`（仅本地 Mock，不是生产账号）
+
+## 认证基线
+
+- 密码统一使用 `argon2id`（64 MB / 3 次 / 并行 1），首次登录强制改密。
+- 网页与 H5 使用 `atlas_sid` HttpOnly Cookie + `atlas_csrf` Double-Submit CSRF；小程序使用 `Authorization: Bearer`。
+- 服务账号（`is_service_account = true`）禁止人工登录和签发 `user_sessions`，仅允许开放接口 HMAC 验签。
+- 生产必须配置 Redis 以启用跨实例登录限流；Redis 不可用时降级为单进程计数并告警。
+- 敏感配置加密使用 `ATLAS_MASTER_KEY` 经 HKDF 派生 AES-256-GCM 密钥，密文格式 `v1:<iv>:<tag>:<ciphertext>`。
 
 ## 数据库迁移
 

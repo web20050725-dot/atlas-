@@ -1,7 +1,12 @@
 import { Module } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
 import { env } from './common/config/env';
+import { DatabaseModule } from './common/db/database.module';
+import { SecurityModule } from './common/security/security.module';
+import { AuditModule } from './modules/audit/audit.module';
+import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
+import { SystemModule } from './modules/system/system.module';
 
 @Module({
   imports: [
@@ -12,6 +17,7 @@ import { HealthModule } from './modules/health/health.module';
           paths: [
             'req.headers.authorization',
             'req.headers.cookie',
+            'req.headers["x-csrf-token"]',
             'res.headers["set-cookie"]',
             'password',
             'passwordHash',
@@ -50,6 +56,11 @@ import { HealthModule } from './modules/health/health.module';
             : undefined,
       },
     }),
+    DatabaseModule,
+    SecurityModule,
+    AuditModule,
+    AuthModule,
+    SystemModule,
     HealthModule,
   ],
 })
