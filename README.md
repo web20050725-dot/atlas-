@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前处于 **M2 · 业务引擎**，WP-01 脚手架、WP-02 数据底座、WP-03 条件/卡片共享包、WP-04 表单/流程/变更集共享包、WP-05 认证/审计、WP-06 组织/人员、WP-07 权限/变更集配置引擎、WP-08 文件服务、WP-09 元数据/业务记录引擎、WP-10 审批流运行时引擎与 WP-11 Worker/自动化引擎已完成。
+企业 / 工厂一体化可配置管理平台。当前处于 **M2 · 业务引擎**，WP-01 脚手架、WP-02 数据底座、WP-03 条件/卡片共享包、WP-04 表单/流程/变更集共享包、WP-05 认证/审计、WP-06 组织/人员、WP-07 权限/变更集配置引擎、WP-08 文件服务、WP-09 元数据/业务记录引擎、WP-10 审批流运行时引擎、WP-11 Worker/自动化引擎与 WP-12 通知中心/多通道路由已完成。
 
 ## 技术栈
 
@@ -15,7 +15,7 @@
 ```text
 apps/
   server/          NestJS + Fastify API
-  worker/          BullMQ 消费者、定时扫描、流程超时与自动化执行
+  worker/          BullMQ 消费者、定时扫描、流程超时、自动化执行与通知到期投递
   web/             React 电脑端（员工端 + 管理端）
 packages/
   shared-types/    前后端唯一契约源
@@ -69,6 +69,14 @@ pnpm dev
 - 事件按 `event:{eventId}` 幂等，自动化产生的后续事件继承 `depth + 1`，第 5 层强制熔断 `AUTO_LOOP_DETECTED` 并通知配置管理员。
 - 失败执行记录 `automation_runs`，管理员重试从失败动作继续，不重复执行已成功动作；Webhook 接收使用 `x-atlas-signature` HMAC-SHA256 验签。
 
+## 通知基线
+
+- 站内通知统一写入 `notifications`；`notify.send`、系统告警等入口走同一通知服务，站内通知始终可见。
+- 外部通道按个人 `channel_priority` 路由，仅尝试 `user_identities` 中已绑定且启用适配器的通道；主通道失败自动降级次级通道，投递状态写入 `notification_deliveries`。
+- `guide` / `record` 在免打扰时段（默认 22:00–07:30）延迟到次日 08:30，`urgent: true` 穿透；`guide` 每人每日最多 1 条，`system` 仅发给配置管理员。
+- 未注册适配器的通道记录 `skipped`（`CHANNEL_NOT_READY`），不会伪造发送成功；OpenClaw 微信适配器由 WP-15 接入。
+- worker 每 60 秒扫描 `notification_deliveries.next_attempt_at` 到期的 `pending` 投递，重试并继续降级。
+
 ## 认证基线
 
 - 密码统一使用 `argon2id`（64 MB / 3 次 / 并行 1），首次登录强制改密。
@@ -97,7 +105,7 @@ pnpm test
 pnpm build
 ```
 
-四个命令必须全部通过；当前全仓 185 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
+四个命令必须全部通过；当前全仓 190 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
 
 ## 约定
 

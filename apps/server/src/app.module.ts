@@ -12,6 +12,7 @@ import { FlowModule } from './modules/flow/flow.module';
 import { HealthModule } from './modules/health/health.module';
 import { IamModule } from './modules/iam/iam.module';
 import { MetaModule } from './modules/meta/meta.module';
+import { NotificationModule } from './modules/notify/notification.module';
 import { OpenApiModule } from './modules/openapi/openapi.module';
 import { OrgModule } from './modules/org/org.module';
 import { RecordModule } from './modules/record/record.module';
@@ -77,6 +78,7 @@ import { SystemModule } from './modules/system/system.module';
     MetaModule,
     RecordModule,
     AutomationModule,
+    NotificationModule,
     SystemModule,
     OpenApiModule,
     HealthModule,

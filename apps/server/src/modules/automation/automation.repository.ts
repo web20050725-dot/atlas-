@@ -2,12 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DATABASE } from '../../common/db/database.module';
 import type { Database } from '../../common/db/db';
-import {
-  automationRuns,
-  automations,
-  domainEvents,
-  notifications,
-} from '../../common/db/schema/automation';
+import { automationRuns, automations, domainEvents } from '../../common/db/schema/automation';
 import { employments, orgUnits } from '../../common/db/schema/org';
 import { roleAssignments, roles } from '../../common/db/schema/iam';
 import { tenants } from '../../common/db/schema/system';
@@ -411,20 +406,5 @@ export class AutomationRepository {
       .where(and(eq(users.tenantId, tenantId), eq(users.status, 'active')));
 
     return [...new Set([...superAdmins, ...fromRoles].map((row) => row.id))];
-  }
-
-  async insertNotification(input: {
-    tenantId: string;
-    userId: string;
-    category: string;
-    title: string;
-    cardJson: Record<string, unknown>;
-  }): Promise<string> {
-    const [row] = await this.db
-      .insert(notifications)
-      .values(input)
-      .returning({ id: notifications.id });
-    if (!row) throw new Error('通知写入失败');
-    return row.id;
   }
 }

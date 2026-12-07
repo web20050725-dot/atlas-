@@ -7,6 +7,7 @@ import { evaluateCondition } from '@atlas/expr';
 import { runWithTenantContext } from '../../common/db/tenant-context';
 import type { AuthContext } from '../auth/auth.types';
 import { FlowService } from '../flow/flow.service';
+import { NotificationService } from '../notify/notification.service';
 import { RecordService } from '../record/record.service';
 import {
   AutomationRepository,
@@ -137,6 +138,7 @@ export class AutomationService {
     @Inject(AutomationRepository) private readonly repository: AutomationRepository,
     @Inject(RecordService) private readonly records: RecordService,
     @Inject(FlowService) private readonly flow: FlowService,
+    @Inject(NotificationService) private readonly notifications: NotificationService,
   ) {}
 
   async list(auth: AuthContext, triggerType?: string) {
@@ -613,26 +615,19 @@ export class AutomationService {
         const body = typeof action.body === 'string' ? action.body : '';
         const target = asObject(action.target) ?? this.defaultTarget(context);
         const userIds = await this.resolveRecipients(auth, action, context);
-        const notificationIds: string[] = [];
-        for (const userId of userIds) {
-          notificationIds.push(
-            await this.repository.insertNotification({
-              tenantId: auth.tenant.id,
-              userId,
-              category,
-              title,
-              cardJson: {
-                title,
-                body,
-                category,
-                target,
-                urgent: action.urgent === true,
-                createdAt: new Date().toISOString(),
-              },
-            }),
-          );
-        }
-        return { type, notificationIds, recipients: userIds.length };
+        const result = await this.notifications.publish({
+          tenantId: auth.tenant.id,
+          userIds,
+          category: this.notificationCategory(category),
+          title,
+          body,
+          target: target as {
+            targetType: 'task' | 'record' | 'changeset' | 'guide' | 'automation';
+            id: string;
+          },
+          urgent: action.urgent === true,
+        });
+        return { type, notificationIds: result.notificationIds, recipients: result.recipients };
       }
 
       case 'webhook.call': {
@@ -936,27 +931,26 @@ export class AutomationService {
     };
   }
 
+  private notificationCategory(value: string): 'todo' | 'flow' | 'record' | 'guide' | 'system' {
+    return ['todo', 'flow', 'record', 'guide', 'system'].includes(value)
+      ? (value as 'todo' | 'flow' | 'record' | 'guide' | 'system')
+      : 'todo';
+  }
+
   private async alertLoop(
     tenantId: string,
     automation: AutomationRow,
     event: DomainEventRow,
   ): Promise<void> {
     const admins = await this.repository.listConfigAdminIds(tenantId);
-    for (const userId of admins) {
-      await this.repository.insertNotification({
-        tenantId,
-        userId,
-        category: 'system',
-        title: '自动化死循环已熔断',
-        cardJson: {
-          title: '自动化死循环已熔断',
-          body: `规则 ${automation.name}（${automation.code}）在第 ${event.depth} 层被强制中止，错误码 AUTO_LOOP_DETECTED。`,
-          category: 'system',
-          target: { targetType: 'automation', id: automation.id },
-          createdAt: new Date().toISOString(),
-        },
-      });
-    }
+    await this.notifications.publish({
+      tenantId,
+      userIds: admins,
+      category: 'system',
+      title: '自动化死循环已熔断',
+      body: `规则 ${automation.name}（${automation.code}）在第 ${event.depth} 层被强制中止，错误码 AUTO_LOOP_DETECTED。`,
+      target: { targetType: 'automation', id: automation.id },
+    });
   }
 
   private defaultTarget(context: TriggerContext): JsonObject {

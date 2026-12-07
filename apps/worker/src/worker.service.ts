@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { AutomationService } from '@atlas/server/dist/modules/automation/automation.service';
 import { OutboxDispatcher } from '@atlas/server/dist/modules/automation/outbox.dispatcher';
+import { NotificationService } from '@atlas/server/dist/modules/notify/notification.service';
 import { BullQueueAdapter } from './bull.queue';
 
 @Injectable()
@@ -20,6 +21,7 @@ export class WorkerRuntimeService implements OnApplicationBootstrap, OnApplicati
   constructor(
     @Inject(OutboxDispatcher) private readonly outbox: OutboxDispatcher,
     @Inject(AutomationService) private readonly automation: AutomationService,
+    @Inject(NotificationService) private readonly notifications: NotificationService,
     @Inject(BullQueueAdapter) private readonly queue: BullQueueAdapter,
   ) {}
 
@@ -29,7 +31,7 @@ export class WorkerRuntimeService implements OnApplicationBootstrap, OnApplicati
     this.periodicTimer = setInterval(() => void this.runPeriodic(), 60_000);
     await this.dispatchOnce();
     void this.runPeriodic();
-    this.logger.log('worker 已启动：发件箱 1s、定时/超时扫描 60s');
+    this.logger.log('worker 已启动：发件箱 1s、定时/超时/通知到期扫描 60s');
   }
 
   async onApplicationShutdown(): Promise<void> {
@@ -59,6 +61,8 @@ export class WorkerRuntimeService implements OnApplicationBootstrap, OnApplicati
       const schedules = await this.automation.scanSchedules(new Date());
       if (schedules > 0) this.logger.log(`已生成 ${schedules} 条定时自动化事件`);
       await this.automation.scanFlowTimeouts();
+      const delivered = await this.notifications.deliverDue(new Date());
+      if (delivered > 0) this.logger.log(`已处理 ${delivered} 条到期通知投递`);
     } catch (error) {
       this.logger.error(`周期任务失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {

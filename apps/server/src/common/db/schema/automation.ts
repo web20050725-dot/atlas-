@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -93,16 +94,26 @@ export const notifications = pgTable('notifications', {
   createdAt: createdAtColumn(),
 });
 
-export const notificationDeliveries = pgTable('notification_deliveries', {
-  id: idColumn(),
-  notificationId: uuid('notification_id')
-    .notNull()
-    .references(() => notifications.id, { onDelete: 'cascade' }),
-  channelType: text('channel_type').notNull(),
-  status: text('status').notNull(),
-  errorMessage: text('error_message'),
-  sentAt: timestamp('sent_at', { withTimezone: true }),
-});
+export const notificationDeliveries = pgTable(
+  'notification_deliveries',
+  {
+    id: idColumn(),
+    notificationId: uuid('notification_id')
+      .notNull()
+      .references(() => notifications.id, { onDelete: 'cascade' }),
+    channelType: text('channel_type').notNull(),
+    status: text('status').notNull(),
+    errorMessage: text('error_message'),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
+    attemptCount: integer('attempt_count').notNull().default(0),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+  },
+  (table) => ({
+    pendingDueIndex: index('ix_notification_deliveries_pending')
+      .on(table.nextAttemptAt)
+      .where(sql`status = 'pending'`),
+  }),
+);
 
 export const notificationPreferences = pgTable('notification_preferences', {
   userId: uuid('user_id')
