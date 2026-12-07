@@ -32,7 +32,7 @@ function toCurrentUser(context: UserContextRecord): CurrentUser {
     employeeNo: context.user.employeeNo ?? undefined,
     isConfigAdmin: context.isConfigAdmin,
     permissions: context.permissions,
-    dataScope: context.user.isSuperAdmin ? 'all' : 'self',
+    dataScope: context.dataScope,
     configVersion: context.tenant.configVersion,
     mustChangePassword: context.user.mustChangePassword,
   };

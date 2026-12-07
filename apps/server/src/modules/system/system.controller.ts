@@ -1,13 +1,24 @@
-import { Body, Controller, Get, HttpCode, Inject, Post, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req } from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { Public } from '../../common/auth/public.decorator';
+import { CurrentAuth } from '../../common/auth/current-auth.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import type { AuthContext } from '../auth/auth.types';
+import { ApiKeyService } from '../openapi/api-key.service';
 import { SystemService } from './system.service';
-import { bootstrapRequestSchema, type BootstrapInputDto } from './system.schemas';
+import {
+  bootstrapRequestSchema,
+  createApiKeySchema,
+  type BootstrapInputDto,
+  type CreateApiKeyDto,
+} from './system.schemas';
 
 @Controller('system')
 export class SystemController {
-  constructor(@Inject(SystemService) private readonly systemService: SystemService) {}
+  constructor(
+    @Inject(SystemService) private readonly systemService: SystemService,
+    @Inject(ApiKeyService) private readonly apiKeyService: ApiKeyService,
+  ) {}
 
   @Public()
   @Get('bootstrap-status')
@@ -37,5 +48,24 @@ export class SystemController {
         clientType: 'web',
       },
     );
+  }
+
+  @Get('api-keys')
+  async apiKeys(@CurrentAuth() auth: AuthContext) {
+    return { items: await this.apiKeyService.list(auth) };
+  }
+
+  @Post('api-keys')
+  @HttpCode(201)
+  async createApiKey(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(createApiKeySchema)) body: CreateApiKeyDto,
+  ) {
+    return this.apiKeyService.create(auth, body);
+  }
+
+  @Delete('api-keys/:id')
+  async revokeApiKey(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+    return this.apiKeyService.revoke(auth, id);
   }
 }

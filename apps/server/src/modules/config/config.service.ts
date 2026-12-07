@@ -1,0 +1,533 @@
+import { and, count, eq, isNull, sql } from 'drizzle-orm';
+import { Inject, Injectable } from '@nestjs/common';
+import {
+  canAutoApply,
+  validateChangeset,
+  type AtomicOp,
+  type ChangesetIssue,
+  type ChangesetSource,
+} from '@atlas/changeset';
+import { AppException, ERROR_CODES } from '@atlas/shared-types';
+import { DATABASE } from '../../common/db/database.module';
+import type { Database } from '../../common/db/db';
+import { records } from '../../common/db/schema/meta';
+import { flowInstances } from '../../common/db/schema/flow';
+import { users } from '../../common/db/schema/auth';
+import { employments } from '../../common/db/schema/org';
+import { configChangesets, configVersions } from '../../common/db/schema/config';
+import { domainEvents } from '../../common/db/schema/automation';
+import { tenants } from '../../common/db/schema/system';
+import { AuditService } from '../audit/audit.service';
+import { assertPermission } from '../../common/auth/permissions';
+import { PermissionCacheService } from '../../common/security/permission-cache.service';
+import type { AuthContext } from '../auth/auth.types';
+import { ConfigBroadcastService } from './config.broadcast';
+import { ConfigExecutor } from './config.executor';
+import { ConfigRepository } from './config.repository';
+import type {
+  ChangesetListQueryInput,
+  ConfigImportInput,
+  CreateChangesetInput,
+} from './config.schemas';
+
+interface IssueWithDetails extends ChangesetIssue {
+  details?: unknown;
+}
+
+export interface ConfigImpact {
+  summary: string;
+  operations: Array<{ index: number; op: string; effect: string }>;
+  affectedUsers: number;
+  runningFlows: number;
+  affectedRecords: number;
+  warnings: string[];
+}
+
+@Injectable()
+export class ConfigService {
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    @Inject(ConfigRepository) private readonly repository: ConfigRepository,
+    @Inject(ConfigExecutor) private readonly executor: ConfigExecutor,
+    @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(PermissionCacheService) private readonly cache: PermissionCacheService,
+    @Inject(ConfigBroadcastService) private readonly broadcast: ConfigBroadcastService,
+  ) {}
+
+  async listVersions(auth: AuthContext) {
+    assertPermission(auth.currentUser, 'cfg:changeset:read');
+    return { items: await this.repository.listVersions(auth.tenant.id) };
+  }
+
+  async listChangesets(auth: AuthContext, query: ChangesetListQueryInput) {
+    assertPermission(auth.currentUser, 'cfg:changeset:read');
+    const result = await this.repository.listChangesets(auth.tenant.id, query);
+    return { ...result, page: query.page, pageSize: query.pageSize };
+  }
+
+  async getChangeset(auth: AuthContext, id: string) {
+    assertPermission(auth.currentUser, 'cfg:changeset:read');
+    const changeset = await this.repository.getChangeset(auth.tenant.id, id);
+    if (!changeset) throw new AppException(ERROR_CODES.NOT_FOUND, '变更集不存在', 404);
+    return changeset;
+  }
+
+  async create(auth: AuthContext, input: CreateChangesetInput, source: ChangesetSource = 'ui') {
+    assertPermission(auth.currentUser, 'cfg:changeset:propose');
+    const tenant = await this.repository.getTenant(auth.tenant.id);
+    if (!tenant) throw new AppException(ERROR_CODES.NOT_FOUND, '租户不存在', 404);
+    const baseVersion = input.baseVersion ?? tenant.configVersion;
+
+    const validated = await this.validate(input.ops, auth.tenant.id);
+    if (!validated.valid) {
+      throw new AppException(ERROR_CODES.CFG_VALIDATION_FAILED, '变更集校验未通过', 400, {
+        issues: validated.issues,
+      });
+    }
+
+    const impact = await this.analyze(auth.tenant.id, input.ops);
+    const highRisk =
+      validated.highRisk || impact.warnings.some((item) => item.startsWith('HIGH_RISK:'));
+    const highRiskReasons = [
+      ...validated.highRiskReasons,
+      ...impact.warnings
+        .filter((item) => item.startsWith('HIGH_RISK:'))
+        .map((item) => item.slice(9)),
+    ];
+    const changeset = await this.repository.createChangeset({
+      tenantId: auth.tenant.id,
+      title: input.title,
+      reason: input.reason ?? null,
+      opsJson: input.ops,
+      baseVersion,
+      source,
+      status: 'validated',
+      isHighRisk: highRisk,
+      validationJson: { valid: true, highRiskReasons },
+      impactJson: impact,
+      conversationId: input.conversationId ?? null,
+      createdBy: auth.currentUser.id,
+    });
+
+    await this.audit.record({
+      tenantId: auth.tenant.id,
+      userId: auth.currentUser.id,
+      action: 'config.propose',
+      targetType: 'config_changeset',
+      targetId: changeset.id,
+      result: 'ok',
+      detail: { source, opCount: input.ops.length, highRisk },
+    });
+
+    const shouldAutoApply =
+      source === 'ui' && input.autoApply === true && canAutoApply(source, input.ops) && !highRisk;
+    if (shouldAutoApply) {
+      const applied = await this.applyChangeset(auth, changeset.id, false);
+      return { changeset: applied, validation: validated, impact, autoApplied: true };
+    }
+
+    return { changeset, validation: validated, impact, autoApplied: false };
+  }
+
+  async applyChangeset(auth: AuthContext, id: string, confirmHighRisk: boolean) {
+    assertPermission(auth.currentUser, 'cfg:changeset:apply');
+    const result = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`cfg:${auth.tenant.id}`}))`);
+
+      const changesetRows = await tx
+        .select()
+        .from(configChangesets)
+        .where(and(eq(configChangesets.tenantId, auth.tenant.id), eq(configChangesets.id, id)))
+        .for('update')
+        .limit(1);
+      const changeset = changesetRows[0];
+      if (!changeset) throw new AppException(ERROR_CODES.NOT_FOUND, '变更集不存在', 404);
+      if (changeset.status === 'applied') {
+        throw new AppException(ERROR_CODES.CONFLICT, '变更集已发布', 409);
+      }
+      if (!['validated', 'draft'].includes(changeset.status)) {
+        throw new AppException(ERROR_CODES.CONFLICT, '变更集当前状态不可发布', 409);
+      }
+
+      const tenantRows = await tx
+        .select()
+        .from(tenants)
+        .where(eq(tenants.id, auth.tenant.id))
+        .for('update')
+        .limit(1);
+      const tenant = tenantRows[0];
+      if (!tenant) throw new AppException(ERROR_CODES.NOT_FOUND, '租户不存在', 404);
+      if (tenant.configVersion !== changeset.baseVersion) {
+        throw new AppException(
+          ERROR_CODES.CFG_VERSION_CONFLICT,
+          '配置版本已变化，请基于最新版本重新校验',
+          409,
+          {
+            baseVersion: changeset.baseVersion,
+            currentVersion: tenant.configVersion,
+          },
+        );
+      }
+      if (changeset.isHighRisk && !confirmHighRisk) {
+        throw new AppException(
+          ERROR_CODES.CFG_HIGH_RISK_CONFIRM_REQUIRED,
+          '高风险变更需要二次确认',
+          409,
+          { impact: changeset.impactJson, reasons: changeset.validationJson },
+        );
+      }
+
+      const ops = Array.isArray(changeset.opsJson) ? (changeset.opsJson as AtomicOp[]) : [];
+      const { inverseOps } = await this.executor.apply(tx, {
+        tenantId: auth.tenant.id,
+        actorId: auth.currentUser.id,
+        ops,
+        version: tenant.configVersion + 1,
+      });
+      const targetVersion = tenant.configVersion + 1;
+      await tx
+        .update(tenants)
+        .set({ configVersion: targetVersion, updatedAt: new Date() })
+        .where(eq(tenants.id, auth.tenant.id));
+      await tx.insert(configVersions).values({
+        tenantId: auth.tenant.id,
+        version: targetVersion,
+        changesetId: changeset.id,
+        summary: changeset.title,
+        createdBy: auth.currentUser.id,
+      });
+      const updatedRows = await tx
+        .update(configChangesets)
+        .set({
+          status: 'applied',
+          inverseOps,
+          targetVersion,
+          appliedBy: auth.currentUser.id,
+          appliedAt: new Date(),
+        })
+        .where(and(eq(configChangesets.tenantId, auth.tenant.id), eq(configChangesets.id, id)))
+        .returning();
+      await tx.insert(domainEvents).values({
+        tenantId: auth.tenant.id,
+        eventType: 'config.published',
+        aggregateType: 'config_changeset',
+        aggregateId: changeset.id,
+        payload: { version: targetVersion, source: changeset.source, title: changeset.title },
+      });
+      const updated = updatedRows[0];
+      if (!updated) throw new Error('更新变更集状态失败');
+      return {
+        changeset: updated,
+        targetVersion,
+        source: changeset.source,
+        title: changeset.title,
+      };
+    });
+
+    await this.broadcast.publishVersion({
+      tenantId: auth.tenant.id,
+      version: result.targetVersion,
+      changesetId: id,
+    });
+    await this.cache.deleteByPrefix(`perm:${auth.tenant.id}:`);
+    await this.audit.record({
+      tenantId: auth.tenant.id,
+      userId: auth.currentUser.id,
+      action: 'config.apply',
+      targetType: 'config_changeset',
+      targetId: id,
+      result: 'ok',
+      detail: { version: result.targetVersion, source: result.source, title: result.title },
+    });
+    return result.changeset;
+  }
+
+  async reject(auth: AuthContext, id: string, reason?: string) {
+    assertPermission(auth.currentUser, 'cfg:changeset:propose');
+    const changeset = await this.repository.getChangeset(auth.tenant.id, id);
+    if (!changeset) throw new AppException(ERROR_CODES.NOT_FOUND, '变更集不存在', 404);
+    if (!['draft', 'validated'].includes(changeset.status)) {
+      throw new AppException(ERROR_CODES.CONFLICT, '当前状态不可放弃', 409);
+    }
+    const updated = await this.repository.updateChangeset(auth.tenant.id, id, {
+      status: 'rejected',
+      reason: reason ?? changeset.reason,
+    });
+    await this.audit.record({
+      tenantId: auth.tenant.id,
+      userId: auth.currentUser.id,
+      action: 'config.reject',
+      targetType: 'config_changeset',
+      targetId: id,
+      result: 'ok',
+      detail: { reason },
+    });
+    return updated;
+  }
+
+  async rollback(auth: AuthContext, targetVersion: number) {
+    assertPermission(auth.currentUser, 'cfg:rollback');
+    const tenant = await this.repository.getTenant(auth.tenant.id);
+    if (!tenant) throw new AppException(ERROR_CODES.NOT_FOUND, '租户不存在', 404);
+    const target = await this.repository.getVersion(auth.tenant.id, targetVersion);
+    if (!target) throw new AppException(ERROR_CODES.NOT_FOUND, '目标配置版本不存在', 404);
+    if (targetVersion >= tenant.configVersion) {
+      throw new AppException(ERROR_CODES.VALIDATION_FAILED, '只能回滚到更早的配置版本', 400);
+    }
+    const inverse = await this.repository.getRollbackInverseOps(
+      auth.tenant.id,
+      targetVersion,
+      tenant.configVersion,
+    );
+    if (inverse.ops.length === 0) {
+      throw new AppException(ERROR_CODES.CONFLICT, '目标版本没有可用的反向操作', 409);
+    }
+    const created = await this.create(
+      auth,
+      {
+        title: `回滚到配置版本 v${targetVersion}`,
+        reason: `由 v${tenant.configVersion} 回滚至 v${targetVersion}，来源版本 ${inverse.sourceVersions.join(', ')}`,
+        ops: inverse.ops as AtomicOp[],
+        baseVersion: tenant.configVersion,
+        autoApply: false,
+      },
+      'rollback',
+    );
+    if ('autoApplied' in created && created.autoApplied) {
+      throw new AppException(ERROR_CODES.INTERNAL_ERROR, '回滚变更集不允许自动发布', 500);
+    }
+    return created;
+  }
+
+  async exportConfig(auth: AuthContext) {
+    assertPermission(auth.currentUser, 'cfg:changeset:read');
+    const snapshot = await this.repository.getSnapshot(auth.tenant.id);
+    return {
+      format: 'atlas-config',
+      version: snapshot.tenant?.configVersion ?? 0,
+      exportedAt: new Date().toISOString(),
+      snapshot,
+    };
+  }
+
+  async importConfig(auth: AuthContext, input: ConfigImportInput) {
+    assertPermission(auth.currentUser, 'cfg:changeset:propose');
+    const ops = input.package.ops as AtomicOp[];
+    const tenant = await this.repository.getTenant(auth.tenant.id);
+    return this.create(
+      auth,
+      {
+        title: input.title ?? `导入配置包 v${input.package.version}`,
+        reason: input.reason,
+        ops,
+        baseVersion: tenant?.configVersion,
+        autoApply: false,
+      },
+      'ui',
+    );
+  }
+
+  private async validate(ops: AtomicOp[], tenantId: string) {
+    const context = await this.repository.getContext(tenantId);
+    const result = validateChangeset({ ops }, context);
+    const issues: IssueWithDetails[] = [...result.issues];
+    issues.push(...(await this.compatibilityIssues(tenantId, ops)));
+    return { ...result, valid: result.valid && issues.length === 0, issues };
+  }
+
+  private async compatibilityIssues(
+    tenantId: string,
+    ops: readonly AtomicOp[],
+  ): Promise<IssueWithDetails[]> {
+    const issues: IssueWithDetails[] = [];
+    for (const [index, op] of ops.entries()) {
+      if (op.op === 'field.update') {
+        const target = op.patch.type;
+        if (typeof target !== 'string') continue;
+        const objectRows = await this.db
+          .select({ schemaJson: sql<Record<string, unknown>>`schema_json` })
+          .from(sql`object_defs`)
+          .where(sql`tenant_id = ${tenantId} AND code = ${op.objectCode} AND status = 'active'`)
+          .limit(1);
+        const schema = (objectRows[0]?.schemaJson ?? {}) as {
+          fields?: Array<Record<string, unknown>>;
+        };
+        const field = (schema.fields ?? []).find((item) => item.code === op.fieldCode);
+        if (!field || field.type === target) continue;
+        if (target === 'number') {
+          const rows = await this.db
+            .select({ value: count() })
+            .from(records)
+            .where(
+              and(
+                eq(records.tenantId, tenantId),
+                eq(records.objectCode, op.objectCode),
+                isNull(records.deletedAt),
+                sql`${records.data} ? ${op.fieldCode}`,
+                sql`${records.data}->>${op.fieldCode} !~ '^-?[0-9]+([.][0-9]+)?$'`,
+              ),
+            );
+          const incompatible = Number(rows[0]?.value ?? 0);
+          if (incompatible > 0) {
+            issues.push({
+              code: 'CFG_VALIDATION_FAILED',
+              opIndex: index,
+              path: 'patch.type',
+              message: `字段 ${op.objectCode}.${op.fieldCode} 有 ${incompatible} 条历史数据无法无损转换为 number，建议新建数字字段或保留文本`,
+              details: { incompatibleCount: incompatible, suggestion: '新建数字字段并迁移数据' },
+            });
+          }
+        }
+        if (target === 'boolean') {
+          const rows = await this.db
+            .select({ value: count() })
+            .from(records)
+            .where(
+              and(
+                eq(records.tenantId, tenantId),
+                eq(records.objectCode, op.objectCode),
+                isNull(records.deletedAt),
+                sql`${records.data} ? ${op.fieldCode}`,
+                sql`lower(${records.data}->>${op.fieldCode}) NOT IN ('true','false','1','0')`,
+              ),
+            );
+          const incompatible = Number(rows[0]?.value ?? 0);
+          if (incompatible > 0) {
+            issues.push({
+              code: 'CFG_VALIDATION_FAILED',
+              opIndex: index,
+              path: 'patch.type',
+              message: `字段 ${op.objectCode}.${op.fieldCode} 有 ${incompatible} 条历史数据无法无损转换为 boolean`,
+            });
+          }
+        }
+      }
+    }
+    return issues;
+  }
+
+  private async analyze(tenantId: string, ops: readonly AtomicOp[]): Promise<ConfigImpact> {
+    const warnings: string[] = [];
+    let affectedUsers = 0;
+    let runningFlows = 0;
+    let affectedRecords = 0;
+    const operations: ConfigImpact['operations'] = [];
+
+    for (const [index, op] of ops.entries()) {
+      const label = this.describeOp(op);
+      operations.push({ index, op: op.op, effect: label });
+      switch (op.op) {
+        case 'field.hide': {
+          const rows = await this.db
+            .select({ value: count() })
+            .from(records)
+            .where(
+              and(
+                eq(records.tenantId, tenantId),
+                eq(records.objectCode, op.objectCode),
+                isNull(records.deletedAt),
+                sql`${records.data} ? ${op.fieldCode}`,
+              ),
+            );
+          affectedRecords += Number(rows[0]?.value ?? 0);
+          warnings.push(`HIGH_RISK:隐藏已有字段 ${op.objectCode}.${op.fieldCode}`);
+          break;
+        }
+        case 'object.archive': {
+          const rows = await this.db
+            .select({ value: count() })
+            .from(records)
+            .where(
+              and(
+                eq(records.tenantId, tenantId),
+                eq(records.objectCode, op.code),
+                isNull(records.deletedAt),
+              ),
+            );
+          affectedRecords += Number(rows[0]?.value ?? 0);
+          warnings.push(`HIGH_RISK:归档业务对象 ${op.code}`);
+          break;
+        }
+        case 'org.unit.archive':
+          warnings.push(`HIGH_RISK:归档组织节点 ${op.code}`);
+          break;
+        case 'role.create':
+        case 'role.update':
+        case 'role.archive':
+        case 'role.perm.set':
+        case 'role.data_scope.set':
+        case 'role.field_perm.set':
+          break;
+        case 'flow.node.remove':
+        case 'flow.branch.set':
+        case 'flow.settings.update': {
+          warnings.push(`HIGH_RISK:调整审批流程 ${'flowCode' in op ? op.flowCode : ''}`);
+          const rows = await this.db
+            .select({ value: count() })
+            .from(flowInstances)
+            .where(
+              and(
+                eq(flowInstances.tenantId, tenantId),
+                eq(flowInstances.status, 'running'),
+                'flowCode' in op ? eq(flowInstances.flowCode, op.flowCode) : sql`true`,
+              ),
+            );
+          runningFlows += Number(rows[0]?.value ?? 0);
+          break;
+        }
+        case 'automation.toggle':
+          if (!op.enabled) warnings.push(`HIGH_RISK:停用自动化规则 ${op.code}`);
+          break;
+        case 'automation.remove':
+          warnings.push(`HIGH_RISK:删除自动化规则 ${op.code}`);
+          break;
+        default:
+          break;
+      }
+    }
+
+    const roleRelated = ops.some((op) => op.op.startsWith('role.'));
+    if (roleRelated) {
+      const rows = await this.db
+        .select({ value: count() })
+        .from(users)
+        .where(and(eq(users.tenantId, tenantId), eq(users.status, 'active')));
+      affectedUsers = Number(rows[0]?.value ?? 0);
+    }
+    if (ops.some((op) => op.op.startsWith('org.unit') || op.op.startsWith('position'))) {
+      const rows = await this.db
+        .select({ value: count() })
+        .from(employments)
+        .where(and(eq(employments.tenantId, tenantId), isNull(employments.endAt)));
+      affectedUsers = Math.max(affectedUsers, Number(rows[0]?.value ?? 0));
+    }
+
+    return {
+      summary: `共 ${ops.length} 条原子操作，影响员工 ${affectedUsers} 人，在途流程 ${runningFlows} 单，已有数据 ${affectedRecords} 条`,
+      operations,
+      affectedUsers,
+      runningFlows,
+      affectedRecords,
+      warnings,
+    };
+  }
+
+  private describeOp(op: AtomicOp): string {
+    switch (op.op) {
+      case 'role.perm.set':
+        return `调整角色 ${op.roleCode} 的功能权限`;
+      case 'role.data_scope.set':
+        return `调整角色 ${op.roleCode} 在 ${op.objectCode} 上的数据范围`;
+      case 'role.field_perm.set':
+        return `调整角色 ${op.roleCode} 字段 ${op.objectCode}.${op.fieldCode} 权限`;
+      case 'field.hide':
+        return `隐藏字段 ${op.objectCode}.${op.fieldCode}`;
+      case 'object.archive':
+        return `归档业务对象 ${op.code}`;
+      case 'flow.upsert':
+        return `发布流程 ${op.code}`;
+      default:
+        return op.op;
+    }
+  }
+}

@@ -26,6 +26,9 @@ importers:
 
   apps/server:
     dependencies:
+      '@atlas/changeset':
+        specifier: workspace:*
+        version: link:../../packages/changeset
       '@atlas/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types

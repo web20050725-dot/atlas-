@@ -124,14 +124,31 @@ const atomicOpSchemas = [
     grant: z.array(z.string().min(1).max(100)).optional(),
     revoke: z.array(z.string().min(1).max(100)).optional(),
   }),
-  z.object({
-    op: z.literal('role.data_scope.set'),
-    roleCode: codeSchema,
-    objectCode: codeSchema,
-    scopeType: z.enum(['self', 'dept', 'dept_sub', 'org', 'org_sub', 'all']),
-    orgUnitCodes: z.array(codeSchema).optional(),
-    conditionAst: z.record(z.unknown()).optional(),
-  }),
+  z
+    .object({
+      op: z.literal('role.data_scope.set'),
+      roleCode: codeSchema,
+      objectCode: codeSchema,
+      scopeType: z.enum(['self', 'dept', 'dept_sub', 'orgs', 'all', 'custom']),
+      orgUnitCodes: z.array(codeSchema).optional(),
+      conditionAst: z.record(z.unknown()).optional(),
+    })
+    .superRefine((op, ctx) => {
+      if (op.scopeType === 'orgs' && !op.orgUnitCodes?.length) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['orgUnitCodes'],
+          message: 'orgs 数据范围必须指定组织编码',
+        });
+      }
+      if (op.scopeType === 'custom' && !op.conditionAst) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['conditionAst'],
+          message: 'custom 数据范围必须提供条件 AST',
+        });
+      }
+    }),
   z.object({
     op: z.literal('role.field_perm.set'),
     roleCode: codeSchema,

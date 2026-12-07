@@ -13,3 +13,24 @@ export const bootstrapRequestSchema = z.object({
 });
 
 export type BootstrapInputDto = z.infer<typeof bootstrapRequestSchema>;
+
+export const createApiKeySchema = z.object({
+  name: z.string().trim().min(1).max(100),
+  serviceUsername: z
+    .string()
+    .trim()
+    .min(3)
+    .max(64)
+    .regex(/^[A-Za-z0-9_.-]+$/)
+    .optional(),
+  serviceName: z.string().trim().min(1).max(50).optional(),
+  roleCodes: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
+  allowedScopes: z
+    .array(z.enum(['records:read', 'records:write', 'changesets:propose', 'org:sync']))
+    .min(1),
+  ipWhitelist: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
+  rateLimitRpm: z.number().int().min(1).max(100_000).optional(),
+  expiresAt: z.string().datetime().optional(),
+});
+
+export type CreateApiKeyDto = z.infer<typeof createApiKeySchema>;

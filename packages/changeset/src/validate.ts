@@ -269,7 +269,7 @@ export function isHighRiskChangeset(ops: readonly AtomicOp[]): HighRiskResult {
   for (const op of ops) {
     switch (op.op) {
       case 'role.data_scope.set':
-        if (['dept_sub', 'org_sub', 'all'].includes(op.scopeType)) {
+        if (['dept_sub', 'orgs', 'all', 'custom'].includes(op.scopeType)) {
           reasons.push(`扩大角色数据范围：${op.roleCode} → ${op.scopeType}`);
         }
         break;

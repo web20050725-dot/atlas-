@@ -281,7 +281,13 @@ describe('high risk and auto apply', () => {
   it('识别每种高风险操作', () => {
     const ops: AtomicOp[] = [
       { op: 'role.data_scope.set', roleCode: 'role-1', objectCode: 'obj-1', scopeType: 'dept_sub' },
-      { op: 'role.data_scope.set', roleCode: 'role-1', objectCode: 'obj-1', scopeType: 'org_sub' },
+      {
+        op: 'role.data_scope.set',
+        roleCode: 'role-1',
+        objectCode: 'obj-1',
+        scopeType: 'orgs',
+        orgUnitCodes: ['unit-1'],
+      },
       { op: 'role.data_scope.set', roleCode: 'role-1', objectCode: 'obj-1', scopeType: 'all' },
       { op: 'role.create', code: 'admin', name: '管理员', isConfigAdmin: true },
       { op: 'role.update', code: 'admin', patch: { isConfigAdmin: true } },

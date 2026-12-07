@@ -6,6 +6,8 @@ import { inviteTokens, userIdentities, userSessions, users } from '../../common/
 import { employments, orgUnitTypes, orgUnits, positions } from '../../common/db/schema/org';
 import { roleAssignments, rolePermissions, roles } from '../../common/db/schema/iam';
 import { systemSettings, tenants } from '../../common/db/schema/system';
+import { PermissionCacheService } from '../../common/security/permission-cache.service';
+import { IamRepository } from '../iam/iam.repository';
 
 export interface LoginUserRecord {
   user: typeof users.$inferSelect;
@@ -23,6 +25,8 @@ export interface UserContextRecord {
   tenant: typeof tenants.$inferSelect;
   permissions: string[];
   isConfigAdmin: boolean;
+  dataScope: string;
+  roleIds: string[];
 }
 
 export interface InviteRecord {
@@ -40,7 +44,11 @@ export interface InviteAcceptInput {
 
 @Injectable()
 export class AuthRepository {
-  constructor(@Inject(DATABASE) private readonly db: Database) {}
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    @Inject(IamRepository) private readonly iamRepository: IamRepository,
+    @Inject(PermissionCacheService) private readonly permissionCache: PermissionCacheService,
+  ) {}
 
   async findLoginUser(username: string): Promise<LoginUserRecord | null> {
     const rows = await this.db
@@ -190,39 +198,44 @@ export class AuthRepository {
       return null;
     }
 
-    const roleRows = await this.db
-      .select({
-        id: roles.id,
-        isConfigAdmin: roles.isConfigAdmin,
-      })
-      .from(roleAssignments)
-      .innerJoin(roles, eq(roleAssignments.roleId, roles.id))
-      .where(
-        and(
-          eq(roleAssignments.tenantId, tenantId),
-          eq(roleAssignments.subjectType, 'user'),
-          eq(roleAssignments.subjectId, userId),
-          eq(roles.status, 'active'),
-        ),
-      );
+    const cacheKey = `perm:${tenantId}:${row.tenant.configVersion}:${userId}`;
+    const cached = await this.permissionCache.get<{
+      permissions: string[];
+      isConfigAdmin: boolean;
+      dataScope: string;
+      roleIds: string[];
+    }>(cacheKey);
+    if (cached) {
+      return {
+        user: row.user,
+        tenant: row.tenant,
+        permissions: cached.permissions,
+        isConfigAdmin: row.user.isSuperAdmin || cached.isConfigAdmin,
+        dataScope: row.user.isSuperAdmin ? 'all' : cached.dataScope,
+        roleIds: cached.roleIds,
+      };
+    }
 
-    const roleIds = roleRows.map((role) => role.id);
-    const permissionRows =
-      roleIds.length === 0
-        ? []
-        : await this.db
-            .select({ code: rolePermissions.permCode })
-            .from(rolePermissions)
-            .where(
-              and(eq(rolePermissions.tenantId, tenantId), inArray(rolePermissions.roleId, roleIds)),
-            );
-
-    return {
+    const access = await this.iamRepository.getEffectiveAccess(tenantId, userId);
+    const context: UserContextRecord = {
       user: row.user,
       tenant: row.tenant,
-      permissions: [...new Set(permissionRows.map((permission) => permission.code))].sort(),
-      isConfigAdmin: row.user.isSuperAdmin || roleRows.some((role) => role.isConfigAdmin),
+      permissions: access?.permissions ?? [],
+      isConfigAdmin: row.user.isSuperAdmin || (access?.isConfigAdmin ?? false),
+      dataScope: row.user.isSuperAdmin ? 'all' : (access?.dataScope ?? 'self'),
+      roleIds: access?.roleIds ?? [],
     };
+    await this.permissionCache.set(
+      cacheKey,
+      {
+        permissions: context.permissions,
+        isConfigAdmin: context.isConfigAdmin,
+        dataScope: context.dataScope,
+        roleIds: context.roleIds,
+      },
+      600,
+    );
+    return context;
   }
 
   async findInviteByToken(token: string): Promise<InviteRecord | null> {
@@ -434,16 +447,89 @@ export class AuthRepository {
 
       const roleRows = await tx
         .insert(roles)
-        .values({
+        .values([
+          {
+            tenantId,
+            code: 'super_admin',
+            name: '超级管理员',
+            description: '系统初始化时创建的内置角色，拥有全部权限',
+            isBuiltin: true,
+            isConfigAdmin: true,
+          },
+          {
+            tenantId,
+            code: 'config_admin',
+            name: '配置管理员',
+            description: '可发布配置变更、维护组织与权限',
+            isBuiltin: true,
+            isConfigAdmin: true,
+          },
+          {
+            tenantId,
+            code: 'manager',
+            name: '部门 / 车间主管',
+            description: '查看本部门及下级组织数据，管理本部门人员',
+            isBuiltin: true,
+            isConfigAdmin: false,
+          },
+          {
+            tenantId,
+            code: 'team_leader',
+            name: '班组长',
+            description: '查看本班组数据并处理待办',
+            isBuiltin: true,
+            isConfigAdmin: false,
+          },
+          {
+            tenantId,
+            code: 'staff',
+            name: '普通员工',
+            description: '查看本人数据并提交业务单据',
+            isBuiltin: true,
+            isConfigAdmin: false,
+          },
+        ])
+        .returning({ id: roles.id, code: roles.code });
+      const roleId = roleRows.find((role) => role.code === 'super_admin')?.id;
+      const permissionSeeds: Record<string, string[]> = {
+        super_admin: ['*'],
+        config_admin: [
+          'org:tree:read',
+          'org:unit:write',
+          'org:user:read',
+          'org:user:write',
+          'iam:role:read',
+          'iam:assign:write',
+          'iam:explain:read',
+          'cfg:changeset:read',
+          'cfg:changeset:propose',
+          'cfg:changeset:apply',
+          'cfg:rollback',
+          'report:dashboard:read',
+          'report:dashboard:write',
+          'sys:audit:read',
+        ],
+        manager: [
+          'org:tree:read',
+          'org:user:read',
+          'iam:explain:read',
+          'report:dashboard:read',
+          'kb:read:public',
+          'kb:read:production',
+        ],
+        team_leader: ['org:tree:read', 'org:user:read', 'kb:read:public', 'kb:read:production'],
+        staff: ['org:tree:read', 'kb:read:public'],
+      };
+      const permissionValues = roleRows.flatMap((role) =>
+        (permissionSeeds[role.code] ?? []).map((permCode) => ({
           tenantId,
-          code: 'super_admin',
-          name: '超级管理员',
-          description: '系统初始化时创建的内置角色',
-          isBuiltin: true,
-          isConfigAdmin: true,
-        })
-        .returning({ id: roles.id });
-      const roleId = roleRows[0]?.id;
+          roleId: role.id,
+          permCode,
+        })),
+      );
+      if (permissionValues.length > 0) {
+        await tx.insert(rolePermissions).values(permissionValues);
+      }
 
       const userRows = await tx
         .insert(users)
