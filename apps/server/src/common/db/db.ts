@@ -1,17 +1,25 @@
-import { drizzle } from 'drizzle-orm/node-postgres';
+import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import { env } from '../config/env';
+import * as schema from './schema';
 
-/**
- * 数据库连接池。
- * 连接延迟到首次查询时建立，WP-02 的全量表迁移完成后由仓储层统一使用。
- */
-export const pool = new Pool({
-  connectionString: env.DATABASE_URL,
-});
+/** 统一数据库实例；测试可传入独立连接串创建隔离实例。 */
+export function createDatabase(connectionString?: string): {
+  pool: Pool;
+  db: NodePgDatabase<typeof schema>;
+} {
+  const pool = new Pool({ connectionString });
+  const db = drizzle(pool, { schema });
+  return { pool, db };
+}
 
-export const db = drizzle(pool);
+const defaultDatabase = createDatabase(env.DATABASE_URL);
+
+export const pool = defaultDatabase.pool;
+export const db = defaultDatabase.db;
+
+export type Database = NodePgDatabase<typeof schema>;
 
 export async function closeDatabase(): Promise<void> {
-  await pool.end();
+  await defaultDatabase.pool.end();
 }

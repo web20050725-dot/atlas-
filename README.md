@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前处于 **M1 · 底座与内核**，已完成 WP-01 的 monorepo 与前后端脚手架。
+企业 / 工厂一体化可配置管理平台。当前处于 **M1 · 底座与内核**，WP-01 脚手架与 WP-02 数据底座已完成。
 
 ## 技术栈
 
@@ -36,6 +36,17 @@ pnpm dev
 - 电脑端：<http://localhost:5173>
 - 服务端健康检查：<http://localhost:3000/api/v1/healthz>
 - MSW 演示账号：`admin` / `atlas123`（仅本地 Mock，不是生产账号）
+
+## 数据库迁移
+
+```bash
+pnpm db:migrate
+```
+
+- `apps/server/drizzle/*.sql` 是权威 DDL；按文件名顺序执行，已在 `atlas_schema_migrations` 记录校验和。
+- 禁止修改已执行的历史迁移；结构变更必须新增迁移文件。
+- `audit_logs` / `flow_logs` 为只追加表，`0001-append-only-grants.sql` 会撤销应用账号的 `UPDATE` / `DELETE`。
+- 数据库集成测试：`TEST_DATABASE_URL=postgres://... pnpm test`；未提供该变量时自动跳过。
 
 ## 质量门禁
 

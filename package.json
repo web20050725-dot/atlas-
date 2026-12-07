@@ -16,6 +16,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:up": "docker compose -f deploy/compose/docker-compose.yml up -d",
+    "db:migrate": "pnpm --filter @atlas/server db:migrate",
     "db:down": "docker compose -f deploy/compose/docker-compose.yml down",
     "db:logs": "docker compose -f deploy/compose/docker-compose.yml logs -f",
     "db:reset": "docker compose -f deploy/compose/docker-compose.yml down -v && docker compose -f deploy/compose/docker-compose.yml up -d"

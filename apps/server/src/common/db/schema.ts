@@ -1,5 +1,16 @@
 /**
- * Drizzle 表结构入口。
- * WP-01 只建立连接与迁移配置；WP-02 按 docs/04-数据模型.md 在此落全部表结构。
+ * Drizzle 静态表定义聚合出口。
+ *
+ * 约束、检查、部分索引、GIN/GiST/表达式索引统一由
+ * `drizzle/0000_initial.sql` 维护；本文件负责类型与查询结构。
  */
-export {};
+export * from './schema/system';
+export * from './schema/auth';
+export * from './schema/org';
+export * from './schema/iam';
+export * from './schema/meta';
+export * from './schema/flow';
+export * from './schema/config';
+export * from './schema/automation';
+export * from './schema/agent';
+export * from './schema/report';
