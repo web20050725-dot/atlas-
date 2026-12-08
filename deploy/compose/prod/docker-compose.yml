@@ -97,6 +97,7 @@ services:
     networks:
       - atlas_edge
       - atlas_internal
+      - atlas_pdf_net
       - atlas_openclaw_net
     depends_on:
       atlas-postgres:
@@ -200,11 +201,11 @@ services:
     profiles: ['pdf']
     restart: unless-stopped
     environment:
-      PORT: '8080'
+      PORT: '3100'
       HOME: /tmp
       CHROME_BIN: /usr/bin/chromium
     networks:
-      - atlas_internal
+      - atlas_pdf_net
     read_only: true
     tmpfs:
       - /tmp
@@ -220,7 +221,7 @@ services:
       test:
         [
           'CMD-SHELL',
-          'node -e "fetch(''http://127.0.0.1:8080/healthz'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+          'node -e "fetch(''http://127.0.0.1:3100/healthz'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
         ]
       interval: 20s
       timeout: 5s
@@ -265,6 +266,9 @@ networks:
   atlas_edge:
     driver: bridge
   atlas_internal:
+    driver: bridge
+    internal: true
+  atlas_pdf_net:
     driver: bridge
     internal: true
   atlas_openclaw_net:

@@ -2,7 +2,7 @@ import http from 'node:http';
 import process from 'node:process';
 import puppeteer from 'puppeteer-core';
 
-const PORT = Number(process.env.PORT || 8080);
+const PORT = Number(process.env.PORT || 3100);
 const CHROME_BIN = process.env.CHROME_BIN || '/usr/bin/chromium';
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const RENDER_TIMEOUT_MS = 20_000;

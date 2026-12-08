@@ -8,7 +8,7 @@ RUN npm ci --omit=dev --ignore-scripts
 
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production \
-    PORT=8080 \
+    PORT=3100 \
     HOME=/tmp \
     CHROME_BIN=/usr/bin/chromium \
     LANG=C.UTF-8
@@ -22,7 +22,7 @@ WORKDIR /app
 COPY --from=deps --chown=atlas:atlas /app/node_modules ./node_modules
 COPY --chown=atlas:atlas deploy/docker/atlas-pdf/package.json deploy/docker/atlas-pdf/server.mjs ./
 USER atlas
-EXPOSE 8080
+EXPOSE 3100
 HEALTHCHECK --interval=20s --timeout=5s --start-period=20s --retries=5 \
-  CMD node -e "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:3100/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 ENTRYPOINT ["/usr/bin/tini", "--", "node", "server.mjs"]

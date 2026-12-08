@@ -131,7 +131,7 @@ if [ ! -f .env ]; then
     PROFILES="${PROFILES:+$PROFILES,}openclaw"
   fi
   PDF_LINE=""
-  [ "$WITH_PDF" -eq 1 ] && PDF_LINE="PDF_RENDER_URL=http://atlas-pdf:8080"
+  [ "$WITH_PDF" -eq 1 ] && PDF_LINE="PDF_RENDER_URL=http://atlas-pdf:3100"
   OPENCLAW_LINES=""
   if [ "$WITH_OPENCLAW" -eq 1 ]; then
     OPENCLAW_LINES="OPENCLAW_GATEWAY_URL=ws://atlas-openclaw:18789

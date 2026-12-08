@@ -21,13 +21,16 @@ describe('WP-26 生产部署契约', () => {
   it('OPS-T01 生产编排只暴露 80/443，PDF 与 OpenClaw 使用隔离网络', () => {
     expect(compose).toContain('name: atlas');
     expect(compose).toContain('atlas_internal:\n    driver: bridge\n    internal: true');
+    expect(compose).toContain('atlas_pdf_net:\n    driver: bridge\n    internal: true');
     expect(compose).toContain('atlas_openclaw_net:\n    driver: bridge\n    internal: true');
     expect((compose.match(/^    ports:/gm) ?? []).length).toBe(1);
     expect(serviceBlock(compose, 'atlas-web')).toContain('80:80');
     expect(serviceBlock(compose, 'atlas-web')).toContain('443:443');
     expect(serviceBlock(compose, 'atlas-pdf')).not.toContain('ports:');
-    expect(serviceBlock(compose, 'atlas-pdf')).toContain('- atlas_internal');
+    expect(serviceBlock(compose, 'atlas-pdf')).toContain('- atlas_pdf_net');
+    expect(serviceBlock(compose, 'atlas-pdf')).not.toContain('- atlas_internal');
     expect(serviceBlock(compose, 'atlas-pdf')).not.toContain('atlas_edge');
+    expect(serviceBlock(compose, 'atlas-server')).toContain('- atlas_pdf_net');
     expect(serviceBlock(compose, 'atlas-openclaw')).not.toContain('ports:');
     expect(serviceBlock(compose, 'atlas-openclaw')).toContain('- atlas_openclaw_net');
     expect(serviceBlock(compose, 'atlas-openclaw')).toContain('- atlas_openclaw_egress');
@@ -43,8 +46,16 @@ describe('WP-26 生产部署契约', () => {
     expect(pdf).toContain('pids_limit: 128');
     expect(pdf).toContain('mem_limit: 1g');
     expect(pdf).toContain('shm_size: 256m');
+    expect(pdf).toContain("PORT: '3100'");
     expect(pdf).not.toContain('./data');
     expect(pdf).not.toContain('/var/run/docker.sock');
+
+    const pdfServer = read('deploy/docker/atlas-pdf/server.mjs');
+    expect(pdfServer).toContain('setJavaScriptEnabled(false)');
+    expect(pdfServer).toContain('setRequestInterception(true)');
+    expect(pdfServer).toContain("url.startsWith('data:')");
+    expect(pdfServer).toContain("url.startsWith('about:')");
+    expect(pdfServer).toContain("url.startsWith('blob:')");
 
     const server = serviceBlock(compose, 'atlas-server');
     expect(server).toContain('/run/atlas-upgrader.sock:/run/atlas-upgrader.sock');

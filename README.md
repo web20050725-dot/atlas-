@@ -127,7 +127,7 @@ pnpm dev
 
 ## 私有化部署与离线包（WP-26）
 
-- 生产编排：`deploy/compose/prod/docker-compose.yml` 只发布 Caddy 的 80/443；PostgreSQL、Redis、MinIO 仅在 `atlas_internal`（`internal: true`），`atlas-pdf` 同网无宿主挂载，`atlas-openclaw` 使用 `atlas_openclaw_net` + 独立 egress 网络。业务容器不挂 `/var/run/docker.sock`，`atlas-server` 只挂 `/run/atlas-upgrader.sock`。
+- 生产编排：`deploy/compose/prod/docker-compose.yml` 只发布 Caddy 的 80/443；PostgreSQL、Redis、MinIO 仅在 `atlas_internal`（`internal: true`），`atlas-pdf` 使用专用 `atlas_pdf_net`（`internal: true`，仅 `atlas-server` 可达 3100）且无宿主挂载，`atlas-openclaw` 使用 `atlas_openclaw_net` + 独立 egress 网络。业务容器不挂 `/var/run/docker.sock`，`atlas-server` 只挂 `/run/atlas-upgrader.sock`。
 - 镜像：服务端与 Worker 共用 `deploy/docker/server.Dockerfile`（多阶段、非 root、PG16 客户端）；Web 用 Vite 构建后由 Caddy 托管，`/api/*` 反代 `atlas-server:3000`；PDF 容器强制 `read_only`、`tmpfs: [/tmp, /home/atlas]`、`HOME=/tmp`、`cap_drop: [ALL]`、`pids_limit: 128`、`mem_limit: 1g`、`shm_size: 256m`。
 - 安装：解压离线包后 `sudo ./scripts/install.sh --offline --with-pdf --with-openclaw --domain <域名>`；脚本生成高熵 `ATLAS_MASTER_KEY`、`atlas_owner`/`atlas_app` 数据库密码、Redis/MinIO 密码与 OpenClaw token，`.env` 权限 `0600`，首次走 `/bootstrap`，无默认密码。
 - 升级：`deploy/scripts/upgrade.sh` 先执行 `backup.sh`，再验 `SHA256SUMS`、`docker load`、停止 Worker/Server、启动新版本执行迁移，轮询 `/api/v1/healthz` 60 秒；失败切回旧 `ATLAS_VERSION` 并写 `rolled_back`。
@@ -235,3 +235,4 @@ pnpm build
 - `docs/05-接口规范.md`
 - `docs/17-任务拆解与里程碑.md`
 - `docs/决策记录/ADR-004-电脑端切换React与移动端入口调整.md`
+- `docs/决策记录/ADR-005-PDF渲染网络实现纠正.md`
