@@ -76,6 +76,11 @@ export class FlowController {
     return this.flowService.listTasks(auth, query);
   }
 
+  @Get('tasks/:id')
+  async getTask(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+    return this.flowService.getTask(auth, id);
+  }
+
   @Post('tasks/batch-approve')
   @HttpCode(200)
   async batchApprove(
@@ -145,7 +150,8 @@ export class FlowController {
     @Param('id') id: string,
     @Body(new ZodValidationPipe(flowApproveSchema)) body: FlowApproveInput,
   ) {
-    return this.flowService.approve(auth, id, body);
+    await this.flowService.approve(auth, id, body);
+    return this.flowService.getTask(auth, id);
   }
 
   @Post('tasks/:id/reject')
@@ -155,7 +161,8 @@ export class FlowController {
     @Param('id') id: string,
     @Body(new ZodValidationPipe(flowRejectSchema)) body: FlowRejectInput,
   ) {
-    return this.flowService.reject(auth, id, body);
+    await this.flowService.reject(auth, id, body);
+    return this.flowService.getTask(auth, id);
   }
 
   @Post('tasks/:id/transfer')

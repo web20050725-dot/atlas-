@@ -207,7 +207,11 @@ if [ "$SKIP_UPGRADER" -eq 0 ]; then
   install -d -m 0750 /etc/atlas
   install -m 0644 upgrader/atlas-upgrade-public.pem /etc/atlas/atlas-upgrade-public.pem
   install -d -m 0750 "$ATLAS_DIR/upgrader"
-  install -m 0755 upgrader/atlas-upgrader.py "$ATLAS_DIR/upgrader/atlas-upgrader.py"
+  src_upgrader="$(pwd)/upgrader/atlas-upgrader.py"
+  dst_upgrader="$ATLAS_DIR/upgrader/atlas-upgrader.py"
+  if [ ! "$src_upgrader" -ef "$dst_upgrader" ]; then
+    install -m 0755 "$src_upgrader" "$dst_upgrader"
+  fi
   install -m 0644 upgrader/atlas-upgrader.service /etc/systemd/system/atlas-upgrader.service
   if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload

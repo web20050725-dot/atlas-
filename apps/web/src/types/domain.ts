@@ -139,6 +139,7 @@ export interface TodoTask {
   createdAt: string;
   urgency: 'normal' | 'urgent';
   fields: Array<{ label: string; value: string }>;
+  requiredFields?: Array<{ code: string; label: string }>;
   timeline: Array<{
     id: string;
     title: string;

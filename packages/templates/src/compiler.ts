@@ -191,7 +191,10 @@ export function compileTemplate(
 
     for (const grant of pack.permissions ?? []) {
       if (!matchesWhen(grant.when, params)) continue;
-      const codes = grant.actions.map((action) => `obj:${grant.objectCode}:${action}`);
+      const expanded = grant.actions.flatMap((action) =>
+        action === 'write' ? ['create', 'update', 'delete'] : [action],
+      );
+      const codes = expanded.map((action) => `obj:${grant.objectCode}:${action}`);
       const fresh = codes.filter((code) => {
         const key = `${grant.roleCode}:${code}`;
         if (seen.permissions.has(key)) return false;

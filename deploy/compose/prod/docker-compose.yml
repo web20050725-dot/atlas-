@@ -59,7 +59,7 @@ services:
     logging: *default-logging
 
   atlas-minio:
-    image: minio/minio:latest
+    image: ${ATLAS_MINIO_IMAGE:-openebs/minio:RELEASE.2024-12-18T13-15-44Z}
     restart: unless-stopped
     command: ['server', '/data', '--console-address', ':9001']
     environment:
@@ -249,7 +249,7 @@ services:
       - /tmp
       - /home/node/.cache
     pids_limit: 256
-    mem_limit: 1g
+    mem_limit: 2g
     security_opt:
       - no-new-privileges:true
     cap_drop:

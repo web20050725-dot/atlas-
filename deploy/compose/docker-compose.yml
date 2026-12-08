@@ -45,7 +45,7 @@ services:
       - atlas
 
   minio:
-    image: minio/minio:latest
+    image: ${ATLAS_MINIO_IMAGE:-openebs/minio:RELEASE.2024-12-18T13-15-44Z}
     container_name: atlas-minio
     restart: unless-stopped
     command: ['server', '/data', '--console-address', ':9001']

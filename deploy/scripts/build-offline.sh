@@ -23,6 +23,7 @@ while [ $# -gt 0 ]; do
     --without-openclaw) WITH_OPENCLAW=0; shift ;;
     --private-key) PRIVATE_KEY="${2:?}"; shift 2 ;;
     --no-cache) NO_CACHE="--no-cache"; shift ;;
+    --skip-build) SKIP_BUILD=1; shift ;;
     *) echo "未知参数：$1" >&2; exit 2 ;;
   esac
 done
@@ -42,22 +43,44 @@ sha256_file() {
   fi
 }
 
-echo "[offline] 构建服务端/Worker 镜像 atlas/server:$VERSION"
-docker build $NO_CACHE -f deploy/docker/server.Dockerfile -t "atlas/server:$VERSION" .
-echo "[offline] 构建 Web 镜像 atlas/web:$VERSION"
-docker build $NO_CACHE -f deploy/docker/web.Dockerfile -t "atlas/web:$VERSION" .
-
-IMAGES=("atlas/server:$VERSION" "atlas/web:$VERSION")
+IMAGES=("atlas/server:${VERSION}" "atlas/web:${VERSION}")
 if [ "$WITH_PDF" -eq 1 ]; then
-  echo "[offline] 构建 PDF 镜像 atlas/pdf:$VERSION"
-  docker build $NO_CACHE -f deploy/docker/pdf.Dockerfile -t "atlas/pdf:$VERSION" .
-  IMAGES+=("atlas/pdf:$VERSION")
+  IMAGES+=("atlas/pdf:${VERSION}")
 fi
 if [ "$WITH_OPENCLAW" -eq 1 ]; then
-  echo "[offline] 构建 OpenClaw 镜像 atlas/openclaw:$VERSION（上游 latest）"
-  docker build $NO_CACHE -f deploy/docker/openclaw.Dockerfile -t "atlas/openclaw:$VERSION" .
-  IMAGES+=("atlas/openclaw:$VERSION")
+  IMAGES+=("atlas/openclaw:${VERSION}")
 fi
+
+if [ "$SKIP_BUILD" -eq 1 ]; then
+  echo "[offline] 跳过镜像构建，复用本地已有镜像"
+  for image in "${IMAGES[@]}"; do
+    docker image inspect "$image" >/dev/null 2>&1 || {
+      echo "缺少本地镜像 $image，不能使用 --skip-build" >&2
+      exit 1
+    }
+  done
+else
+  echo "[offline] 构建服务端/Worker 镜像 atlas/server:${VERSION}"
+  docker build $NO_CACHE -f deploy/docker/server.Dockerfile -t "atlas/server:${VERSION}" .
+  echo "[offline] 构建 Web 镜像 atlas/web:${VERSION}"
+  docker build $NO_CACHE -f deploy/docker/web.Dockerfile -t "atlas/web:${VERSION}" .
+  if [ "$WITH_PDF" -eq 1 ]; then
+    echo "[offline] 构建 PDF 镜像 atlas/pdf:${VERSION}"
+    docker build $NO_CACHE -f deploy/docker/pdf.Dockerfile -t "atlas/pdf:${VERSION}" .
+  fi
+  if [ "$WITH_OPENCLAW" -eq 1 ]; then
+    echo "[offline] 构建 OpenClaw 镜像 atlas/openclaw:${VERSION}（上游 latest）"
+    docker build $NO_CACHE -f deploy/docker/openclaw.Dockerfile -t "atlas/openclaw:${VERSION}" .
+  fi
+fi
+
+# 离线包必须自带第三方基础镜像，否则 --offline 安装仍会访问外网。
+BASE_IMAGES=("pgvector/pgvector:pg16" "redis:7-alpine" "openebs/minio:RELEASE.2024-12-18T13-15-44Z")
+for image in "${BASE_IMAGES[@]}"; do
+  echo "[offline] 拉取并打包基础镜像 $image"
+  docker pull "$image"
+  IMAGES+=("$image")
+done
 
 BUNDLE_NAME="atlas-offline-v${VERSION}-${ARCH}"
 BUNDLE="$OUT_DIR/$BUNDLE_NAME"
@@ -67,7 +90,7 @@ cp deploy/compose/prod/docker-compose.yml "$BUNDLE/docker-compose.yml"
 cp deploy/compose/prod/.env.example "$BUNDLE/.env.example"
 cp deploy/compose/prod/initdb/001-extensions.sql "$BUNDLE/initdb/"
 cp deploy/compose/prod/initdb/002-app-role.sh "$BUNDLE/initdb/"
-cp deploy/scripts/install.sh deploy/scripts/upgrade.sh deploy/scripts/backup.sh deploy/scripts/restore.sh "$BUNDLE/scripts/"
+cp deploy/scripts/install.sh deploy/scripts/upgrade.sh deploy/scripts/backup.sh deploy/scripts/restore.sh deploy/scripts/verify-deployment.sh "$BUNDLE/scripts/"
 cp deploy/upgrader/atlas-upgrader.py deploy/upgrader/atlas-upgrader.service \
   deploy/upgrader/atlas-upgrade-public.pem "$BUNDLE/upgrader/"
 printf '%s\n' "$VERSION" > "$BUNDLE/VERSION"

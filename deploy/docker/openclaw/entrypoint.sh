@@ -15,4 +15,4 @@ if [ -n "${OPENCLAW_GATEWAY_TOKEN:-}" ]; then
   openclaw config set gateway.auth.token "$OPENCLAW_GATEWAY_TOKEN" >/dev/null 2>&1 || true
 fi
 
-exec openclaw gateway --host 0.0.0.0 --port "${OPENCLAW_GATEWAY_PORT:-18789}"
+exec openclaw gateway run --bind "${OPENCLAW_GATEWAY_BIND:-lan}" --port "${OPENCLAW_GATEWAY_PORT:-18789}" --allow-unconfigured

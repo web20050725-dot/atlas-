@@ -18,6 +18,7 @@ export interface TaskPage {
 export interface TaskActionInput {
   action: 'approve' | 'reject';
   comment: string;
+  formPatch?: Record<string, unknown>;
 }
 
 export const workspaceApi = {
@@ -25,13 +26,26 @@ export const workspaceApi = {
     return http.get<DashboardSummary>('/dashboard/summary');
   },
   tasks(params: TaskQuery = {}): Promise<TaskPage> {
-    return http.get<TaskPage>('/flow/tasks', { params });
+    const { status, keyword, ...rest } = params;
+    const tab = status === 'APPROVED' || status === 'REJECTED' ? 'done' : 'pending';
+    return http.get<TaskPage>('/flow/tasks', {
+      params: { ...rest, tab, q: keyword || undefined },
+    });
   },
   task(id: string): Promise<TodoTask> {
     return http.get<TodoTask>(`/flow/tasks/${id}`);
   },
   act(id: string, input: TaskActionInput): Promise<TodoTask> {
-    return http.post<TodoTask>(`/flow/tasks/${id}/action`, input);
+    if (input.action === 'approve') {
+      return http.post<TodoTask>(`/flow/tasks/${id}/approve`, {
+        comment: input.comment,
+        formPatch: input.formPatch,
+      });
+    }
+    return http.post<TodoTask>(`/flow/tasks/${id}/reject`, {
+      comment: input.comment,
+      returnTarget: 'starter',
+    });
   },
   bindChannel(): Promise<{ bound: boolean; channel: string; boundAt: string }> {
     return http.post<{ bound: boolean; channel: string; boundAt: string }>('/channels/bind');

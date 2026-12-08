@@ -18,6 +18,7 @@ export default function TaskDetailPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [comment, setComment] = useState('');
+  const [patch, setPatch] = useState<Record<string, string>>({});
 
   const task = useQuery({
     queryKey: queryKeys.task(id),
@@ -25,8 +26,11 @@ export default function TaskDetailPage() {
   });
 
   const action = useMutation({
-    mutationFn: (input: { action: 'approve' | 'reject'; comment: string }) =>
-      workspaceApi.act(id, input),
+    mutationFn: (input: {
+      action: 'approve' | 'reject';
+      comment: string;
+      formPatch?: Record<string, unknown>;
+    }) => workspaceApi.act(id, input),
     onSuccess: (next) => {
       queryClient.setQueryData(queryKeys.task(id), next);
       void queryClient.invalidateQueries({ queryKey: queryKeys.tasks() });
@@ -156,6 +160,19 @@ export default function TaskDetailPage() {
             <CardDescription>审批意见会写入流程日志与审计日志。</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
+            {(data.requiredFields ?? []).map((field) => (
+              <label key={field.code} className="block space-y-1">
+                <span className="text-xs text-ink-2">{field.label}（必填）</span>
+                <input
+                  aria-label={field.label}
+                  value={patch[field.code] ?? ''}
+                  onChange={(event) =>
+                    setPatch((prev) => ({ ...prev, [field.code]: event.target.value }))
+                  }
+                  className="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary"
+                />
+              </label>
+            ))}
             <label className="block space-y-1">
               <span className="text-xs text-ink-2">审批意见</span>
               <textarea
@@ -176,8 +193,11 @@ export default function TaskDetailPage() {
                 <X className="h-4 w-4" /> 驳回
               </Button>
               <Button
-                disabled={action.isPending}
-                onClick={() => action.mutate({ action: 'approve', comment })}
+                disabled={
+                  action.isPending ||
+                  (data.requiredFields ?? []).some((field) => !patch[field.code])
+                }
+                onClick={() => action.mutate({ action: 'approve', comment, formPatch: patch })}
               >
                 <Check className="h-4 w-4" /> {action.isPending ? '处理中…' : '通过'}
               </Button>

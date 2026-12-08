@@ -18,6 +18,8 @@ import {
 } from '../../common/db/tenant-context';
 import { appendDomainEvent } from '../../common/events/domain-event-bus';
 import { flowDefs, flowInstances, flowLogs, flowTasks } from '../../common/db/schema/flow';
+import { objectDefs } from '../../common/db/schema/meta';
+import { users } from '../../common/db/schema/auth';
 import type { AuthContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import { IamService } from '../iam/iam.service';
@@ -299,7 +301,147 @@ export class FlowService {
   }
 
   async listTasks(auth: AuthContext, query: FlowTaskQueryInput) {
-    return this.repository.listTasks(auth.tenant.id, auth.currentUser.id, query);
+    const result = await this.repository.listTasks(auth.tenant.id, auth.currentUser.id, query);
+    if (query.tab !== 'pending' && query.tab !== 'done' && query.tab !== 'cc') return result;
+    const items = await this.describeTasks(
+      auth,
+      (
+        result.items as Array<{
+          task: typeof flowTasks.$inferSelect;
+          instance: InstanceRow;
+          recordTitle: string | null;
+          recordSerialNo: string | null;
+        }>
+      ).map((row) => ({
+        task: row.task,
+        instance: row.instance,
+        recordTitle: row.recordTitle,
+        recordSerialNo: row.recordSerialNo,
+      })),
+    );
+    return { ...result, items, page: query.page, pageSize: query.pageSize };
+  }
+
+  async getTask(auth: AuthContext, id: string) {
+    const task = await this.repository.findTask(auth.tenant.id, id);
+    if (!task) throw new AppException(ERROR_CODES.NOT_FOUND, '任务不存在', 404);
+    if (task.assigneeId !== auth.currentUser.id && !auth.currentUser.isConfigAdmin) {
+      throw new AppException(ERROR_CODES.IAM_FORBIDDEN, '无权查看该任务', 403);
+    }
+    const instance = await this.repository.findInstance(auth.tenant.id, task.instanceId);
+    if (!instance) throw new AppException(ERROR_CODES.NOT_FOUND, '流程实例不存在', 404);
+    const [view] = await this.describeTasks(auth, [
+      {
+        task,
+        instance,
+        recordTitle: null,
+        recordSerialNo: null,
+      },
+    ]);
+    return view;
+  }
+
+  private async describeTasks(
+    auth: AuthContext,
+    rows: Array<{
+      task: typeof flowTasks.$inferSelect;
+      instance: InstanceRow;
+      recordTitle: string | null;
+      recordSerialNo: string | null;
+    }>,
+  ) {
+    if (rows.length === 0) return [];
+    const objectCodes = uniqueUserIds(rows.map((row) => row.instance.objectCode));
+    const objectRows = await this.db
+      .select()
+      .from(objectDefs)
+      .where(and(eq(objectDefs.tenantId, auth.tenant.id), inArray(objectDefs.code, objectCodes)));
+    const objectMap = new Map(objectRows.map((row) => [row.code, row]));
+    const userIds = uniqueUserIds([
+      ...rows.map((row) => row.task.assigneeId),
+      ...rows.map((row) => row.instance.startedBy),
+    ]);
+    const userRows = await this.db
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(and(eq(users.tenantId, auth.tenant.id), inArray(users.id, userIds)));
+    const userMap = new Map(userRows.map((row) => [row.id, row.name]));
+    return Promise.all(
+      rows.map(async (row) => {
+        const record = await this.record.getDetail(
+          auth,
+          row.instance.objectCode,
+          row.instance.recordId,
+        );
+        const object = objectMap.get(row.instance.objectCode);
+        const schema = (object?.schemaJson ?? {}) as {
+          fields?: Array<{ code: string; name?: string }>;
+        };
+        const labels = new Map(
+          (schema.fields ?? []).map((field) => [field.code, field.name ?? field.code]),
+        );
+        const fields = Object.entries(record.data)
+          .filter(([, value]) => value !== null && value !== undefined && value !== '')
+          .slice(0, 12)
+          .map(([code, value]) => ({
+            label: labels.get(code) ?? code,
+            value: Array.isArray(value) ? value.join('、') : String(value),
+          }));
+        const definitionRow = await this.repository.findDefinition(
+          auth.tenant.id,
+          row.instance.flowCode,
+          row.instance.flowVersion,
+        );
+        const node = definitionRow
+          ? findNode(asFlowDefinition(definitionRow.definitionJson).root, row.task.nodeId)
+          : null;
+        const requiredFields =
+          node && 'requiredFields' in node
+            ? (node.requiredFields ?? []).map((code) => ({
+                code,
+                label: labels.get(code) ?? code,
+              }))
+            : [];
+        const instanceTasks = await this.repository.listInstanceTasks(
+          auth.tenant.id,
+          row.instance.id,
+        );
+        const timeline = instanceTasks.map((item) => ({
+          id: item.id,
+          title: item.nodeName,
+          operator: userMap.get(item.assigneeId) ?? '系统',
+          at: (item.doneAt ?? item.createdAt).toISOString(),
+          state:
+            item.id === row.task.id && item.status === 'pending'
+              ? ('current' as const)
+              : item.status === 'pending'
+                ? ('waiting' as const)
+                : ('done' as const),
+        }));
+        return {
+          id: row.task.id,
+          code: row.recordSerialNo ?? row.instance.flowCode,
+          title: row.recordTitle ?? record.title ?? row.instance.flowCode,
+          objectCode: row.instance.objectCode,
+          applicantName: userMap.get(row.instance.startedBy) ?? '发起人',
+          orgUnitName: object?.name ?? row.instance.objectCode,
+          status:
+            row.task.status === 'pending'
+              ? ('PENDING' as const)
+              : row.task.action === 'reject'
+                ? ('REJECTED' as const)
+                : ('APPROVED' as const),
+          currentNode: row.task.nodeName,
+          createdAt: row.task.createdAt.toISOString(),
+          urgency: (String(record.data.urgency ?? '') === 'urgent' ? 'urgent' : 'normal') as
+            'normal' | 'urgent',
+          fields,
+          requiredFields,
+          timeline,
+          amount: typeof record.data.amount === 'number' ? record.data.amount : undefined,
+        };
+      }),
+    );
   }
 
   async getInstance(auth: AuthContext, id: string) {

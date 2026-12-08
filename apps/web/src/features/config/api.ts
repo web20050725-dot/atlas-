@@ -33,13 +33,13 @@ export const configApi = {
     return http.get<{ definition: FormDefinition; schema: FormSchema }>(`/meta/forms/${code}`);
   },
   flows(): Promise<FlowSummary[]> {
-    return http.get<FlowSummary[]>('/flow/definitions');
+    return http.get<FlowSummary[]>('/flow/defs');
   },
   flow(code: string): Promise<FlowDefinition> {
-    return http.get<FlowDefinition>(`/flow/definitions/${code}`);
+    return http.get<FlowDefinition>(`/flow/defs/${code}`);
   },
   flowDraft(code: string): Promise<FlowDefinition> {
-    return http.get<FlowDefinition>(`/flow/definitions/${code}/draft`);
+    return http.get<FlowDefinition>(`/flow/defs/${code}`);
   },
   automations(): Promise<AutomationRule[]> {
     return http.get<AutomationRule[]>('/automation/rules');
