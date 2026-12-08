@@ -29,7 +29,7 @@ packages/
 deploy/
   compose/         本地开发与生产 compose（生产在 prod/）
   docker/          server / web / pdf / openclaw 多阶段镜像与 Caddyfile
-  scripts/         install / upgrade / backup / restore / build-offline
+  scripts/         install / upgrade / backup / restore / build-offline / verify-deployment
   upgrader/        宿主机 atlas-upgrader systemd 服务
   offline/         离线包输出目录
 docs/              产品、架构、接口、数据、测试与任务拆解
