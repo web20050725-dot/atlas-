@@ -72,6 +72,16 @@ export class TemplateService {
   }
 
   async install(auth: AuthContext, code: string, input: TemplateInstallInput) {
+    return this.installWithExtraOps(auth, code, input, []);
+  }
+
+  /** 配置智能体首次建体系时，可在同一变更集内追加客户口述的部门/车间。 */
+  async installWithExtraOps(
+    auth: AuthContext,
+    code: string,
+    input: TemplateInstallInput,
+    extraOps: AtomicOp[],
+  ) {
     assertPermission(auth.currentUser, 'cfg:changeset:propose');
     const pack = getTemplatePack(code);
     if (!pack) throw new AppException(ERROR_CODES.NOT_FOUND, '模板不存在', 404);
@@ -88,7 +98,7 @@ export class TemplateService {
       registry: templateRegistry(),
     });
     const metadata = this.installMetadata(compiled);
-    const ops = await this.filterExisting(auth, compiled.ops);
+    const ops = [...(await this.filterExisting(auth, compiled.ops)), ...extraOps];
     const result = await this.config.create(
       auth,
       {

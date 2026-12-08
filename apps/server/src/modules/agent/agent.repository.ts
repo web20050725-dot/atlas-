@@ -15,7 +15,7 @@ export class AgentRepository {
     tenantId: string;
     userId: string;
     mode: string;
-    channel: string;
+    channel?: string;
     since: Date;
   }): Promise<AgentConversationRow | null> {
     const rows = await this.db
@@ -26,7 +26,7 @@ export class AgentRepository {
           eq(agentConversations.tenantId, input.tenantId),
           eq(agentConversations.userId, input.userId),
           eq(agentConversations.mode, input.mode),
-          eq(agentConversations.channel, input.channel),
+          ...(input.channel ? [eq(agentConversations.channel, input.channel)] : []),
           gte(agentConversations.updatedAt, input.since),
         ),
       )

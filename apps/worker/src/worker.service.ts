@@ -8,6 +8,7 @@ import {
 import { AutomationService } from '@atlas/server/dist/modules/automation/automation.service';
 import { OutboxDispatcher } from '@atlas/server/dist/modules/automation/outbox.dispatcher';
 import { NotificationService } from '@atlas/server/dist/modules/notify/notification.service';
+import { GuideService } from '@atlas/server/dist/modules/agent/guide.service';
 import { BullQueueAdapter } from './bull.queue';
 import { KbWorkerAdapter } from './kb.queue';
 
@@ -18,11 +19,13 @@ export class WorkerRuntimeService implements OnApplicationBootstrap, OnApplicati
   private periodicTimer?: NodeJS.Timeout;
   private dispatching = false;
   private periodicRunning = false;
+  private lastGuideScan = 0;
 
   constructor(
     @Inject(OutboxDispatcher) private readonly outbox: OutboxDispatcher,
     @Inject(AutomationService) private readonly automation: AutomationService,
     @Inject(NotificationService) private readonly notifications: NotificationService,
+    @Inject(GuideService) private readonly guides: GuideService,
     @Inject(BullQueueAdapter) private readonly queue: BullQueueAdapter,
     @Inject(KbWorkerAdapter) private readonly kbQueue: KbWorkerAdapter,
   ) {}
@@ -66,6 +69,11 @@ export class WorkerRuntimeService implements OnApplicationBootstrap, OnApplicati
       await this.automation.scanFlowTimeouts();
       const delivered = await this.notifications.deliverDue(new Date());
       if (delivered > 0) this.logger.log(`已处理 ${delivered} 条到期通知投递`);
+      if (Date.now() - this.lastGuideScan >= 6 * 60 * 60 * 1_000) {
+        const suggestions = await this.guides.scanAllTenants();
+        this.lastGuideScan = Date.now();
+        if (suggestions > 0) this.logger.log(`已写入 ${suggestions} 条配置优化建议`);
+      }
     } catch (error) {
       this.logger.error(`周期任务失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {

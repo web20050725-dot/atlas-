@@ -21,3 +21,22 @@ export const usageQuerySchema = z.object({
   mode: z.enum(['qa', 'action', 'config', 'embedding', 'model_test']).optional(),
 });
 export type UsageQueryDto = z.infer<typeof usageQuerySchema>;
+
+export const profilePatchSchema = z
+  .object({
+    industry: z.enum(['manufacturing', 'trading', 'service', 'general']).optional(),
+    size: z.string().trim().max(50).optional(),
+    departments: z.array(z.string().trim().min(1).max(50)).max(20).optional(),
+    priorities: z
+      .array(z.enum(['expense_purchase', 'production', 'workorder', 'kb']))
+      .max(4)
+      .optional(),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type ProfilePatchDto = z.infer<typeof profilePatchSchema>;
+
+export const guideTaskCodeSchema = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z][A-Za-z0-9_.:-]{0,80}$/, '引导任务编码格式不合法');

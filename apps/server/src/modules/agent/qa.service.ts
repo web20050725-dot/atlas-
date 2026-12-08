@@ -52,13 +52,14 @@ export class QaService {
     auth: AuthContext,
     input: { mode: string; channel: string; focus?: Record<string, unknown> },
   ): Promise<AgentConversationRow> {
-    const since = new Date(Date.now() - 24 * 60 * 60 * 1_000);
+    const configMode = input.mode === 'config';
+    const since = new Date(Date.now() - (configMode ? 7 : 1) * 24 * 60 * 60 * 1_000);
     const reusable = await this.repository.findReusable({
       tenantId: auth.tenant.id,
       userId: auth.user.id,
       mode: input.mode,
-      channel: input.channel,
       since,
+      ...(configMode ? {} : { channel: input.channel }),
     });
     if (reusable) return reusable;
     return this.repository.createConversation({

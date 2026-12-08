@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前进入 **M4 · 智能体闭环**，WP-01 ~ WP-15、WP-17、WP-18、WP-20、WP-21 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道、React 通用组件库与电脑端网页应用首版，以及模型网关与知识库问答智能体、对话办事智能体。
+企业 / 工厂一体化可配置管理平台。当前进入 **M4 · 智能体闭环**，WP-01 ~ WP-15、WP-17、WP-18、WP-20、WP-21、WP-22 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道、React 通用组件库与电脑端网页应用首版，以及模型网关与知识库问答智能体、对话办事智能体、对话式配置智能体。
 
 ## 技术栈
 
@@ -85,6 +85,15 @@ pnpm dev
 - 接口：`POST /api/v1/agent/conversations`（`mode='action'`）、`POST /api/v1/agent/conversations/:id/chat`、`POST /api/v1/agent/action-drafts/:id/confirm`。
 - 测试：新增 `wp21.action.integration.test.ts` 6 项与路由/抽取 9 项单测，覆盖报工草稿与 HTTP 确认、重复确认、过期、真实聚合、报销明细、无待办审批。
 
+## 对话式配置智能体（WP-22）
+
+- 三问出初版：配置管理员在 `config` 会话回答行业、规模/部门、优先事项，状态机按行业安装 `preset_factory_assembly` / `preset_trading` / `preset_sme_general`；客户口述且模板未覆盖的部门/车间作为 `org.unit.create` 追加进同一变更集，`source=template`，发布前不生效。
+- 完善度地图：`GET /agent/guide/map` 按真实组织、角色、对象、流程、看板、知识库标记 8 个基线任务，并同步模板自带引导任务；`POST /agent/guide/tasks/:code/skip` 跳过并审计，下一步只推荐依赖已满足的任务。
+- 五步优化闭环：`focus` 从页面侧边抽屉注入并落 `agent_conversations.focus_json`；支持采购金额门槛（定位总经理条件分支后用 `flow.node.update` 改 `total_amount`）、字段隐藏/必填/改名、回滚到指定或上一版本。所有 `source=agent` 变更集强制不自动发布，卡片返回草稿 ID、影响与模拟，发布仍走 `/config/changesets/:id/apply`。
+- 跨端续聊：`config` 会话 7 天内跨渠道复用同一 `agent_conversations`，`summary` 保存行业/规模/部门/重点/引导状态/最近动作，电脑端与 OpenClaw 微信/H5 可继续。
+- 主动优化：Worker 每 6 小时按租户 7 天节流扫描慢审批、高驳回率、重复未命中问题，写 `kind=optimize` 引导任务与 `evidence_json` 依据，只建议不改配置。
+- 测试：新增 `wp22.config.integration.test.ts` 6 项与意图解析 5 项单测，覆盖普通员工 403、三问出初版与部门/车间落地、采购门槛草稿不自动发布、字段隐藏、跨渠道摘要、每周扫描。
+
 ## 组织与人员基线
 
 - 首次初始化预置 9 种组织节点类型（集团、公司、部门、工厂、车间、产线、班组、工位、仓库）。
@@ -168,7 +177,7 @@ pnpm test
 pnpm build
 ```
 
-四个命令必须全部通过；当前全仓 275 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
+四个命令必须全部通过；当前全仓 286 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
 
 ## 约定
 
