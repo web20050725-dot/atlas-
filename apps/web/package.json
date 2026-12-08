@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@atlas/shared-types": "workspace:*",
+    "@atlas/ui-web": "workspace:*",
     "@hookform/resolvers": "^3.9.1",
     "@microsoft/fetch-event-source": "^2.0.1",
     "@tanstack/react-query": "^5.62.7",

@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前进入 **M3 · 模板、OpenClaw 入口与电脑端**，WP-01 ~ WP-15 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎与 OpenClaw 微信扫码通道。
+企业 / 工厂一体化可配置管理平台。当前进入 **M3 · 模板、OpenClaw 入口与电脑端**，WP-01 ~ WP-15、WP-17 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道与 React 通用组件库。
 
 ## 技术栈
 
@@ -24,6 +24,7 @@ packages/
   form-core/       表单模式、联动规则与数据校验
   flow-core/       审批流结构校验与纯函数模拟器
   changeset/       配置变更集原子操作与基础校验
+  ui-web/          React 通用组件、表单渲染器、条件构建器与审批流设计器
   eslint-config/   共享 ESLint 9 配置
 deploy/
   compose/         本地 PostgreSQL / Redis / MinIO
@@ -45,6 +46,13 @@ pnpm dev
 - 服务端健康检查：<http://localhost:3000/api/v1/healthz>
 - 首次部署没有预设账号：调用 `GET /api/v1/system/bootstrap-status` 判断状态，再用 `POST /api/v1/system/bootstrap` 创建企业、超级管理员和高强度密码，初始化完成后接口永久关闭（电脑端向导页随 WP-18 接入）。
 - MSW 演示账号：`admin` / `atlas123`（仅本地 Mock，不是生产账号）
+
+## React 组件库基线
+
+- `@atlas/ui-web` 承载跨应用复用的 React 组件：`DataTable`、`FilterBar`、`StatusTag`、`EChart`、`Guard`、`Watermark`、`EmptyState`、`ErrorState`、`PageHeader`、`FormDrawer`，以及元数据 `FormRenderer`、图形化 `ConditionBuilder`、树形 `FlowDesigner` / `FlowDiffView`。
+- 组件只消费设计 Token，不写死品牌色、圆角与阴影；`apps/web/src/components/ui` 保留 Web 壳层专用 shadcn/ui 源码，与跨应用组件库职责分离。
+- `FormRenderer` 复用 `@atlas/form-core` 的联动、公式、子表与校验结果；`FlowDesigner` 复用 `@atlas/flow-core` 的节点/分支类型，并提供逐节点版本差异标记。
+- 包级测试 18 项通过，覆盖表格分页/空态、筛选、抽屉、水印转义、条件树、表单联动/公式/子表校验、流程渲染与版本对比。
 
 ## 组织与人员基线
 
