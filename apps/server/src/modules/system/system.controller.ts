@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  Post,
+  Put,
+  Req,
+} from '@nestjs/common';
 import type { FastifyRequest } from 'fastify';
 import { Public } from '../../common/auth/public.decorator';
 import { CurrentAuth } from '../../common/auth/current-auth.decorator';
@@ -12,6 +23,7 @@ import {
   type BootstrapInputDto,
   type CreateApiKeyDto,
 } from './system.schemas';
+import { modelSettingsSchema, type ModelSettingsDto } from './system.settings.schemas';
 
 @Controller('system')
 export class SystemController {
@@ -47,6 +59,38 @@ export class SystemController {
         traceId: request.traceId,
         clientType: 'web',
       },
+    );
+  }
+
+  @Get('settings/:category')
+  async getSettings(@CurrentAuth() auth: AuthContext, @Param('category') category: string) {
+    return this.systemService.getSettings(auth, category);
+  }
+
+  @Put('settings/model')
+  async updateModelSettings(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(modelSettingsSchema)) body: ModelSettingsDto,
+  ) {
+    return this.systemService.updateModelSettings(auth, body);
+  }
+
+  @Post('settings/model/test')
+  @HttpCode(200)
+  async testModel(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(modelSettingsSchema.optional())) body?: ModelSettingsDto,
+  ) {
+    return this.systemService.testModel(
+      auth,
+      body
+        ? {
+            baseUrl: body.baseUrl,
+            chatModel: body.chatModel,
+            timeoutMs: body.timeoutMs,
+            apiKey: body.apiKey,
+          }
+        : undefined,
     );
   }
 

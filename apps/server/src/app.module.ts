@@ -4,6 +4,7 @@ import { env } from './common/config/env';
 import { DatabaseModule } from './common/db/database.module';
 import { SecurityModule } from './common/security/security.module';
 import { AuditModule } from './modules/audit/audit.module';
+import { AgentModule } from './modules/agent/agent.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { ChannelModule } from './modules/channel/channel.module';
 import { AutomationModule } from './modules/automation/automation.module';
@@ -73,6 +74,7 @@ import { SystemModule } from './modules/system/system.module';
     SecurityModule,
     AuditModule,
     AuthModule,
+    AgentModule,
     ChannelModule,
     OrgModule,
     IamModule,

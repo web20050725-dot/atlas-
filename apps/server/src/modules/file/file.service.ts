@@ -98,12 +98,17 @@ export class FileService {
 
   /** 下载入口：租户隔离后从对象存储读取；业务记录级权限由 WP-09 记录服务继续校验。 */
   async download(auth: AuthContext, fileId: string): Promise<DownloadedFile> {
+    return this.downloadForTenant(auth.tenant.id, fileId);
+  }
+
+  /** 内部任务（知识库解析等）已持有可信 tenantId 时使用，不绕过租户隔离。 */
+  async downloadForTenant(tenantId: string, fileId: string): Promise<DownloadedFile> {
     if (
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(fileId)
     ) {
       throw new AppException(ERROR_CODES.NOT_FOUND, '文件不存在', 404);
     }
-    const record = await this.repository.findById(auth.tenant.id, fileId);
+    const record = await this.repository.findById(tenantId, fileId);
     if (!record) {
       throw new AppException(ERROR_CODES.NOT_FOUND, '文件不存在', 404);
     }

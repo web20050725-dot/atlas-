@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前进入 **M3 · 模板、OpenClaw 入口与电脑端**，WP-01 ~ WP-15、WP-17、WP-18 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道、React 通用组件库与电脑端网页应用首版。
+企业 / 工厂一体化可配置管理平台。当前进入 **M4 · 智能体闭环**，WP-01 ~ WP-15、WP-17、WP-18、WP-20 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道、React 通用组件库与电脑端网页应用首版，以及模型网关与知识库问答智能体。
 
 ## 技术栈
 
@@ -63,6 +63,17 @@ pnpm dev
 - 冒烟截图：`docs/screenshots/`（登录、工作台、待办、待办详情、配置版本、表单设计器、通道、H5）。
 
 ![工作台](docs/screenshots/02-dashboard.png)
+
+## 模型网关与知识库问答（WP-20）
+
+- OpenAI 兼容网关：`system_settings` 存 `baseUrl` / `chatModel` / `embeddingModel` / `embeddingDim` / `timeoutMs`，`apiKey` 以 AES-256-GCM 加密落库；设置读取只返回 `hasApiKey` 与掩码，永不回传明文；聊天与嵌入各自 60 秒熔断，所有调用（含失败）写 `ai_usage_logs`。
+- 知识库：`.md` / `.txt` / `.pdf` / `.docx` / `.xlsx` 单文件 ≤ 20 MB，上传后由 BullMQ `kb` 队列异步解析；Markdown 标题分层切块，目标 400–600 字、重叠 80 字；嵌入失败不阻断文档入库，仍以全文检索可用状态置 `ready`。
+- 混合检索：中文 CJK 二元组 + 英文单词生成检索词，全文 Top 20 与向量 Top 20 经 RRF 融合取 Top 6；查询强制拼接 `category` 权限过滤与 `embedding_dim` 维度过滤，`D <= 2000` 用 `vector(D)`、`2001..4000` 用 `halfvec(D)` 表达式索引；无 pgvector 操作符时自动降级为应用层余弦相似度。
+- 换模型平滑切换：保存新嵌入维度只更新目标值，后台按租户全量重嵌入，全部成功后才原子切换 `activeEmbeddingDim`；期间旧维度检索或纯全文检索保持可用。
+- 出站守卫：回答中的 `[n]` 必须命中本次授权召回，越界引用删除；受限文档标题统一脱敏为「受限资料」并写 `agent.guard_hit` 审计；单条回答 ≤ 1500 字；模型超时或 5xx 自动退回抽取式原文摘要。
+- 未命中闭环：检索为空不编造，写入 `kb_missed_queries`；管理员可查询并按「已处理」收口。
+- 接口：`GET/POST /api/v1/kb/documents`、`DELETE /api/v1/kb/documents/:id`、`GET/PATCH /api/v1/kb/missed-queries`、`POST /api/v1/agent/conversations`、`GET /api/v1/agent/conversations/:id/messages`、`POST /api/v1/agent/conversations/:id/chat`（默认 SSE，`meta`/`delta`/`done`；`Accept: application/json` 返回 JSON）、`GET /api/v1/agent/usage`、`GET/PUT /api/v1/system/settings/model`、`POST /api/v1/system/settings/model/test`。
+- 测试：新增 5 个测试文件 19 项，覆盖 SEC-T04 无权不泄露并审计、授权引用与越界删除、受限标题脱敏、OPS-T03 抽取式降级、OPS-T04 1024→1536 维平滑切换与重嵌入后向量命中；服务端 130 项、全仓 260 项通过。
 
 ## 组织与人员基线
 

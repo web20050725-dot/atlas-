@@ -9,6 +9,7 @@ import { AutomationService } from '@atlas/server/dist/modules/automation/automat
 import { OutboxDispatcher } from '@atlas/server/dist/modules/automation/outbox.dispatcher';
 import { NotificationService } from '@atlas/server/dist/modules/notify/notification.service';
 import { BullQueueAdapter } from './bull.queue';
+import { KbWorkerAdapter } from './kb.queue';
 
 @Injectable()
 export class WorkerRuntimeService implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -23,10 +24,12 @@ export class WorkerRuntimeService implements OnApplicationBootstrap, OnApplicati
     @Inject(AutomationService) private readonly automation: AutomationService,
     @Inject(NotificationService) private readonly notifications: NotificationService,
     @Inject(BullQueueAdapter) private readonly queue: BullQueueAdapter,
+    @Inject(KbWorkerAdapter) private readonly kbQueue: KbWorkerAdapter,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
     await this.queue.start();
+    await this.kbQueue.start();
     this.dispatchTimer = setInterval(() => void this.dispatchOnce(), 1_000);
     this.periodicTimer = setInterval(() => void this.runPeriodic(), 60_000);
     await this.dispatchOnce();

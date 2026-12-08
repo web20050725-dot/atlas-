@@ -1,9 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import { AuditService } from '../audit/audit.service';
+import { ModelService } from '../agent/model.service';
+import { KbService } from '../kb/kb.service';
+import type { AuthContext, LoginContext } from '../auth/auth.types';
 import { AuthRepository } from '../auth/auth.repository';
 import { PasswordService } from '../../common/security/password.service';
-import type { LoginContext } from '../auth/auth.types';
+import { SystemRepository } from './system.repository';
 
 export interface BootstrapInput {
   companyName: string;
@@ -18,6 +21,9 @@ export class SystemService {
     @Inject(AuthRepository) private readonly authRepository: AuthRepository,
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(SystemRepository) private readonly systemRepository: SystemRepository,
+    @Inject(ModelService) private readonly model: ModelService,
+    @Inject(KbService) private readonly kb: KbService,
   ) {}
 
   async getBootstrapStatus(): Promise<{ initialized: boolean }> {
@@ -57,5 +63,76 @@ export class SystemService {
     });
 
     return { initialized: true };
+  }
+
+  async getSettings(auth: AuthContext, category: string): Promise<unknown> {
+    this.assertConfigAdmin(auth);
+    if (category === 'model') {
+      return { category, values: await this.model.getSettings(auth.tenant.id) };
+    }
+    const items = await this.systemRepository.listCategory(auth.tenant.id, category);
+    return {
+      category,
+      values: Object.fromEntries(items.map((item) => [item.key, item.value])),
+    };
+  }
+
+  async updateModelSettings(
+    auth: AuthContext,
+    input: {
+      baseUrl: string;
+      chatModel: string;
+      embeddingModel?: string | null;
+      embeddingDim?: number | null;
+      timeoutMs?: number;
+      apiKey?: string | null;
+    },
+  ): Promise<{ settings: unknown; embeddingChanged: boolean; reembedQueued: boolean }> {
+    this.assertConfigAdmin(auth);
+    const result = await this.model.saveConfig(auth.tenant.id, auth.user.id, input);
+    const reembedQueued = result.embeddingChanged
+      ? await this.kb.requestReembed(auth.tenant.id)
+      : false;
+    await this.audit.record({
+      tenantId: auth.tenant.id,
+      userId: auth.user.id,
+      channel: auth.via,
+      action: 'system.settings.model.update',
+      targetType: 'system_setting',
+      targetId: 'model:gateway',
+      detail: {
+        baseUrl: input.baseUrl,
+        chatModel: input.chatModel,
+        embeddingModel: input.embeddingModel,
+        embeddingDim: input.embeddingDim,
+        apiKeyChanged: input.apiKey !== undefined,
+      },
+      result: 'ok',
+      ip: auth.session.ip,
+    });
+    return {
+      settings: result.settings,
+      embeddingChanged: result.embeddingChanged,
+      reembedQueued,
+    };
+  }
+
+  async testModel(
+    auth: AuthContext,
+    input?: {
+      baseUrl: string;
+      chatModel: string;
+      timeoutMs?: number;
+      apiKey?: string | null;
+    },
+  ): Promise<{ ok: boolean; latencyMs: number; model?: string; message: string }> {
+    this.assertConfigAdmin(auth);
+    return this.model.testConnection(auth.tenant.id, auth.user.id, input);
+  }
+
+  private assertConfigAdmin(auth: AuthContext): void {
+    if (!auth.currentUser.isConfigAdmin && !auth.currentUser.permissions.includes('*')) {
+      throw new AppException(ERROR_CODES.IAM_FORBIDDEN, '仅配置管理员可管理模型网关设置', 403);
+    }
   }
 }
