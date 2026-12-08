@@ -34,6 +34,9 @@ describe('WP-26 生产部署契约', () => {
     expect(serviceBlock(compose, 'atlas-openclaw')).not.toContain('ports:');
     expect(serviceBlock(compose, 'atlas-openclaw')).toContain('- atlas_openclaw_net');
     expect(serviceBlock(compose, 'atlas-openclaw')).toContain('- atlas_openclaw_egress');
+    const verify = read('deploy/scripts/verify-deployment.sh');
+    expect(verify).toContain('atlas_pdf_net');
+    expect(verify).toContain('SEC-T10');
   });
 
   it('SEC-T10 PDF 容器加固参数完整，业务容器不挂 docker.sock', () => {
