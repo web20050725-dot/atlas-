@@ -27,8 +27,18 @@ import {
   reimbursementFormSchema,
 } from './schemas';
 
-let loggedIn = false;
+const MOCK_SESSION_KEY = 'atlas.mock.logged-in';
+let loggedIn = globalThis.localStorage?.getItem(MOCK_SESSION_KEY) === '1';
 let initialized = false;
+
+function setLoggedIn(value: boolean): void {
+  loggedIn = value;
+  if (value) {
+    globalThis.localStorage?.setItem(MOCK_SESSION_KEY, '1');
+  } else {
+    globalThis.localStorage?.removeItem(MOCK_SESSION_KEY);
+  }
+}
 
 function ok<T>(data: T, status = 200) {
   return HttpResponse.json({ data, meta: mockMeta }, { status });
@@ -63,7 +73,7 @@ export const handlers = [
     if (body.username !== 'admin' || body.password !== 'atlas123') {
       return HttpResponse.json(invalidCredentials, { status: 401 });
     }
-    loggedIn = true;
+    setLoggedIn(true);
     return ok({ user: demoUser, csrfToken: 'mock-csrf-token' });
   }),
 
@@ -94,7 +104,7 @@ export const handlers = [
   }),
 
   http.post('/api/v1/auth/logout', async () => {
-    loggedIn = false;
+    setLoggedIn(false);
     return ok(null);
   }),
 
@@ -121,7 +131,7 @@ export const handlers = [
       );
     }
     initialized = true;
-    loggedIn = true;
+    setLoggedIn(true);
     return ok({ initialized: true });
   }),
 
@@ -196,6 +206,39 @@ export const handlers = [
   http.post('/api/v1/channels/bind', async () => {
     await delay(250);
     return ok({ bound: true, channel: '微信（OpenClaw）', boundAt: '2026-12-08 09:10' });
+  }),
+
+  http.get('/api/v1/channels/h5/:token', async ({ params }) => {
+    await delay(120);
+    const task = todos.find((item) => item.id === 'task-2');
+    if (!task || params.token !== 'claw-token') {
+      return HttpResponse.json(
+        { error: { code: 'AUTH_FORBIDDEN', message: '链接已失效或无权访问' } },
+        { status: 403 },
+      );
+    }
+    return ok({
+      token: params.token,
+      task,
+      expiresAt: '2026-12-08 12:05',
+      allowedActions: ['approve', 'reject'],
+    });
+  }),
+
+  http.post('/api/v1/channels/h5/:token/action', async ({ params, request }) => {
+    await delay(180);
+    const task = todos.find((item) => item.id === 'task-2');
+    if (!task || params.token !== 'claw-token') {
+      return HttpResponse.json(
+        { error: { code: 'AUTH_FORBIDDEN', message: '链接已失效或无权访问' } },
+        { status: 403 },
+      );
+    }
+    const body = (await request.json()) as { action?: 'approve' | 'reject' };
+    const status = body.action === 'reject' ? 'REJECTED' : 'APPROVED';
+    task.status = status;
+    task.currentNode = status === 'APPROVED' ? '已通过' : '已驳回';
+    return ok({ status });
   }),
 
   http.get('/api/v1/org/units', async () => {

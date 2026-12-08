@@ -439,6 +439,7 @@ export function AgentChatPanel({
           />
           <Button
             size="md"
+            aria-label="发送消息"
             disabled={!input.trim() || !conversationId || chat.isPending}
             onClick={() => submit(input)}
           >

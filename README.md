@@ -135,6 +135,12 @@ pnpm dev
 - 离线包：`deploy/scripts/build-offline.sh --version <版本> --private-key <pem>` 生成 `atlas-offline-vX.Y.Z-<arch>.tar.gz`、`.sig`、`.sha256`；包内 `SHA256SUMS` 与 `SHA256SUMS.sig` 同源签名。
 - 测试：`apps/server/test/wp26.deploy.contract.test.ts` 5 项静态契约通过；服务端 190 项、全仓 320 项。本机无 Docker，真实离线安装/备份恢复/篡改升级包验收在 WP-27 验收机执行。
 
+## E2E 验收基线（WP-27，进行中）
+
+- 入口：`tests/e2e`，Playwright 配置在仓库根 `playwright.config.ts`；`pnpm test:e2e` 默认以 `VITE_USE_MOCK=true` 启动 React 前端，不需要后端、数据库或 Redis。
+- 覆盖：电脑端错误密码拦截、登录进入工作台、待办列表→详情→通过、配置版本发布、配置对话生成变更集并确认发布、运行监控页；H5 OpenClaw 一次性短链查看/通过、无效短链失效提示。
+- 当前结果：7 项 E2E 全部通过。真实后端 + PostgreSQL + Redis + OpenClaw Gateway 的容器级验收、10 万记录压测与 16 号文档全量验收仍归 WP-27 后续步骤；本基线的 mock 测试不替代部署态验收。
+
 ## 组织与人员基线
 
 - 首次初始化预置 9 种组织节点类型（集团、公司、部门、工厂、车间、产线、班组、工位、仓库）。
@@ -219,6 +225,12 @@ pnpm build
 ```
 
 四个命令必须全部通过；当前全仓 320 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
+
+E2E 基线单独执行：
+
+```bash
+pnpm test:e2e
+```
 
 ## 约定
 

@@ -21,3 +21,6 @@ test-results/
 # 本地数据与临时文件
 data/
 tmp/
+
+# Playwright 本地报告
+tests/e2e/.report/

@@ -19,9 +19,12 @@
     "db:migrate": "pnpm --filter @atlas/server db:migrate",
     "db:down": "docker compose -f deploy/compose/docker-compose.yml down",
     "db:logs": "docker compose -f deploy/compose/docker-compose.yml logs -f",
-    "db:reset": "docker compose -f deploy/compose/docker-compose.yml down -v && docker compose -f deploy/compose/docker-compose.yml up -d"
+    "db:reset": "docker compose -f deploy/compose/docker-compose.yml down -v && docker compose -f deploy/compose/docker-compose.yml up -d",
+    "test:e2e": "playwright test",
+    "test:e2e:report": "playwright show-report tests/e2e/.report"
   },
   "devDependencies": {
+    "@playwright/test": "^1.58.2",
     "@types/node": "^22.10.2",
     "prettier": "^3.4.2",
     "turbo": "^2.3.3",
