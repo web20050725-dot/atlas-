@@ -146,7 +146,7 @@ export class BackupService {
     const archivePath = join(this.backupDirectory, filename);
     let keepArchive = false;
     try {
-      const databaseUrl = env.DATABASE_URL;
+      const databaseUrl = env.DATABASE_MIGRATION_URL ?? env.DATABASE_URL;
       if (!databaseUrl) {
         throw new AppException(
           ERROR_CODES.SYS_BACKUP_FAILED,
@@ -280,7 +280,7 @@ export class BackupService {
     if (actualSha !== record.sha256) {
       throw new AppException(ERROR_CODES.SYS_BACKUP_FAILED, '备份归档 SHA-256 校验失败', 409);
     }
-    const databaseUrl = env.DATABASE_URL;
+    const databaseUrl = env.DATABASE_MIGRATION_URL ?? env.DATABASE_URL;
     if (!databaseUrl) {
       throw new AppException(ERROR_CODES.SYS_BACKUP_FAILED, '未配置 DATABASE_URL，无法恢复', 503);
     }

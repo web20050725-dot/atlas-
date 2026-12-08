@@ -235,6 +235,13 @@ if [ "$NO_START" -eq 0 ]; then
   done
   [ "$ok" -eq 1 ] || die "健康检查失败，请执行 docker compose logs 查看"
   log "健康检查通过：/api/v1/healthz"
+
+  if docker compose --env-file .env -f docker-compose.yml exec -T minio \
+    sh -c "mc alias set local http://127.0.0.1:9000 atlas_minio '$MINIO_PW' >/dev/null 2>&1 && mc mb --ignore-existing local/atlas >/dev/null 2>&1"; then
+    log "对象存储桶已就绪：atlas"
+  else
+    log "警告：对象存储桶初始化失败，备份与附件上传可能不可用"
+  fi
 fi
 
 log "安装完成。浏览器打开 ${PUBLIC:-http://localhost}，首次访问 /bootstrap 创建超级管理员。"
