@@ -1,4 +1,5 @@
 import { useEffect, useState, type ComponentProps } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Save } from 'lucide-react';
@@ -19,8 +20,9 @@ const initialCondition = {
 
 export default function FormDesignerPage() {
   const queryClient = useQueryClient();
-  const forms = useQuery({ queryKey: ['config', 'forms'], queryFn: configApi.forms });
-  const [selected, setSelected] = useState('expense_reimbursement');
+  const forms = useQuery({ queryKey: queryKeys.config.forms, queryFn: configApi.forms });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selected = searchParams.get('code') ?? 'expense_reimbursement';
   const [condition, setCondition] = useState<ConditionValue>(initialCondition);
   const [value, setValue] = useState<Record<string, unknown>>({});
   const [subtables, setSubtables] = useState<Record<string, Array<Record<string, unknown>>>>({
@@ -82,7 +84,11 @@ export default function FormDesignerPage() {
               <button
                 key={item.code}
                 type="button"
-                onClick={() => setSelected(item.code)}
+                onClick={() => {
+                  const next = new URLSearchParams(searchParams);
+                  next.set('code', item.code);
+                  setSearchParams(next, { replace: true });
+                }}
                 className={cn(
                   'w-full rounded-control px-3 py-2 text-left text-sm',
                   selected === item.code ? 'bg-primary/10 text-primary' : 'text-ink hover:bg-muted',

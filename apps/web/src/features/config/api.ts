@@ -47,8 +47,25 @@ export const configApi = {
   templates(): Promise<TemplatePackage[]> {
     return http.get<TemplatePackage[]>('/templates');
   },
-  changesets(): Promise<ConfigChangeset[]> {
-    return http.get<ConfigChangeset[]>('/config/changesets');
+  async changesets(): Promise<ConfigChangeset[]> {
+    const result = await http.get<ConfigChangeset[] | { items: ConfigChangeset[] }>(
+      '/config/changesets',
+      { params: { page: 1, pageSize: 50 } },
+    );
+    return Array.isArray(result) ? result : result.items;
+  },
+  applyChangeset(id: string): Promise<{
+    changeset: { id: string; status: string };
+    targetVersion: number;
+    source: string;
+    title: string;
+  }> {
+    return http.post<{
+      changeset: { id: string; status: string };
+      targetVersion: number;
+      source: string;
+      title: string;
+    }>(`/config/changesets/${id}/apply`, { confirmHighRisk: true });
   },
   createChangeset(input: ChangesetInput): Promise<ChangesetResult> {
     return http.post<ChangesetResult>('/config/changesets', input);

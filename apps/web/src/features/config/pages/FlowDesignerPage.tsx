@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { GitCompareArrows, Save } from 'lucide-react';
@@ -13,8 +13,21 @@ import { cn } from '@/lib/utils';
 export default function FlowDesignerPage() {
   const queryClient = useQueryClient();
   const flows = useQuery({ queryKey: queryKeys.config.flows, queryFn: configApi.flows });
-  const [selected, setSelected] = useState('expense_approval');
-  const [selectedNode, setSelectedNode] = useState<string>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selected = searchParams.get('code') ?? 'expense_approval';
+  const selectedNode = searchParams.get('node') ?? undefined;
+  const selectFlow = (code: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('code', code);
+    next.delete('node');
+    setSearchParams(next, { replace: true });
+  };
+  const selectNode = (id: string | undefined) => {
+    const next = new URLSearchParams(searchParams);
+    if (id) next.set('node', id);
+    else next.delete('node');
+    setSearchParams(next, { replace: true });
+  };
   const flowVersion = flows.data?.find((flow) => flow.code === selected)?.version ?? 0;
 
   const definition = useQuery({
@@ -73,10 +86,7 @@ export default function FlowDesignerPage() {
               <button
                 key={flow.id}
                 type="button"
-                onClick={() => {
-                  setSelected(flow.code);
-                  setSelectedNode(undefined);
-                }}
+                onClick={() => selectFlow(flow.code)}
                 className={cn(
                   'w-full rounded-control px-3 py-2 text-left text-sm',
                   selected === flow.code ? 'bg-primary/10 text-primary' : 'text-ink hover:bg-muted',
@@ -113,7 +123,7 @@ export default function FlowDesignerPage() {
                 <FlowDesigner
                   definition={draft.data}
                   selectedId={selectedNode}
-                  onSelect={setSelectedNode}
+                  onSelect={selectNode}
                   fieldLabels={fieldLabels}
                 />
               ) : (

@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前进入 **M4 · 智能体闭环**，WP-01 ~ WP-15、WP-17、WP-18、WP-20、WP-21、WP-22 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道、React 通用组件库与电脑端网页应用首版，以及模型网关与知识库问答智能体、对话办事智能体、对话式配置智能体。
+企业 / 工厂一体化可配置管理平台。当前进入 **M4 · 智能体闭环**，WP-01 ~ WP-15、WP-17、WP-18、WP-20、WP-21、WP-22、WP-23 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道、React 通用组件库与电脑端网页应用首版，以及模型网关与知识库问答智能体、对话办事智能体、对话式配置智能体，和智能体电脑端交互/配置工作台/OpenClaw 统一路由。
 
 ## 技术栈
 
@@ -94,6 +94,16 @@ pnpm dev
 - 主动优化：Worker 每 6 小时按租户 7 天节流扫描慢审批、高驳回率、重复未命中问题，写 `kind=optimize` 引导任务与 `evidence_json` 依据，只建议不改配置。
 - 测试：新增 `wp22.config.integration.test.ts` 6 项与意图解析 5 项单测，覆盖普通员工 403、三问出初版与部门/车间落地、采购门槛草稿不自动发布、字段隐藏、跨渠道摘要、每周扫描。
 
+## 智能体电脑端交互（WP-23）
+
+- 配置工作台：`/studio/chat` 左栏 `config` 对话、右栏 `FlowDesigner` 实时预览；点击节点写入 `?code=&node=`，并把 `{ type: 'flow_node', code, node }` 作为 `focus` 随消息发送；发布成功后自动失效流程、表单、变更集与引导地图查询。
+- 全后台抽屉：顶部「智能体 ⌘K」入口（`Cmd/Ctrl + K`）；在 `/meta/forms?code=`、`/flow/definitions?code=&node=`、`/org?unit=`、`/meta/objects?code=` 自动注入当前表单/流程节点/组织/对象上下文。表单设计器、流程设计器与组织树的选中项已同步到 URL。
+- 智能体中心：聚合企业画像、8 项完善度地图、KB 未命中问题与按模型拆分的调用/Token/延迟/失败统计；未命中可标记已处理。
+- 配置发布修正：`ChangesetPage` 的「发布」改为调用 `POST /config/changesets/:id/apply`，不再创建 `publish` 变更集；配置卡片与微信「确认发布」也走同一 apply 边界。
+- OpenClaw 统一路由：微信自由文本按「前缀 → 配置编辑强信号 → 制度问句 → 配置动作 → 业务动作 → 默认问答」路由；数字 1–9 按最近卡片状态选择，`确认发布` 只发布最近一张 `config_changeset`，无状态数字返回无待办提示，`qa/action` 会话 30 分钟复用、`config` 会话 7 天跨渠道复用。
+- 截图：`docs/screenshots/09-agent-center.png`、`10-studio-chat.png`、`11-agent-drawer.png`、`12-studio-changeset.png`、`13-studio-published.png`。
+- 测试：新增 `agent.channel.router.test.ts` 6 项、`agent.channel.service.test.ts` 6 项；`wp15.channel.integration.test.ts` 回归通过；`ChangesetPage.test.tsx` 改为断言 apply 接口。服务端 168 项、全仓 298 项测试通过。
+
 ## 组织与人员基线
 
 - 首次初始化预置 9 种组织节点类型（集团、公司、部门、工厂、车间、产线、班组、工位、仓库）。
@@ -177,7 +187,7 @@ pnpm test
 pnpm build
 ```
 
-四个命令必须全部通过；当前全仓 286 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
+四个命令必须全部通过；当前全仓 298 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
 
 ## 约定
 

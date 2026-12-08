@@ -9,6 +9,7 @@ import { RecordModule } from '../record/record.module';
 import { ReportModule } from '../report/report.module';
 import { TemplateModule } from '../template/template.module';
 import { ActionService } from './action.service';
+import { AgentChannelService } from './agent.channel.service';
 import { ConfigAgentService } from './agent.config.service';
 import { AgentActionRepository } from './agent.action.repository';
 import { AgentController } from './agent.controller';
@@ -35,12 +36,20 @@ import { QaService } from './qa.service';
   providers: [
     AgentActionRepository,
     ActionService,
+    AgentChannelService,
     AgentRepository,
     ConfigAgentService,
     GuideRepository,
     GuideService,
     QaService,
   ],
-  exports: [ActionService, ConfigAgentService, GuideService, QaService, AgentRepository],
+  exports: [
+    ActionService,
+    AgentChannelService,
+    ConfigAgentService,
+    GuideService,
+    QaService,
+    AgentRepository,
+  ],
 })
 export class AgentModule {}

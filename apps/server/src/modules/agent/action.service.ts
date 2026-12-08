@@ -116,6 +116,46 @@ export class ActionService {
     }
   }
 
+  /** 微信数字快捷选择：按 taskId 精确处理 record_choices，避免标题重名误选。 */
+  async decideTask(
+    auth: AuthContext,
+    conversationId: string,
+    taskId: string,
+    intent: 'approve' | 'reject',
+  ): Promise<ActionChatResult> {
+    const result = await this.flow.listTasks(auth, {
+      tab: 'pending',
+      page: 1,
+      pageSize: 50,
+    });
+    const pending = result.items as unknown as PendingTaskItem[];
+    const item = pending.find((candidate) => candidate.task.id === taskId);
+    if (!item) {
+      throw new AppException(ERROR_CODES.NOT_FOUND, '待办不存在或已处理', 404);
+    }
+    if (intent === 'approve') {
+      await this.flow.approve(auth, item.task.id, { comment: '通过微信数字快捷回复同意' });
+    } else {
+      await this.flow.reject(auth, item.task.id, {
+        comment: '通过微信数字快捷回复驳回',
+        returnTarget: 'starter',
+      });
+    }
+    const verb = intent === 'approve' ? '同意' : '驳回';
+    return this.reply(
+      conversationId,
+      `已${verb}「${item.recordTitle ?? '待审批记录'}」${item.recordSerialNo ? `（${item.recordSerialNo}）` : ''}的当前节点。`,
+      {
+        type: 'task_result',
+        action: intent,
+        taskId: item.task.id,
+        recordTitle: item.recordTitle,
+        recordSerialNo: item.recordSerialNo,
+        nodeName: item.task.nodeName,
+      },
+    );
+  }
+
   /** 供 HTTP 确认接口调用；确认后真实写入业务记录。 */
   async confirmDraft(auth: AuthContext, draftId: string) {
     const draft = await this.drafts.findById(auth.tenant.id, auth.user.id, draftId);

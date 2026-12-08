@@ -34,17 +34,14 @@ export default function ChangesetPage() {
   });
 
   const publish = useMutation({
-    mutationFn: (changeset: ConfigChangeset) =>
-      configApi.createChangeset({
-        title: `发布变更集：${changeset.title}`,
-        operations: [
-          { type: 'publish', resource: 'config.changeset', payload: { id: changeset.id } },
-        ],
-        autoApply: true,
-      }),
-    onSuccess: (result) => {
-      toast.success(`已发布，配置版本推进到 v${result.configVersion}`);
+    mutationFn: (changeset: ConfigChangeset) => configApi.applyChangeset(changeset.id),
+    onSuccess: (result, changeset) => {
+      toast.success(
+        `已发布「${changeset.title}」${result.targetVersion ? `，配置版本推进到 v${result.targetVersion}` : ''}`,
+      );
       void queryClient.invalidateQueries({ queryKey: queryKeys.config.changesets });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.config.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
     },
     onError: (error) => toast.error(error.message),
   });

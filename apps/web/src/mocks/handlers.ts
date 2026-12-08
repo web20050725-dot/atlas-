@@ -315,6 +315,266 @@ export const handlers = [
     });
   }),
 
+  http.post('/api/v1/config/changesets/:id/apply', async ({ params }) => {
+    await delay(260);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      changeset: { id: params.id, status: 'applied' },
+      targetVersion: 8,
+      source: 'ui',
+      title: '采购流程调整',
+    });
+  }),
+
+  http.post('/api/v1/agent/conversations', async ({ request }) => {
+    await delay(160);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const body = (await request.json()) as { mode?: string; channel?: string };
+    return ok({
+      id: `conv-${Date.now()}`,
+      mode: body.mode ?? 'qa',
+      channel: body.channel ?? 'web',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+  }),
+
+  http.get('/api/v1/agent/conversations/:id/messages', async () => {
+    await delay(120);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({ items: [] });
+  }),
+
+  http.post('/api/v1/agent/conversations/:id/chat', async ({ request }) => {
+    await delay(420);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const body = (await request.json()) as { content?: string };
+    const content = body.content ?? '';
+    if (content.includes('确认发布')) {
+      return ok({
+        messageId: `m-${Date.now()}`,
+        answer: '已发布变更集，配置版本推进到 v8；新配置已生效。',
+        citations: [],
+        usage: null,
+        degraded: false,
+        guardHits: { invalidCitations: [], redactedTitles: [] },
+        card: { type: 'config_published', changesetId: 'c-1007', targetVersion: 8 },
+      });
+    }
+    if (content.includes('报销')) {
+      return ok({
+        messageId: `m-${Date.now()}`,
+        answer: '已生成报销草稿：差旅费 800 元，费用类型为交通费。确认后写入业务记录。',
+        citations: [],
+        usage: null,
+        degraded: false,
+        guardHits: { invalidCitations: [], redactedTitles: [] },
+        card: {
+          type: 'action_draft',
+          draftId: `draft-${Date.now()}`,
+          objectName: '费用报销单',
+          summary: '差旅费 · 800 元 · 交通费',
+          missingFields: ['发票附件'],
+        },
+      });
+    }
+    if (
+      content.includes('改') ||
+      content.includes('字段') ||
+      content.includes('流程') ||
+      content.includes('总经理')
+    ) {
+      return ok({
+        messageId: `m-${Date.now()}`,
+        answer: '已生成变更集「采购 5000 元以下不经过总经理」，未发布。请先核对影响再确认发布。',
+        citations: [],
+        usage: null,
+        degraded: false,
+        guardHits: { invalidCitations: [], redactedTitles: [] },
+        card: {
+          type: 'config_changeset',
+          changesetId: 'c-1007',
+          title: '采购 5000 元以下不经过总经理',
+          source: 'agent',
+          impact: { affectedRecords: 12, runningFlows: 3, affectedUsers: 5, warnings: [] },
+        },
+      });
+    }
+    return ok({
+      messageId: `m-${Date.now()}`,
+      answer: '差旅报销标准为：一线城市住宿 500 元/晚，高铁二等座据实报销，餐补 100 元/天。',
+      citations: [{ title: '差旅报销制度', section: '第 3.2 条' }],
+      usage: { promptTokens: 860, completionTokens: 120, latencyMs: 640, model: 'mock-chat' },
+      degraded: false,
+      guardHits: { invalidCitations: [], redactedTitles: [] },
+    });
+  }),
+
+  http.post('/api/v1/agent/action-drafts/:id/confirm', async ({ params }) => {
+    await delay(260);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      messageId: `m-${Date.now()}`,
+      answer: `草稿 ${params.id} 已确认，报销单已创建，单号 BX-2026-0008。`,
+      citations: [],
+      usage: null,
+      degraded: false,
+      guardHits: { invalidCitations: [], redactedTitles: [] },
+      card: {
+        type: 'task_result',
+        action: 'create_record',
+        objectCode: 'expense_reimbursement',
+        serialNo: 'BX-2026-0008',
+      },
+    });
+  }),
+
+  http.get('/api/v1/agent/profile', async () => {
+    await delay(120);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      profile: {
+        industry: 'manufacturing',
+        size: '80 人',
+        departments: ['生产部', '品质部', '冲压车间'],
+        priorities: ['报销采购', '生产报工'],
+      },
+      onboarding: {
+        status: 'completed',
+        step: 3,
+        answers: {
+          industry: 'manufacturing',
+          scale: '80 人',
+          departments: ['生产部', '品质部', '冲压车间'],
+          priorities: ['报销采购', '生产报工'],
+        },
+      },
+    });
+  }),
+
+  http.get('/api/v1/agent/guide/map', async () => {
+    await delay(140);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      modules: [
+        { code: 'org', name: '组织与人员', total: 2, done: 2, percent: 100 },
+        { code: 'flow', name: '流程与审批', total: 3, done: 2, percent: 67 },
+        { code: 'kb', name: '知识库', total: 2, done: 1, percent: 50 },
+        { code: 'report', name: '报表看板', total: 1, done: 0, percent: 0 },
+      ],
+      tasks: [
+        {
+          id: 'g1',
+          code: 'org.departments',
+          module: '组织与人员',
+          title: '补齐部门与车间',
+          kind: 'org',
+          priority: 1,
+          estMinutes: 5,
+          dependsOn: [],
+          status: 'done',
+        },
+        {
+          id: 'g2',
+          code: 'flow.purchase',
+          module: '流程与审批',
+          title: '配置采购金额分级',
+          kind: 'flow',
+          priority: 2,
+          estMinutes: 10,
+          dependsOn: [],
+          status: 'pending',
+        },
+        {
+          id: 'g3',
+          code: 'kb.expense',
+          module: '知识库',
+          title: '上传差旅报销制度',
+          kind: 'kb',
+          priority: 3,
+          estMinutes: 3,
+          dependsOn: [],
+          status: 'pending',
+        },
+      ],
+      next: [
+        {
+          id: 'g2',
+          code: 'flow.purchase',
+          module: '流程与审批',
+          title: '配置采购金额分级',
+          kind: 'flow',
+          priority: 2,
+          estMinutes: 10,
+          dependsOn: [],
+          status: 'pending',
+        },
+        {
+          id: 'g3',
+          code: 'kb.expense',
+          module: '知识库',
+          title: '上传差旅报销制度',
+          kind: 'kb',
+          priority: 3,
+          estMinutes: 3,
+          dependsOn: [],
+          status: 'pending',
+        },
+      ],
+    });
+  }),
+
+  http.get('/api/v1/agent/usage', async () => {
+    await delay(130);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      calls: 1284,
+      failures: 7,
+      promptTokens: 386400,
+      completionTokens: 92400,
+      avgLatencyMs: 860,
+      byModel: [
+        { model: 'gpt-4o-mini', calls: 1042, promptTokens: 312000, completionTokens: 74200 },
+        {
+          model: 'text-embedding-3-small',
+          calls: 242,
+          promptTokens: 74400,
+          completionTokens: 18200,
+        },
+      ],
+    });
+  }),
+
+  http.get('/api/v1/kb/missed-queries', async () => {
+    await delay(120);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      items: [
+        {
+          id: 'miss-1',
+          question: '夜班补贴怎么算？',
+          channel: 'wechat_clawbot',
+          resolved: false,
+          createdAt: '2026-12-08 09:12',
+        },
+        {
+          id: 'miss-2',
+          question: '供应商准入需要哪些材料？',
+          channel: 'web',
+          resolved: false,
+          createdAt: '2026-12-07 16:40',
+        },
+      ],
+      total: 2,
+    });
+  }),
+
+  http.patch('/api/v1/kb/missed-queries/:id', async () => {
+    await delay(180);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({ resolved: true });
+  }),
+
   http.get('/api/v1/agent/agents', async () => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });

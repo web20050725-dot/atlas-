@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Building2, ChevronDown, Factory, Network, Users } from 'lucide-react';
 import { StatusTag } from '@atlas/ui-web';
@@ -72,11 +72,18 @@ function OrgNode({
 }
 
 export default function OrgPage() {
-  const [selected, setSelected] = useState<OrgUnit | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const units = useQuery({ queryKey: queryKeys.org.units, queryFn: orgApi.units });
 
   const roots = (units.data ?? []).filter((unit) => !unit.parentId);
+  const selectedId = searchParams.get('unit');
+  const selected = (units.data ?? []).find((unit) => unit.id === selectedId) ?? null;
   const current = selected ?? roots[0] ?? null;
+  const selectUnit = (unit: OrgUnit) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('unit', unit.id);
+    setSearchParams(next, { replace: true });
+  };
   const children = current ? (units.data ?? []).filter((unit) => unit.parentId === current.id) : [];
 
   return (
@@ -108,7 +115,7 @@ export default function OrgPage() {
                     units={units.data ?? []}
                     depth={0}
                     selectedId={current?.id ?? ''}
-                    onSelect={setSelected}
+                    onSelect={selectUnit}
                   />
                 ))}
               </div>
@@ -153,7 +160,7 @@ export default function OrgPage() {
                       <button
                         key={child.id}
                         type="button"
-                        onClick={() => setSelected(child)}
+                        onClick={() => selectUnit(child)}
                         className="flex items-center justify-between rounded-control border border-line px-3 py-2 text-left text-sm hover:bg-muted"
                       >
                         <span>{child.name}</span>

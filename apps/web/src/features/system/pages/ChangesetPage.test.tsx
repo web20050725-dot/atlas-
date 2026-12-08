@@ -8,6 +8,7 @@ vi.mock('@/features/config/api', () => ({
   configApi: {
     changesets: vi.fn(),
     createChangeset: vi.fn(),
+    applyChangeset: vi.fn(),
   },
 }));
 
@@ -36,8 +37,14 @@ const changesets = [
 ];
 
 describe('配置版本（FE-T04）', () => {
-  it('发布与一键撤回都通过变更集接口', async () => {
+  it('发布走 apply 接口，一键撤回生成新变更集', async () => {
     vi.mocked(configApi.changesets).mockResolvedValue(changesets);
+    vi.mocked(configApi.applyChangeset).mockResolvedValue({
+      changeset: { id: 'c-2', status: 'applied' },
+      targetVersion: 13,
+      source: 'template',
+      title: '采购审批流：总经理节点超时提醒',
+    });
     vi.mocked(configApi.createChangeset).mockResolvedValue({
       id: 'c-new',
       status: 'APPROVED',
@@ -55,17 +62,7 @@ describe('配置版本（FE-T04）', () => {
     fireEvent.click(screen.getByRole('button', { name: /发布/ }));
 
     await waitFor(() => {
-      expect(configApi.createChangeset).toHaveBeenCalledWith(
-        expect.objectContaining({
-          operations: [
-            expect.objectContaining({
-              type: 'publish',
-              resource: 'config.changeset',
-              payload: { id: 'c-2' },
-            }),
-          ],
-        }),
-      );
+      expect(configApi.applyChangeset).toHaveBeenCalledWith('c-2');
     });
 
     fireEvent.click(screen.getByRole('button', { name: /一键撤回/ }));

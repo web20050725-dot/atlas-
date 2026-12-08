@@ -24,11 +24,12 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Watermark } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
 import { MODULES } from '@/config/modules';
 import { filterModules } from '@/lib/permission';
+import { AgentDrawer } from '@/features/agent/components/AgentDrawer';
 import { authApi } from '@/features/auth/api';
 import { useSessionStore } from '@/stores/session';
 import { useUiStore } from '@/stores/ui';
@@ -73,6 +74,18 @@ export function AppLayout({ children }: AppLayoutProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [agentOpen, setAgentOpen] = useState(false);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setAgentOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const visibleModules = filterModules(MODULES, user?.permissions ?? []);
   const activeItem = visibleModules
@@ -180,18 +193,31 @@ export function AppLayout({ children }: AppLayoutProps) {
             </Button>
             <div>
               <p className="text-sm font-medium text-ink">{activeItem?.label ?? 'Atlas'}</p>
-              <p className="text-xs text-ink-3">M3 · 电脑端网页应用</p>
+              <p className="text-xs text-ink-3">M4 · 智能体协同工作台</p>
             </div>
           </div>
           <div className="flex items-center gap-3 text-xs text-ink-3">
             <span className="hidden sm:inline">配置版本 v{user?.configVersion ?? '—'}</span>
-            <span className="h-1 w-1 rounded-full bg-line" />
-            <span>React 18 · Vite 5</span>
+            <span className="hidden h-1 w-1 rounded-full bg-line sm:inline" />
+            <span className="hidden md:inline">React 18 · Vite 5</span>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5"
+              onClick={() => setAgentOpen(true)}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">智能体</span>
+              <kbd className="hidden rounded border border-line bg-muted px-1 text-[10px] lg:inline">
+                ⌘K
+              </kbd>
+            </Button>
           </div>
         </header>
 
         <main className="flex-1 p-4 lg:p-6">{children}</main>
       </div>
+      <AgentDrawer open={agentOpen} onClose={() => setAgentOpen(false)} />
       <Watermark
         text={`${user?.name ?? '未登录'} / ${user?.employeeNo ?? '无工号'}`}
         subtext="Atlas 内部资料 请勿外传"

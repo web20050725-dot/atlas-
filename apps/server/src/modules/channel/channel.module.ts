@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { env } from '../../common/config/env';
+import { AgentModule } from '../agent/agent.module';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { FlowModule } from '../flow/flow.module';
@@ -17,7 +18,7 @@ import { OpenClawChannelAdapter } from './openclaw/openclaw.adapter';
 import { OpenClawGatewayService } from './openclaw/openclaw.gateway';
 
 @Module({
-  imports: [AuthModule, FlowModule, AuditModule],
+  imports: [AgentModule, AuthModule, FlowModule, AuditModule],
   controllers: [ChannelController],
   providers: [
     {

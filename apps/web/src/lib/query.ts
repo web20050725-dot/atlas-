@@ -23,6 +23,7 @@ export const queryKeys = {
   config: {
     all: ['config'] as const,
     objects: ['config', 'objects'] as const,
+    forms: ['config', 'forms'] as const,
     form: (code: string) => ['config', 'form', code] as const,
     flows: ['config', 'flows'] as const,
     flow: (code: string) => ['config', 'flow', code] as const,
@@ -30,6 +31,14 @@ export const queryKeys = {
     automations: ['config', 'automations'] as const,
     templates: ['config', 'templates'] as const,
     changesets: ['config', 'changesets'] as const,
+  },
+  agent: {
+    conversation: (mode: string) => ['agent', 'conversation', mode] as const,
+    messages: (id: string) => ['agent', 'messages', id] as const,
+    profile: ['agent', 'profile'] as const,
+    guide: ['agent', 'guide'] as const,
+    usage: (params: Record<string, unknown> = {}) => ['agent', 'usage', params] as const,
+    missed: ['agent', 'missed'] as const,
   },
   system: {
     settings: ['system', 'settings'] as const,

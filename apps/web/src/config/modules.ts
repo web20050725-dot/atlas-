@@ -137,6 +137,13 @@ export const MODULES: readonly ModuleConfig[] = [
         icon: 'Bot',
         permission: 'ai:agent:read',
       },
+      {
+        path: '/studio/chat',
+        name: 'studio-chat',
+        label: '配置对话',
+        icon: 'Sparkles',
+        permission: 'ai:agent:read',
+      },
     ],
   },
   {
@@ -182,6 +189,7 @@ export const IMPLEMENTED_PAGES: Record<string, () => Promise<PageModule>> = {
   automation: () => import('@/features/config/pages/AutomationPage'),
   templates: () => import('@/features/config/pages/TemplateCenterPage'),
   agent: () => import('@/features/system/pages/AgentCenterPage'),
+  'studio-chat': () => import('@/features/agent/pages/StudioChatPage'),
   system: () => import('@/features/system/pages/SettingsPage'),
   'system-changesets': () => import('@/features/system/pages/ChangesetPage'),
   'system-channels': () => import('@/features/system/pages/ChannelsPage'),

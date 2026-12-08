@@ -108,4 +108,17 @@ export class AgentRepository {
       .orderBy(asc(agentMessages.createdAt))
       .limit(limit);
   }
+
+  /** 微信快捷数字回复只针对最近一条带卡片的助手消息，避免误用历史卡片。 */
+  async latestAssistantMessage(conversationId: string): Promise<AgentMessageRow | null> {
+    const rows = await this.db
+      .select()
+      .from(agentMessages)
+      .where(
+        and(eq(agentMessages.conversationId, conversationId), eq(agentMessages.role, 'assistant')),
+      )
+      .orderBy(desc(agentMessages.createdAt))
+      .limit(1);
+    return rows[0] ?? null;
+  }
 }

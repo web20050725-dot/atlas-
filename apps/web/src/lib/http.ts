@@ -123,6 +123,13 @@ export const http = {
   ): Promise<T> {
     return request<T>({ ...config, method: 'PUT', url, data });
   },
+  patch<T>(
+    url: string,
+    data?: unknown,
+    config?: Omit<AxiosRequestConfig, 'url' | 'method' | 'data'>,
+  ): Promise<T> {
+    return request<T>({ ...config, method: 'PATCH', url, data });
+  },
   delete<T>(url: string, config?: Omit<AxiosRequestConfig, 'url' | 'method'>): Promise<T> {
     return request<T>({ ...config, method: 'DELETE', url });
   },

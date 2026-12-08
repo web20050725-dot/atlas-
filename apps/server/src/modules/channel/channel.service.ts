@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import { AesGcmService } from '../../common/security/aes-gcm.service';
+import { AgentChannelService } from '../agent/agent.channel.service';
 import { AuditService } from '../audit/audit.service';
 import { AuthService } from '../auth/auth.service';
 import { FlowService } from '../flow/flow.service';
@@ -22,10 +23,14 @@ const CHANNEL_TYPE = 'wechat_clawbot';
 const MAX_BIND_ATTEMPTS = 5;
 const HELP_TEXT = [
   'Atlas 微信助手支持：',
+  '· 直接提问：查制度、报销标准、操作规定',
+  '· 办事：报销、请假、采购、报工、查进度',
+  '· 配置：配置管理员可改流程、字段与权限（只生成变更集）',
   '· 待办：查看待审批任务',
   '· 1 或 同意：同意当前任务',
   '· 2：驳回当前任务（随后回复「驳回 原因」）',
   '· 详情：打开当前任务 H5 详情',
+  '· 确认发布：发布最近一张配置变更集草稿',
   '· 帮助：查看本说明',
 ].join('\n');
 
@@ -48,6 +53,7 @@ export class ChannelService implements OnModuleInit {
     @Inject(FlowService) private readonly flowService: FlowService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(AesGcmService) private readonly aes: AesGcmService,
+    @Inject(AgentChannelService) private readonly agents: AgentChannelService,
   ) {}
 
   onModuleInit(): void {
@@ -480,24 +486,33 @@ export class ChannelService implements OnModuleInit {
       await this.sendDetail(auth, resolved);
       return;
     }
-    if (text === '1' || text === '同意' || text === '确认') {
+
+    const actions = await this.pendingActions(resolved);
+    const hasApprove = actions.some((item) => item.replyCode === '1');
+    const hasReject = actions.some((item) => item.replyCode === '2');
+    if ((text === '1' || text === '同意' || text === '确认') && hasApprove) {
       await this.approve(auth, resolved);
       return;
     }
-    if (text === '2') {
+    if (text === '2' && hasReject) {
       await this.askRejectReason(auth, resolved);
       return;
     }
-    if (text.startsWith('驳回')) {
+    if (text.startsWith('驳回') && actions.length > 0) {
       await this.reject(auth, resolved, text.replace(/^驳回\s*/, '').trim());
       return;
     }
-    await this.sendReply(
-      tenantId,
-      accountId,
-      message,
-      '已收到。当前支持「待办」「1 同意」「2 驳回」「驳回 原因」「详情」「帮助」。自由问答将在智能体模块接入后开放。',
-    );
+
+    try {
+      const result = await this.agents.handleText(auth, text);
+      await this.sendReply(tenantId, accountId, message, result.answer);
+    } catch (error) {
+      if (error instanceof AppException) {
+        await this.sendReply(tenantId, accountId, message, `智能体提示：${error.message}`);
+        return;
+      }
+      throw error;
+    }
   }
 
   private async listTodos(auth: AuthContext, resolved: ResolvedInbound): Promise<void> {
