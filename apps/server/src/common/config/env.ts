@@ -30,8 +30,10 @@ const envSchema = z.object({
   OPENCLAW_CALLBACK_SECRET: z.string().min(16).optional(),
   /** Atlas 对外基地址，用于生成通知与 H5 短链。 */
   ATLAS_PUBLIC_BASE_URL: z.string().url().default('http://localhost:3000'),
+  /** 生产默认 Secure Cookie；仅纯内网 HTTP 首次安装可显式设为 false。 */
+  ATLAS_COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   /** H5 详情页基地址；短链解析成功后跳转至此。 */
-  ATLAS_H5_BASE_URL: z.string().url().default('http://localhost:5174/m'),
+  ATLAS_H5_BASE_URL: z.string().url().default('http://localhost:5174/h5'),
   /** 备份归档目录；默认 ./data/backups，生产应放在独立数据盘。 */
   ATLAS_BACKUP_DIR: z.string().min(1).optional(),
   /** 在线升级包暂存目录；只允许 atlas-upgrader 读取，不进入业务桶。 */

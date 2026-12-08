@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前进入 **M5 · 交付、强化与移动端收尾**，WP-01 ~ WP-15、WP-17、WP-18、WP-20、WP-21、WP-22、WP-23、WP-24、WP-25 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道、React 通用组件库与电脑端网页应用首版，以及模型网关与知识库问答智能体、对话办事智能体、对话式配置智能体、智能体电脑端交互/配置工作台/OpenClaw 统一路由，插件框架/库存台账插件，以及授权、备份恢复、在线升级与系统监控。
+企业 / 工厂一体化可配置管理平台。当前进入 **M5 · 交付、强化与移动端收尾**，WP-01 ~ WP-15、WP-17、WP-18、WP-20、WP-21、WP-22、WP-23、WP-24、WP-25、WP-26 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道、React 通用组件库与电脑端网页应用首版，以及模型网关与知识库问答智能体、对话办事智能体、对话式配置智能体、智能体电脑端交互/配置工作台/OpenClaw 统一路由，插件框架/库存台账插件、授权/备份恢复/在线升级/系统监控，以及私有化 Docker 离线部署与宿主机升级代理。
 
 ## 技术栈
 
@@ -27,7 +27,11 @@ packages/
   ui-web/          React 通用组件、表单渲染器、条件构建器与审批流设计器
   eslint-config/   共享 ESLint 9 配置
 deploy/
-  compose/         本地 PostgreSQL / Redis / MinIO
+  compose/         本地开发与生产 compose（生产在 prod/）
+  docker/          server / web / pdf / openclaw 多阶段镜像与 Caddyfile
+  scripts/         install / upgrade / backup / restore / build-offline
+  upgrader/        宿主机 atlas-upgrader systemd 服务
+  offline/         离线包输出目录
 docs/              产品、架构、接口、数据、测试与任务拆解
 ```
 
@@ -121,6 +125,16 @@ pnpm dev
 - 监控：`GET /system/metrics` 汇总在线会话、BullMQ 队列积压、24h 错误审计、磁盘余量、最近备份、通道状态与授权状态；`POST /system/diagnostics/export` 导出不含业务数据、密钥、IP 和请求正文的脱敏 JSON 诊断包。电脑端 `/system/ops` 提供授权导入、备份/恢复、升级上传与任务轮询。
 - 测试：`wp25.system.operations.integration.test.ts` 11 项覆盖试用与人工/服务账号人头、签名篡改、宽限期/超期、备份归档与恢复二次校验、MinIO 对象归档、备份计划变更集、升级分片合并与验签、错误签名拒绝、监控指标和诊断脱敏；服务端 185 项、全仓 315 项测试通过。截图 `docs/screenshots/14-system-ops.png`。
 
+## 私有化部署与离线包（WP-26）
+
+- 生产编排：`deploy/compose/prod/docker-compose.yml` 只发布 Caddy 的 80/443；PostgreSQL、Redis、MinIO 仅在 `atlas_internal`（`internal: true`），`atlas-pdf` 同网无宿主挂载，`atlas-openclaw` 使用 `atlas_openclaw_net` + 独立 egress 网络。业务容器不挂 `/var/run/docker.sock`，`atlas-server` 只挂 `/run/atlas-upgrader.sock`。
+- 镜像：服务端与 Worker 共用 `deploy/docker/server.Dockerfile`（多阶段、非 root、PG16 客户端）；Web 用 Vite 构建后由 Caddy 托管，`/api/*` 反代 `atlas-server:3000`；PDF 容器强制 `read_only`、`tmpfs: [/tmp, /home/atlas]`、`HOME=/tmp`、`cap_drop: [ALL]`、`pids_limit: 128`、`mem_limit: 1g`、`shm_size: 256m`。
+- 安装：解压离线包后 `sudo ./scripts/install.sh --offline --with-pdf --with-openclaw --domain <域名>`；脚本生成高熵 `ATLAS_MASTER_KEY`、`atlas_owner`/`atlas_app` 数据库密码、Redis/MinIO 密码与 OpenClaw token，`.env` 权限 `0600`，首次走 `/bootstrap`，无默认密码。
+- 升级：`deploy/scripts/upgrade.sh` 先执行 `backup.sh`，再验 `SHA256SUMS`、`docker load`、停止 Worker/Server、启动新版本执行迁移，轮询 `/api/v1/healthz` 60 秒；失败切回旧 `ATLAS_VERSION` 并写 `rolled_back`。
+- 宿主机代理：`deploy/upgrader/atlas-upgrader.py` 是 systemd 服务，Socket `/run/atlas-upgrader.sock` 权限 `0660`，只接受 `upgrade.apply`；校验包路径、属主、SHA-256 与 Ed25519 签名后才调用 `upgrade.sh`，服务端与代理双重验签。
+- 离线包：`deploy/scripts/build-offline.sh --version <版本> --private-key <pem>` 生成 `atlas-offline-vX.Y.Z-<arch>.tar.gz`、`.sig`、`.sha256`；包内 `SHA256SUMS` 与 `SHA256SUMS.sig` 同源签名。
+- 测试：`apps/server/test/wp26.deploy.contract.test.ts` 5 项静态契约通过；服务端 190 项、全仓 320 项。本机无 Docker，真实离线安装/备份恢复/篡改升级包验收在 WP-27 验收机执行。
+
 ## 组织与人员基线
 
 - 首次初始化预置 9 种组织节点类型（集团、公司、部门、工厂、车间、产线、班组、工位、仓库）。
@@ -204,7 +218,7 @@ pnpm test
 pnpm build
 ```
 
-四个命令必须全部通过；当前全仓 315 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
+四个命令必须全部通过；当前全仓 320 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
 
 ## 约定
 

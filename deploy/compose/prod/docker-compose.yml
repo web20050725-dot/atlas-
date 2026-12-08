@@ -1,0 +1,278 @@
+# Atlas 生产部署编排。安装脚本会把本文件放到 /opt/atlas/docker-compose.yml。
+# 只暴露 Caddy 的 80/443；数据库、Redis、MinIO、PDF、OpenClaw 均不映射宿主机端口。
+name: atlas
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '20m'
+    max-file: '5'
+
+services:
+  atlas-postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-atlas}
+      POSTGRES_USER: ${POSTGRES_USER:-atlas_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 未配置}
+      ATLAS_APP_DB_PASSWORD: ${ATLAS_APP_DB_PASSWORD:?ATLAS_APP_DB_PASSWORD 未配置}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    networks:
+      - atlas_internal
+    shm_size: 256m
+    pids_limit: 256
+    mem_limit: 2g
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *default-logging
+
+  atlas-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      [
+        'redis-server',
+        '--appendonly',
+        'yes',
+        '--requirepass',
+        '${REDIS_PASSWORD:?REDIS_PASSWORD 未配置}',
+      ]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD 未配置}
+    volumes:
+      - ./data/redis:/data
+    networks:
+      - atlas_internal
+    pids_limit: 128
+    mem_limit: 512m
+    healthcheck:
+      test: ['CMD-SHELL', 'redis-cli -a "$${REDIS_PASSWORD}" ping | grep -q PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *default-logging
+
+  atlas-minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: ['server', '/data', '--console-address', ':9001']
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-atlas_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD 未配置}
+    volumes:
+      - ./data/minio:/data
+    networks:
+      - atlas_internal
+    pids_limit: 128
+    mem_limit: 1g
+    logging: *default-logging
+
+  atlas-server:
+    image: ${ATLAS_IMAGE_PREFIX:-atlas}/server:${ATLAS_VERSION:-0.1.0}
+    build:
+      context: ../../..
+      dockerfile: deploy/docker/server.Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+      APP_VERSION: ${ATLAS_VERSION:-0.1.0}
+      HOME: /tmp
+      ATLAS_BACKUP_DIR: /backups
+      ATLAS_UPGRADE_DIR: /data/upgrades
+      ATLAS_UPGRADER_SOCKET: /run/atlas-upgrader.sock
+    volumes:
+      - ./backups:/backups
+      - ./data/upgrades:/data/upgrades
+      - /run/atlas-upgrader.sock:/run/atlas-upgrader.sock
+    group_add:
+      - '${ATLAS_SOCKET_GID:-10001}'
+    networks:
+      - atlas_edge
+      - atlas_internal
+      - atlas_openclaw_net
+    depends_on:
+      atlas-postgres:
+        condition: service_healthy
+      atlas-redis:
+        condition: service_healthy
+      atlas-minio:
+        condition: service_started
+    read_only: true
+    tmpfs:
+      - /tmp
+    pids_limit: 256
+    mem_limit: 2g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -fsS http://127.0.0.1:3000/api/v1/healthz || exit 1']
+      interval: 10s
+      timeout: 5s
+      start_period: 45s
+      retries: 12
+    logging: *default-logging
+
+  atlas-worker:
+    image: ${ATLAS_IMAGE_PREFIX:-atlas}/server:${ATLAS_VERSION:-0.1.0}
+    restart: unless-stopped
+    entrypoint: ['/usr/bin/tini', '--', 'node', '/app/worker/dist/main.js']
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      APP_VERSION: ${ATLAS_VERSION:-0.1.0}
+      HOME: /tmp
+      ATLAS_BACKUP_DIR: /backups
+      ATLAS_UPGRADE_DIR: /data/upgrades
+    volumes:
+      - ./backups:/backups
+      - ./data/upgrades:/data/upgrades
+    networks:
+      - atlas_edge
+      - atlas_internal
+    depends_on:
+      atlas-server:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    pids_limit: 256
+    mem_limit: 1g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+
+  atlas-web:
+    image: ${ATLAS_IMAGE_PREFIX:-atlas}/web:${ATLAS_VERSION:-0.1.0}
+    build:
+      context: ../../..
+      dockerfile: deploy/docker/web.Dockerfile
+    restart: unless-stopped
+    environment:
+      ATLAS_SITE_ADDRESS: ${ATLAS_SITE_ADDRESS:-:80}
+      ATLAS_SERVER_UPSTREAM: atlas-server:3000
+      HOME: /tmp
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - atlas_edge
+    depends_on:
+      atlas-server:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    pids_limit: 128
+    mem_limit: 256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q --spider http://127.0.0.1:2019/config/ || exit 1']
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    logging: *default-logging
+
+  atlas-pdf:
+    image: ${ATLAS_IMAGE_PREFIX:-atlas}/pdf:${ATLAS_VERSION:-0.1.0}
+    build:
+      context: ../../..
+      dockerfile: deploy/docker/pdf.Dockerfile
+    profiles: ['pdf']
+    restart: unless-stopped
+    environment:
+      PORT: '8080'
+      HOME: /tmp
+      CHROME_BIN: /usr/bin/chromium
+    networks:
+      - atlas_internal
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/atlas
+    pids_limit: 128
+    mem_limit: 1g
+    shm_size: 256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'node -e "fetch(''http://127.0.0.1:8080/healthz'').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+        ]
+      interval: 20s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+    logging: *default-logging
+
+  atlas-openclaw:
+    image: ${ATLAS_IMAGE_PREFIX:-atlas}/openclaw:${ATLAS_VERSION:-0.1.0}
+    build:
+      context: ../../..
+      dockerfile: deploy/docker/openclaw.Dockerfile
+    profiles: ['openclaw']
+    restart: unless-stopped
+    environment:
+      OPENCLAW_GATEWAY_PORT: '18789'
+      OPENCLAW_GATEWAY_TOKEN: ${OPENCLAW_GATEWAY_TOKEN:-}
+    volumes:
+      - ./data/openclaw:/home/node/.openclaw
+    networks:
+      - atlas_openclaw_net
+      - atlas_openclaw_egress
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/node/.cache
+    pids_limit: 256
+    mem_limit: 1g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -sS -o /dev/null http://127.0.0.1:18789/ || exit 1']
+      interval: 20s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+    logging: *default-logging
+
+networks:
+  atlas_edge:
+    driver: bridge
+  atlas_internal:
+    driver: bridge
+    internal: true
+  atlas_openclaw_net:
+    driver: bridge
+    internal: true
+  atlas_openclaw_egress:
+    driver: bridge
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,14 @@
+{
+  "name": "atlas-pdf",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Atlas 隔离 PDF 渲染服务（无外网、无宿主挂载、只读根文件系统）",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "puppeteer-core": "24.10.2"
+  }
+}

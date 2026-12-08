@@ -10,7 +10,12 @@ export const SESSION_RENEW_THRESHOLD_MS = 3 * 24 * 60 * 60 * 1000;
 const COOKIE_OPTIONS = {
   path: '/',
   sameSite: 'Lax' as const,
-  secure: env.NODE_ENV === 'production',
+  secure:
+    env.ATLAS_COOKIE_SECURE === 'false'
+      ? false
+      : env.ATLAS_COOKIE_SECURE === 'true'
+        ? true
+        : env.NODE_ENV === 'production',
 };
 
 export function setSessionCookies(

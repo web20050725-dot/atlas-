@@ -1,0 +1,37 @@
+[Unit]
+Description=Atlas 宿主机升级代理（只暴露 Unix Socket，不向业务容器暴露 docker.sock）
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+SupplementaryGroups=atlas
+UMask=0027
+Environment=ATLAS_DIR=/opt/atlas
+Environment=ATLAS_UPGRADE_DIR=/opt/atlas/data/upgrades
+Environment=ATLAS_UPGRADER_SOCKET=/run/atlas-upgrader.sock
+Environment=ATLAS_UPGRADE_SCRIPT=/opt/atlas/scripts/upgrade.sh
+Environment=ATLAS_UPGRADE_PUBLIC_KEY_FILE=/etc/atlas/atlas-upgrade-public.pem
+Environment=ATLAS_SOCKET_GROUP=atlas
+ExecStart=/usr/bin/python3 /opt/atlas/upgrader/atlas-upgrader.py
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ReadWritePaths=/opt/atlas /run
+
+[Install]
+WantedBy=multi-user.target
