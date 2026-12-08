@@ -89,6 +89,27 @@ export const agentMessages = pgTable('agent_messages', {
   createdAt: createdAtColumn(),
 });
 
+export const agentActionDrafts = pgTable('agent_action_drafts', {
+  id: idColumn(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  userId: uuid('user_id')
+    .notNull()
+    .references(() => users.id),
+  conversationId: uuid('conversation_id')
+    .notNull()
+    .references(() => agentConversations.id, { onDelete: 'cascade' }),
+  intent: text('intent').notNull(),
+  objectCode: text('object_code').notNull(),
+  payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().notNull(),
+  cardJson: jsonb('card_json').$type<Record<string, unknown>>().notNull(),
+  status: text('status').notNull().default('pending'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  createdAt: createdAtColumn(),
+});
+
 export const kbDocuments = pgTable('kb_documents', {
   id: idColumn(),
   tenantId: uuid('tenant_id')

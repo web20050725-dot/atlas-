@@ -1,0 +1,627 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { AppException, ERROR_CODES } from '@atlas/shared-types';
+import type { FormSchema } from '@atlas/form-core';
+import { AuditService } from '../audit/audit.service';
+import type { AuthContext } from '../auth/auth.types';
+import { FlowService } from '../flow/flow.service';
+import { IamService } from '../iam/iam.service';
+import { MetaService } from '../meta/meta.service';
+import { RecordService } from '../record/record.service';
+import { ReportService } from '../report/report.service';
+import { AgentActionRepository, type AgentActionDraftRow } from './agent.action.repository';
+import {
+  buildAction,
+  extractDate,
+  extractLine,
+  extractWorkOrderKeyword,
+  type WorkOrderHit,
+} from './agent.action.extract';
+import { aliasForObject, routeAction, type ActionRoute } from './agent.action.router';
+import { AgentRepository } from './agent.repository';
+
+export interface ActionCard {
+  type: 'action_draft' | 'record_choices' | 'task_result';
+  [key: string]: unknown;
+}
+
+export interface ActionChatResult {
+  messageId: string;
+  answer: string;
+  citations: [];
+  usage: null;
+  degraded: false;
+  guardHits: { invalidCitations: number[]; redactedTitles: string[] };
+  card?: ActionCard;
+}
+
+interface ObjectSummary {
+  code: string;
+  name: string;
+  groupName?: string | null;
+  status?: string;
+}
+
+interface PendingTaskItem {
+  task: { id: string; nodeName: string };
+  instance: { objectCode: string };
+  recordTitle: string | null;
+  recordSerialNo: string | null;
+}
+
+interface DraftPayload {
+  objectCode: string;
+  objectName: string;
+  data: Record<string, unknown>;
+  subtables: Record<string, Array<Record<string, unknown>>>;
+}
+
+const DRAFT_TTL_MS = 15 * 60 * 1000;
+
+@Injectable()
+export class ActionService {
+  constructor(
+    @Inject(AgentRepository) private readonly repository: AgentRepository,
+    @Inject(AgentActionRepository) private readonly drafts: AgentActionRepository,
+    @Inject(MetaService) private readonly meta: MetaService,
+    @Inject(RecordService) private readonly records: RecordService,
+    @Inject(FlowService) private readonly flow: FlowService,
+    @Inject(ReportService) private readonly reports: ReportService,
+    @Inject(IamService) private readonly iam: IamService,
+    @Inject(AuditService) private readonly audit: AuditService,
+  ) {}
+
+  async chat(
+    auth: AuthContext,
+    conversationId: string,
+    input: { content: string; focus?: Record<string, unknown> },
+  ): Promise<ActionChatResult> {
+    const conversation = await this.repository.findConversation(
+      auth.tenant.id,
+      auth.user.id,
+      conversationId,
+    );
+    if (!conversation) throw new AppException(ERROR_CODES.NOT_FOUND, '会话不存在', 404);
+    if (conversation.mode !== 'action') {
+      throw new AppException(
+        ERROR_CODES.AI_TOOL_FORBIDDEN,
+        '当前会话不是办事模式，请新建办事会话后再发起操作',
+        403,
+      );
+    }
+
+    const content = input.content.trim();
+    await this.repository.appendMessage({ conversationId, role: 'user', content });
+
+    if (/^(确认|确认提交|提交|好的|可以|没问题|就这样)[。！!]?$/.test(content)) {
+      const pending = await this.drafts.latestPending(auth.tenant.id, auth.user.id, conversationId);
+      if (pending) {
+        return this.executeDraftAndReply(auth, pending, conversationId);
+      }
+    }
+
+    const route = routeAction(content);
+    switch (route.intent) {
+      case 'approve':
+      case 'reject':
+        return this.handleApproval(auth, conversationId, content, route);
+      case 'progress':
+        return this.handleProgress(auth, conversationId, content);
+      case 'query':
+        return this.handleQuery(auth, conversationId, content);
+      case 'create_record':
+        return this.handleCreate(auth, conversationId, content, route);
+      default:
+        return this.handleHelp(conversationId);
+    }
+  }
+
+  /** 供 HTTP 确认接口调用；确认后真实写入业务记录。 */
+  async confirmDraft(auth: AuthContext, draftId: string) {
+    const draft = await this.drafts.findById(auth.tenant.id, auth.user.id, draftId);
+    if (!draft) throw new AppException(ERROR_CODES.NOT_FOUND, '办事草稿不存在或已失效', 404);
+    if (draft.status === 'pending' && draft.expiresAt.getTime() <= Date.now()) {
+      await this.drafts.markExpired(draft.id);
+      throw new AppException(
+        ERROR_CODES.VALIDATION_FAILED,
+        '办事草稿已超过 15 分钟有效期，请重新发起',
+        410,
+      );
+    }
+    if (draft.status !== 'pending') {
+      throw new AppException(
+        ERROR_CODES.VALIDATION_FAILED,
+        draft.status === 'confirmed' ? '该草稿已确认，不能重复提交' : '该草稿已失效，不能提交',
+        409,
+      );
+    }
+    const claimed = await this.drafts.claimPending(draft.id, auth.tenant.id, auth.user.id);
+    if (!claimed) {
+      throw new AppException(
+        ERROR_CODES.VALIDATION_FAILED,
+        '草稿正在提交或已失效，请刷新后重试',
+        409,
+      );
+    }
+    return this.executeClaimedDraft(auth, claimed);
+  }
+
+  private async executeDraftAndReply(
+    auth: AuthContext,
+    draft: AgentActionDraftRow,
+    conversationId: string,
+  ): Promise<ActionChatResult> {
+    if (draft.expiresAt.getTime() <= Date.now()) {
+      await this.drafts.markExpired(draft.id);
+      return this.reply(
+        conversationId,
+        '这张办事草稿已经超过 15 分钟有效期，请重新说一遍要办的事。',
+      );
+    }
+    const claimed = await this.drafts.claimPending(draft.id, auth.tenant.id, auth.user.id);
+    if (!claimed) {
+      return this.reply(conversationId, '草稿正在提交或已失效，请刷新会话后重试。');
+    }
+    try {
+      const result = await this.executeClaimedDraft(auth, claimed);
+      return this.reply(
+        conversationId,
+        `已确认并创建「${result.record.title ?? result.record.objectCode}」，单号 ${result.record.serialNo ?? '待生成'}。`,
+        {
+          type: 'task_result',
+          action: 'create_record',
+          objectCode: result.record.objectCode,
+          recordId: result.record.id,
+          serialNo: result.record.serialNo,
+        },
+      );
+    } catch (error) {
+      if (error instanceof AppException) {
+        return this.reply(
+          conversationId,
+          `草稿提交失败：${error.message}。请补充或修正信息后重新发起。`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  private async executeClaimedDraft(auth: AuthContext, draft: AgentActionDraftRow) {
+    const payload = draft.payloadJson as unknown as DraftPayload;
+    try {
+      const record = await this.records.create(auth, payload.objectCode, {
+        data: payload.data,
+        subtables: payload.subtables,
+        submit: true,
+      });
+      await this.drafts.markConfirmed(draft.id);
+      await this.audit.record({
+        tenantId: auth.tenant.id,
+        userId: auth.user.id,
+        channel: auth.via,
+        action: 'agent.action.confirm',
+        targetType: 'record',
+        targetId: record.id,
+        detail: { draftId: draft.id, objectCode: payload.objectCode },
+        result: 'ok',
+        ip: auth.session.ip,
+      });
+      return {
+        draftId: draft.id,
+        status: 'confirmed' as const,
+        objectCode: payload.objectCode,
+        record,
+      };
+    } catch (error) {
+      await this.drafts.markFailed(draft.id);
+      await this.audit.tryRecord({
+        tenantId: auth.tenant.id,
+        userId: auth.user.id,
+        channel: auth.via,
+        action: 'agent.action.confirm',
+        targetType: 'agent_action_draft',
+        targetId: draft.id,
+        detail: {
+          objectCode: payload.objectCode,
+          reason: error instanceof Error ? error.message : String(error),
+        },
+        result: 'failed',
+        ip: auth.session.ip,
+      });
+      throw error;
+    }
+  }
+
+  private async handleCreate(
+    auth: AuthContext,
+    conversationId: string,
+    content: string,
+    route: ActionRoute,
+  ): Promise<ActionChatResult> {
+    const object = await this.resolveObject(auth, content, route.preferredObjectCodes);
+    if (!object) {
+      return this.reply(
+        conversationId,
+        '我没有匹配到可发起的业务对象。请说明要办的事，例如“报销昨天打车 86 元”或“A 线报工 480 件、不良 6 件划伤”。如果模板尚未安装，请先让配置管理员安装对应模板。',
+      );
+    }
+    const detail = await this.meta.getObject(auth, object.code);
+    if (!detail.permissions.create) {
+      throw new AppException(
+        ERROR_CODES.IAM_FORBIDDEN,
+        `缺少功能权限：obj:${object.code}:create`,
+        403,
+        { permission: `obj:${object.code}:create` },
+      );
+    }
+
+    let workOrder: WorkOrderHit | null = null;
+    if (object.code === 'mfg_production_report') {
+      workOrder = await this.findWorkOrder(auth, content);
+    }
+
+    const built = buildAction({
+      objectCode: object.code,
+      objectName: object.name,
+      schema: detail.schema as FormSchema,
+      text: content,
+      userId: auth.user.id,
+      orgId: await this.primaryOrgId(auth),
+      workOrder,
+    });
+    if (
+      object.code === 'mfg_production_report' &&
+      !workOrder &&
+      /工单/.test(content) &&
+      !built.missingFields.includes('关联工单')
+    ) {
+      built.missingFields.push('关联工单');
+    }
+
+    const draftId = randomUUID();
+    const expiresAt = new Date(Date.now() + DRAFT_TTL_MS);
+    const card: ActionCard = {
+      type: 'action_draft',
+      draftId,
+      intent: 'create_record',
+      objectCode: object.code,
+      objectName: object.name,
+      summary: built.summary,
+      missingFields: built.missingFields,
+      expiresAt: expiresAt.toISOString(),
+      confirmPath: `/api/v1/agent/action-drafts/${draftId}/confirm`,
+    };
+    await this.drafts.create({
+      id: draftId,
+      tenantId: auth.tenant.id,
+      userId: auth.user.id,
+      conversationId,
+      intent: 'create_record',
+      objectCode: object.code,
+      payload: {
+        objectCode: object.code,
+        objectName: object.name,
+        data: built.data,
+        subtables: built.subtables,
+      },
+      card,
+      expiresAt,
+    });
+
+    const answer =
+      built.missingFields.length > 0
+        ? `我识别到你要发起「${object.name}」，已生成草稿，但还缺：${built.missingFields.join('、')}。请在确认卡片中补齐后再提交，草稿 15 分钟内有效。`
+        : `已生成「${object.name}」草稿，请核对后点击确认，确认后才会真正写入。草稿 15 分钟内有效。`;
+    return this.reply(conversationId, answer, card);
+  }
+
+  private async findWorkOrder(auth: AuthContext, content: string): Promise<WorkOrderHit | null> {
+    const keyword = extractWorkOrderKeyword(content);
+    if (!keyword) return null;
+    try {
+      const result = await this.records.query(auth, 'mfg_work_order', {
+        q: keyword,
+        page: 1,
+        pageSize: 5,
+      });
+      const item = result.items[0];
+      if (!item) return null;
+      const detail = await this.records.getDetail(auth, 'mfg_work_order', item.id);
+      return {
+        id: detail.id,
+        title: detail.title ?? detail.serialNo ?? keyword,
+        data: detail.data,
+      };
+    } catch {
+      // 用户可能只有报工权限、没有工单读权限；此时降级为不关联工单，不泄露工单数据。
+      return null;
+    }
+  }
+
+  private async handleApproval(
+    auth: AuthContext,
+    conversationId: string,
+    content: string,
+    route: ActionRoute,
+  ): Promise<ActionChatResult> {
+    // 只有单号/编号这类可定位文本才用于过滤待办；否则“价格超预算”等驳回理由
+    // 会被误当成检索词，导致一个待办都匹配不到。
+    const serial = /(?:单号|工单|编号)?\s*[:：#]?\s*([A-Za-z][A-Za-z0-9_-]*\d[A-Za-z0-9_-]*)/.exec(
+      content,
+    )?.[1];
+    const result = await this.flow.listTasks(auth, {
+      tab: 'pending',
+      ...(serial ? { q: serial } : {}),
+      page: 1,
+      pageSize: 5,
+    });
+    if (result.total === 0) {
+      return this.reply(conversationId, '当前没有匹配的待审批任务。');
+    }
+    const pending = result.items as unknown as PendingTaskItem[];
+    if (pending.length > 1) {
+      return this.reply(
+        conversationId,
+        `你有 ${result.total} 个待审批任务，请回复单号或标题中的关键词，我再执行。`,
+        {
+          type: 'record_choices',
+          intent: route.intent,
+          items: pending.map((item) => ({
+            taskId: item.task.id,
+            recordTitle: item.recordTitle,
+            recordSerialNo: item.recordSerialNo,
+            nodeName: item.task.nodeName,
+            objectCode: item.instance.objectCode,
+          })),
+        },
+      );
+    }
+
+    const item = pending[0];
+    if (!item) return this.reply(conversationId, '当前没有匹配的待审批任务。');
+    const comment =
+      content
+        .replace(/^(同意|通过|批准|驳回|拒绝|不同意)\s*/g, '')
+        .replace(/[，,。！!]/g, '')
+        .trim() || undefined;
+
+    if (route.intent === 'approve') {
+      await this.flow.approve(auth, item.task.id, comment ? { comment } : {});
+    } else {
+      await this.flow.reject(auth, item.task.id, {
+        comment: comment ?? '对话驳回',
+        returnTarget: 'starter',
+      });
+    }
+    const verb = route.intent === 'approve' ? '同意' : '驳回';
+    return this.reply(
+      conversationId,
+      `已${verb}「${item.recordTitle ?? '待审批记录'}」${item.recordSerialNo ? `（${item.recordSerialNo}）` : ''}的当前节点。`,
+      {
+        type: 'task_result',
+        action: route.intent,
+        taskId: item.task.id,
+        recordTitle: item.recordTitle,
+        recordSerialNo: item.recordSerialNo,
+        nodeName: item.task.nodeName,
+      },
+    );
+  }
+
+  private async handleProgress(
+    auth: AuthContext,
+    conversationId: string,
+    content: string,
+  ): Promise<ActionChatResult> {
+    const object = await this.resolveObject(auth, content, []);
+    if (!object) {
+      return this.reply(
+        conversationId,
+        '请说明要查哪类单据的进度，例如“我的报销到哪了”或“工单 0312 进度”。',
+      );
+    }
+    const keyword = content
+      .replace(/到哪了|到哪|进度|审批到|办到哪|状态如何|走到哪|我的|查一下|看看|查询/g, '')
+      .replace(object.name, '')
+      .replace(aliasForObject(object.code).join('|'), '')
+      .replace(/[，,。！!？?]/g, '')
+      .trim();
+    const result = await this.records.query(auth, object.code, {
+      ...(keyword.length >= 2 ? { q: keyword } : {}),
+      page: 1,
+      pageSize: 5,
+    });
+    if (result.total === 0) {
+      return this.reply(conversationId, `没有找到你查询的「${object.name}」记录。`);
+    }
+    if (result.items.length > 1) {
+      return this.reply(
+        conversationId,
+        `找到 ${result.total} 条「${object.name}」，请补充单号或标题关键词。`,
+        {
+          type: 'record_choices',
+          intent: 'progress',
+          objectCode: object.code,
+          items: result.items.map((item) => ({
+            recordId: item.id,
+            title: item.title,
+            serialNo: item.serialNo,
+            status: item.status,
+            flowStatus: item.flowStatus,
+          })),
+        },
+      );
+    }
+    const first = result.items[0];
+    if (!first) return this.reply(conversationId, `没有找到你查询的「${object.name}」记录。`);
+    const record = await this.records.getDetail(auth, object.code, first.id);
+    const flowStatus = this.flowStatusLabel(record);
+    return this.reply(
+      conversationId,
+      `「${record.title ?? record.serialNo ?? object.name}」${record.serialNo ? `（${record.serialNo}）` : ''}当前状态：${flowStatus}。`,
+      {
+        type: 'task_result',
+        action: 'progress',
+        objectCode: object.code,
+        recordId: record.id,
+        serialNo: record.serialNo,
+        status: record.status,
+        flowStatus: record.flowStatus,
+      },
+    );
+  }
+
+  private flowStatusLabel(record: {
+    status: string;
+    flowStatus: string;
+    flowSummary: Record<string, unknown> | null;
+  }): string {
+    const labels: Record<string, string> = {
+      draft: '草稿',
+      running: '审批中',
+      approved: '已通过',
+      rejected: '已驳回',
+      withdrawn: '已撤回',
+      cancelled: '已取消',
+      completed: '已完成',
+    };
+    if (record.flowSummary) {
+      const status = String(record.flowSummary.status ?? record.flowStatus ?? '');
+      return labels[status] ?? (status || '处理中');
+    }
+    return labels[record.status] ?? record.status;
+  }
+
+  private async handleQuery(
+    auth: AuthContext,
+    conversationId: string,
+    content: string,
+  ): Promise<ActionChatResult> {
+    const object = await this.resolveObject(auth, content, this.queryPreferred(content));
+    if (!object) {
+      return this.reply(
+        conversationId,
+        '请说明要统计哪类数据，例如“今天 A 线合格多少、不良多少”或“本月报销多少笔”。',
+      );
+    }
+    const detail = await this.meta.getObject(auth, object.code);
+    const schema = detail.schema as FormSchema;
+    const fieldCodes = new Set(schema.fields.map((field) => field.code));
+    const metrics: Array<{ op: 'count' | 'sum'; field?: string }> = [];
+    if (fieldCodes.has('good_qty')) metrics.push({ op: 'sum', field: 'good_qty' });
+    if (fieldCodes.has('defect_qty')) metrics.push({ op: 'sum', field: 'defect_qty' });
+    if (metrics.length === 0) metrics.push({ op: 'count' });
+
+    const conditions: Array<Record<string, unknown>> = [];
+    const line = extractLine(content);
+    if (line && fieldCodes.has('line')) conditions.push({ field: 'line', op: 'eq', value: line });
+    const dateField = ['report_date', 'apply_date', 'expense_date', 'created_at'].find((code) =>
+      fieldCodes.has(code),
+    );
+    const date = extractDate(content);
+    const dateRange = date && dateField ? { field: dateField, from: date, to: date } : undefined;
+
+    const result = await this.reports.query(auth, {
+      objectCode: object.code,
+      dimensions: [],
+      metrics: metrics as never,
+      ...(conditions.length > 0 ? { filterAst: { logic: 'and', conditions } } : {}),
+      ...(dateRange ? { dateRange } : {}),
+      limit: 100,
+    });
+    if (result.rowCount === 0 || !result.rows[0]) {
+      return this.reply(conversationId, `没有查到符合条件「${object.name}」数据。`);
+    }
+    const row = result.rows[0];
+    const parts = result.columns
+      .filter((column) => column.kind === 'metric')
+      .map((column) => `${column.label} ${String(row[column.key] ?? 0)}`);
+    return this.reply(
+      conversationId,
+      `${date ? `${date} ` : ''}${line ? `${line} ` : ''}「${object.name}」${parts.join('，')}。`,
+      {
+        type: 'task_result',
+        action: 'query',
+        objectCode: object.code,
+        metrics: result.columns.filter((column) => column.kind === 'metric'),
+        row,
+      },
+    );
+  }
+
+  private queryPreferred(content: string): string[] {
+    if (/合格|不良|产量|报工/.test(content)) return ['mfg_production_report'];
+    if (/工单/.test(content)) return ['mfg_work_order'];
+    if (/报销/.test(content)) return ['office_expense'];
+    return [];
+  }
+
+  private async handleHelp(conversationId: string): Promise<ActionChatResult> {
+    return this.reply(
+      conversationId,
+      [
+        '我是办事智能体，可以直接帮你：',
+        '1. 一句话报工：例如“A 线工单 0312 今天合格 480、不良 6 划伤”。',
+        '2. 一句话发单：例如“报销昨天打车去机场 86 元”“请假 2 天”。',
+        '3. 查进度：例如“我的报销到哪了”。',
+        '4. 对话问数：例如“今天 A 线合格多少、不良多少”。',
+        '5. 一句话审批：例如“同意”“驳回 价格超预算”。',
+        '涉及写入的操作都会先生成草稿，确认后才落库。',
+      ].join('\n'),
+    );
+  }
+
+  private async reply(
+    conversationId: string,
+    answer: string,
+    card?: ActionCard,
+  ): Promise<ActionChatResult> {
+    const message = await this.repository.appendMessage({
+      conversationId,
+      role: 'assistant',
+      content: answer,
+      cardJson: card ?? null,
+    });
+    return {
+      messageId: message.id,
+      answer,
+      citations: [],
+      usage: null,
+      degraded: false,
+      guardHits: { invalidCitations: [], redactedTitles: [] },
+      ...(card ? { card } : {}),
+    };
+  }
+
+  private async resolveObject(
+    auth: AuthContext,
+    content: string,
+    preferred: string[],
+  ): Promise<ObjectSummary | null> {
+    const listed = await this.meta.listObjects(auth, false);
+    const objects = listed.items as ObjectSummary[];
+    const scored = objects
+      .map((object) => {
+        let score = 0;
+        if (preferred.includes(object.code)) score += 100;
+        if (content.includes(object.name)) score += 40;
+        if (content.includes(object.code)) score += 30;
+        for (const alias of aliasForObject(object.code)) {
+          if (content.includes(alias)) score += 50;
+        }
+        return { object, score };
+      })
+      .filter((item) => item.score > 0)
+      .sort((left, right) => right.score - left.score);
+    return scored[0]?.object ?? null;
+  }
+
+  private async primaryOrgId(auth: AuthContext): Promise<string | null> {
+    const plan = await this.iam.getDataScopePlan(auth.tenant.id, auth.user.id, '*');
+    return (
+      plan.access.employments.find((employment) => employment.isPrimary)?.orgUnitId ??
+      plan.access.employments[0]?.orgUnitId ??
+      null
+    );
+  }
+}

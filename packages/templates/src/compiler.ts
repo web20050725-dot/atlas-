@@ -377,9 +377,16 @@ function filterObjectSchema(
   const rules = (schema.rules ?? [])
     .filter((rule) => matchesWhen(rule.when as TemplateWhen | undefined, params))
     .map((rule) => {
-      const { when: _when, ...rest } = rule;
-      return substitute(rest, params) as Record<string, unknown>;
-    });
+      const { when, ...rest } = rule;
+      const compiled = substitute(rest, params) as Record<string, unknown>;
+      // 模板规则的 when 既可能是模板参数门控（param/all/any/not），也可能是
+      // 运行时条件 AST（field/op/value）。后者必须原样保留，否则表单规则会失效。
+      if (when && typeof when === 'object' && 'field' in when) {
+        compiled.when = substitute(when, params);
+      }
+      return compiled;
+    })
+    .filter((rule) => rule.when !== undefined);
   return {
     ...(substitute(schema, params) as TemplateObjectSchema),
     fields,

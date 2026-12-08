@@ -264,6 +264,12 @@ function validateFieldConfig(
       issue(key, '必须是正整数');
     }
   };
+  const nonNegativeInt = (key: string): void => {
+    const value = config[key];
+    if (value !== undefined && (!Number.isInteger(value) || (value as number) < 0)) {
+      issue(key, '必须是非负整数');
+    }
+  };
   const finiteNumber = (key: string): void => {
     const value = config[key];
     if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
@@ -290,7 +296,7 @@ function validateFieldConfig(
     }
   }
   if (type === 'number' || type === 'money' || type === 'percent') {
-    positiveInt('precision');
+    nonNegativeInt('precision');
     if (typeof config.precision === 'number' && config.precision > 10) {
       issue('precision', '不能超过 10 位');
     }
@@ -378,7 +384,7 @@ function validateFieldConfig(
     ) {
       issue('resultType', '结果类型不合法');
     }
-    positiveInt('precision');
+    nonNegativeInt('precision');
   }
   if (type === 'rollup') {
     if (typeof config.subtableCode !== 'string' || !config.subtableCode) {

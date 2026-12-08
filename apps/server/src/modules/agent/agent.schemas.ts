@@ -7,6 +7,8 @@ export const conversationCreateSchema = z.object({
 });
 export type ConversationCreateDto = z.infer<typeof conversationCreateSchema>;
 
+export const actionDraftIdSchema = z.string().uuid('草稿 ID 格式不合法');
+
 export const conversationChatSchema = z.object({
   content: z.string().trim().min(1, '消息不能为空').max(2_000),
   focus: z.record(z.unknown()).optional(),

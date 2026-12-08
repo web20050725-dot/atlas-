@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前进入 **M4 · 智能体闭环**，WP-01 ~ WP-15、WP-17、WP-18、WP-20 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道、React 通用组件库与电脑端网页应用首版，以及模型网关与知识库问答智能体。
+企业 / 工厂一体化可配置管理平台。当前进入 **M4 · 智能体闭环**，WP-01 ~ WP-15、WP-17、WP-18、WP-20、WP-21 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道、React 通用组件库与电脑端网页应用首版，以及模型网关与知识库问答智能体、对话办事智能体。
 
 ## 技术栈
 
@@ -74,6 +74,16 @@ pnpm dev
 - 未命中闭环：检索为空不编造，写入 `kb_missed_queries`；管理员可查询并按「已处理」收口。
 - 接口：`GET/POST /api/v1/kb/documents`、`DELETE /api/v1/kb/documents/:id`、`GET/PATCH /api/v1/kb/missed-queries`、`POST /api/v1/agent/conversations`、`GET /api/v1/agent/conversations/:id/messages`、`POST /api/v1/agent/conversations/:id/chat`（默认 SSE，`meta`/`delta`/`done`；`Accept: application/json` 返回 JSON）、`GET /api/v1/agent/usage`、`GET/PUT /api/v1/system/settings/model`、`POST /api/v1/system/settings/model/test`。
 - 测试：新增 5 个测试文件 19 项，覆盖 SEC-T04 无权不泄露并审计、授权引用与越界删除、受限标题脱敏、OPS-T03 抽取式降级、OPS-T04 1024→1536 维平滑切换与重嵌入后向量命中；服务端 130 项、全仓 260 项通过。
+
+## 对话办事智能体（WP-21）
+
+- 意图路由：`agent.action.router.ts` 先识别「同意 / 驳回」高风险动作，再识别报工、进度、问数、发单与能力说明；不把意图分类交给模型，避免分类漂移。
+- 实体抽取：支持今天/昨天/前天与月日日期、产线、工单号、合格/不良数量、不良原因、费用金额、请假天数；报工按工单号复用 `RecordService.query` 匹配真实工单，匹配不到时在卡片提示「关联工单」缺失。
+- 先确认后写入：写入类动作落 `agent_action_drafts`（迁移 `0005-agent-action-drafts.sql`），15 分钟有效；`POST /api/v1/agent/action-drafts/:id/confirm` 或对话回复「确认」后才调用 `RecordService.create`，重复确认 409、过期 410。
+- 查询与审批：进度复用 `RecordService.query/getDetail`，问数复用 `ReportService.query`（指标、筛选、日期范围），均强制当前用户数据范围；审批先 `FlowService.listTasks` 校验待办所有权，再调用 `approve/reject`，驳回默认退回发起人。
+- 附带修复：`form-core` 允许 `precision: 0`（整数数量字段）；模板编译器保留运行时规则 `when`，修复 `office_expense` 等模板对象模式校验失败、无法建单的问题。
+- 接口：`POST /api/v1/agent/conversations`（`mode='action'`）、`POST /api/v1/agent/conversations/:id/chat`、`POST /api/v1/agent/action-drafts/:id/confirm`。
+- 测试：新增 `wp21.action.integration.test.ts` 6 项与路由/抽取 9 项单测，覆盖报工草稿与 HTTP 确认、重复确认、过期、真实聚合、报销明细、无待办审批。
 
 ## 组织与人员基线
 
@@ -158,7 +168,7 @@ pnpm test
 pnpm build
 ```
 
-四个命令必须全部通过；当前全仓 207 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
+四个命令必须全部通过；当前全仓 275 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
 
 ## 约定
 

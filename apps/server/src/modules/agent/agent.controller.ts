@@ -11,6 +11,7 @@ import {
   Res,
 } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import { CurrentAuth } from '../../common/auth/current-auth.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import type { AuthContext } from '../auth/auth.types';
@@ -18,10 +19,13 @@ import {
   conversationChatSchema,
   conversationCreateSchema,
   usageQuerySchema,
+  actionDraftIdSchema,
   type ConversationChatDto,
   type ConversationCreateDto,
   type UsageQueryDto,
 } from './agent.schemas';
+import { ActionService } from './action.service';
+import { AgentRepository } from './agent.repository';
 import { QaService } from './qa.service';
 
 function sse(reply: FastifyReply, event: string, data: unknown): void {
@@ -30,7 +34,11 @@ function sse(reply: FastifyReply, event: string, data: unknown): void {
 
 @Controller('agent')
 export class AgentController {
-  constructor(@Inject(QaService) private readonly qa: QaService) {}
+  constructor(
+    @Inject(QaService) private readonly qa: QaService,
+    @Inject(ActionService) private readonly action: ActionService,
+    @Inject(AgentRepository) private readonly conversations: AgentRepository,
+  ) {}
 
   @Post('conversations')
   @HttpCode(201)
@@ -54,7 +62,18 @@ export class AgentController {
     @Req() request: FastifyRequest,
     @Res() reply: FastifyReply,
   ) {
-    const result = await this.qa.chat(auth, id, body);
+    const conversation = await this.conversations.findConversation(
+      auth.tenant.id,
+      auth.user.id,
+      id,
+    );
+    if (!conversation) {
+      throw new AppException(ERROR_CODES.NOT_FOUND, '会话不存在', 404);
+    }
+    const result =
+      conversation.mode === 'action'
+        ? await this.action.chat(auth, id, body)
+        : await this.qa.chat(auth, id, body);
     const accept = request.headers.accept ?? '';
     if (accept.includes('application/json')) {
       return reply.send(result);
@@ -71,6 +90,15 @@ export class AgentController {
     sse(reply, 'done', result);
     reply.raw.end();
     return reply;
+  }
+
+  @Post('action-drafts/:id/confirm')
+  @HttpCode(200)
+  async confirmActionDraft(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', new ZodValidationPipe(actionDraftIdSchema)) id: string,
+  ) {
+    return this.action.confirmDraft(auth, id);
   }
 
   @Get('usage')
