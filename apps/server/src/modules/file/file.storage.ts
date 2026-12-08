@@ -4,9 +4,16 @@ import { env } from '../../common/config/env';
 
 export const FILE_STORAGE = Symbol('FILE_STORAGE');
 
+export interface StoredObject {
+  key: string;
+  size: number;
+  contentType: string;
+}
+
 export interface FileStorage {
   put(bucket: string, objectKey: string, body: Buffer, contentType: string): Promise<void>;
   get(bucket: string, objectKey: string): Promise<Buffer>;
+  list(bucket: string): Promise<StoredObject[]>;
 }
 
 function objectId(bucket: string, objectKey: string): string {
@@ -71,6 +78,20 @@ export class MinioFileStorage implements FileStorage {
     }
     return Buffer.concat(chunks);
   }
+
+  async list(bucket: string): Promise<StoredObject[]> {
+    const stream = this.client.listObjectsV2(bucket, '', true);
+    const objects: StoredObject[] = [];
+    for await (const item of stream) {
+      if (!item.name) continue;
+      objects.push({
+        key: item.name,
+        size: item.size,
+        contentType: item.metaData?.['content-type'] ?? 'application/octet-stream',
+      });
+    }
+    return objects;
+  }
 }
 
 /** 本地开发与测试在未配置 S3 时使用；重启后对象丢失，不代表生产可用。 */
@@ -87,6 +108,17 @@ export class InMemoryFileStorage implements FileStorage {
       throw new Error(`对象不存在：${objectId(bucket, objectKey)}`);
     }
     return Buffer.from(value);
+  }
+
+  async list(bucket: string): Promise<StoredObject[]> {
+    const prefix = `${bucket}/`;
+    return [...this.objects.entries()]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([key, value]) => ({
+        key: key.slice(prefix.length),
+        size: value.length,
+        contentType: 'application/octet-stream',
+      }));
   }
 }
 

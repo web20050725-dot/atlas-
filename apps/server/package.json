@@ -12,7 +12,8 @@
     "test": "vitest run",
     "db:migrate": "node drizzle/migrate.mjs",
     "db:generate": "drizzle-kit generate",
-    "db:push": "drizzle-kit push"
+    "db:push": "drizzle-kit push",
+    "license:issue": "node scripts/license-issue.mjs"
   },
   "dependencies": {
     "@atlas/card": "workspace:^",

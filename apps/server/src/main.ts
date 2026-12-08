@@ -10,23 +10,6 @@ import { EnvelopeInterceptor } from './common/interceptors/envelope.interceptor'
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe';
 import { resolveTraceId } from './common/trace/trace-id';
 
-interface TraceRequest {
-  headers: Record<string, string | string[] | undefined>;
-  id?: string;
-  traceId?: string;
-}
-
-interface TraceReply {
-  header(name: string, value: string): unknown;
-}
-
-interface TraceFastify {
-  addHook(
-    name: 'onRequest',
-    hook: (request: TraceRequest, reply: TraceReply, done: () => void) => void,
-  ): void;
-}
-
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
@@ -36,7 +19,16 @@ async function bootstrap(): Promise<void> {
     limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 10 },
   });
 
-  const fastify = app.getHttpAdapter().getInstance() as unknown as TraceFastify;
+  const fastify = app.getHttpAdapter().getInstance();
+  // 在线升级分片走独立 application/octet-stream 通道，单请求上限 8 MB；
+  // 常规上传仍由 @fastify/multipart 的 20 MB 限制控制。
+  fastify.addContentTypeParser(
+    'application/octet-stream',
+    { parseAs: 'buffer', bodyLimit: 9 * 1024 * 1024 },
+    (_request, body, done) => {
+      done(null, body);
+    },
+  );
   fastify.addHook('onRequest', (request, reply, done) => {
     const raw = request.headers['x-trace-id'];
     const incoming = Array.isArray(raw) ? raw[0] : raw;

@@ -24,6 +24,7 @@ import { AuditService } from '../audit/audit.service';
 import { IamService } from '../iam/iam.service';
 import { MetaRepository } from '../meta/meta.repository';
 import { PermissionCacheService } from '../../common/security/permission-cache.service';
+import { LicenseService } from '../system/license.service';
 import { RecordRepository } from './record.repository';
 import { FlowService } from '../flow/flow.service';
 import {
@@ -105,6 +106,7 @@ export class RecordService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(PermissionCacheService) private readonly cache: PermissionCacheService,
     @Inject(forwardRef(() => FlowService)) private readonly flow: FlowService,
+    @Inject(LicenseService) private readonly licenses: LicenseService,
   ) {}
 
   async query(auth: AuthContext, objectCode: string, input: RecordQueryInput) {
@@ -152,6 +154,7 @@ export class RecordService {
     objectCode: string,
     input: RecordCreateInput,
   ): Promise<RecordView> {
+    await this.licenses.assertWriteAllowed(auth.tenant.id);
     const { object, schema } = await this.loadObject(auth, objectCode);
     this.assertPermission(auth, object, 'create');
     if (object.status !== 'active') {

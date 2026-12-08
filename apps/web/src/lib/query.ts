@@ -44,6 +44,11 @@ export const queryKeys = {
     settings: ['system', 'settings'] as const,
     agents: ['system', 'agents'] as const,
     bootstrap: ['system', 'bootstrap'] as const,
+    license: ['system', 'license'] as const,
+    metrics: ['system', 'metrics'] as const,
+    backups: ['system', 'backups'] as const,
+    version: ['system', 'version'] as const,
+    upgradeJob: (id: string) => ['system', 'upgrade-job', id] as const,
   },
   h5: (token: string) => ['h5', token] as const,
 } as const;

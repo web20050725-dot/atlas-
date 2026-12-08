@@ -312,6 +312,12 @@ const atomicOpSchemas = [
     code: codeSchema,
   }),
   z.object({
+    op: z.literal('system.settings.update'),
+    category: z.literal('backup'),
+    key: z.literal('config'),
+    value: z.record(z.unknown()).nullable(),
+  }),
+  z.object({
     op: z.literal('plugin.enable'),
     code: codeSchema,
     name: z.string().trim().min(1).max(200),

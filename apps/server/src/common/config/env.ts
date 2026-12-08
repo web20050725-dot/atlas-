@@ -32,6 +32,14 @@ const envSchema = z.object({
   ATLAS_PUBLIC_BASE_URL: z.string().url().default('http://localhost:3000'),
   /** H5 详情页基地址；短链解析成功后跳转至此。 */
   ATLAS_H5_BASE_URL: z.string().url().default('http://localhost:5174/m'),
+  /** 备份归档目录；默认 ./data/backups，生产应放在独立数据盘。 */
+  ATLAS_BACKUP_DIR: z.string().min(1).optional(),
+  /** 在线升级包暂存目录；只允许 atlas-upgrader 读取，不进入业务桶。 */
+  ATLAS_UPGRADE_DIR: z.string().min(1).optional(),
+  /** 宿主机升级代理 Unix Socket；严禁通过 docker.sock 直连。 */
+  ATLAS_UPGRADER_SOCKET: z.string().min(1).default('/run/atlas-upgrader.sock'),
+  /** 升级包 Ed25519 公钥；缺省使用 Atlas 官方公钥。 */
+  ATLAS_UPGRADE_PUBLIC_KEY: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

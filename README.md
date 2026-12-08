@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前进入 **M5 · 交付、强化与移动端收尾**，WP-01 ~ WP-15、WP-17、WP-18、WP-20、WP-21、WP-22、WP-23、WP-24 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道、React 通用组件库与电脑端网页应用首版，以及模型网关与知识库问答智能体、对话办事智能体、对话式配置智能体、智能体电脑端交互/配置工作台/OpenClaw 统一路由，和插件框架/库存台账插件。
+企业 / 工厂一体化可配置管理平台。当前进入 **M5 · 交付、强化与移动端收尾**，WP-01 ~ WP-15、WP-17、WP-18、WP-20、WP-21、WP-22、WP-23、WP-24、WP-25 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道、React 通用组件库与电脑端网页应用首版，以及模型网关与知识库问答智能体、对话办事智能体、对话式配置智能体、智能体电脑端交互/配置工作台/OpenClaw 统一路由，插件框架/库存台账插件，以及授权、备份恢复、在线升级与系统监控。
 
 ## 技术栈
 
@@ -56,7 +56,7 @@ pnpm dev
 
 ## 电脑端网页应用（WP-18）
 
-- 已交付：登录 / 首次安装向导 / 首登强制改密、工作台、待办列表与详情、OpenClaw H5 详情、组织树、人员导入、角色权限矩阵、元数据对象、表单设计器、流程设计器、自动化规则、模板中心、智能体中心、系统设置、配置版本发布/撤回、通道与绑定。
+- 已交付：登录 / 首次安装向导 / 首登强制改密、工作台、待办列表与详情、OpenClaw H5 详情、组织树、人员导入、角色权限矩阵、元数据对象、表单设计器、流程设计器、自动化规则、模板中心、智能体中心、系统设置、运行监控与运维、配置版本发布/撤回、通道与绑定。
 - 演示入口：`pnpm --filter @atlas/web dev`，访问 `http://localhost:5173`；MSW 演示账号 `admin` / `atlas123`，H5 演示短链 `/h5/claw-demo-token`。
 - 质量门禁：`pnpm --filter @atlas/web typecheck`、`lint`、`test`、`build`；Web 8 个测试文件 17 项通过，全仓 241 项测试通过。
 - 所有配置类写操作只调用 `POST /api/v1/config/changesets`，页面不直写配置资源；权限守卫、菜单与路由共用 `config/modules.ts` SSOT。
@@ -111,6 +111,15 @@ pnpm dev
 - 库存：`inv_balances` 按租户/仓库/物料唯一，入/出/盘点均在事务内 `FOR UPDATE` 行锁更新；`inv_ledger` 只追加并记录每次 `balance_after`，数据库应用账号仅 `SELECT/INSERT`。默认 `allowNegativeStock=false`，不足返回 409 `INV_NEGATIVE_STOCK`。
 - 自动化：`plugin.invoke` 已启用，动作输入与库存 HTTP 接口一致，统一复用 `InventoryService`，不另开写入路径。
 - 测试：`wp24.plugin.inventory.integration.test.ts` 6 项覆盖安装草稿/发布、库存流水、负库存、设置变更集、`plugin.invoke` 直接与自动化分支、停用归档；服务端 174 项、全仓 304 项测试通过。
+
+## 授权、备份、升级与监控（WP-25）
+
+- 离线授权：`licenses` 保存 Base64 授权原文、payload 与 Ed25519 签名；公钥编译在后端，导入时校验签名与可选机器指纹。未导入进入 30 天试用（30 名活跃人工员工），到期后 14 天宽限期只提醒；超期仅阻断新建记录与新增人工员工，查询/导出不锁死。人头口径固定为 `status='active' AND is_service_account=false`，开放接口服务账号不占名额。
+- 签发工具：`pnpm --filter @atlas/server license:issue --private-key <pem> --customer <名称> --max-users <人数> --modules factory,plugin_inventory --expires 2027-12-31T23:59:59+08:00`；私钥只放签发机，不进入仓库或运行环境。
+- 备份：`BackupService` 用 `pg_dump --format=custom --compress=6` 生成 `atlas.dump`，配置 MinIO 时逐对象导出到 `objects/`，写入 `manifest.json`（含数据库与每个对象的 SHA-256、应用版本、最新迁移）后打包为 `atlas-backup-YYYYMMDD-HHMMSS-*.tar.gz`；worker 每日按租户时区扫描，默认 03:00、保留 14 份，计划与保留份数通过 `system.settings.update` 变更集调整，不直写配置；恢复需当前管理员密码二次确认，先校验归档、dump 与全部 MinIO 对象的 SHA-256，再调用 `pg_restore` 并回写对象。OpenClaw 状态目录与 `ATLAS_MASTER_KEY` 不进入普通备份。
+- 在线升级：`POST /system/upgrade/uploads` 创建分片会话，`PUT /system/upgrade/uploads/:uploadId/:partNo` 以 `application/octet-stream` 上传，单片上限 8 MB、整包上限 4 GB；complete 合并后必须同时通过 SHA-256 与 Ed25519 签名（签名对象为 SHA-256 十六进制字符串），未验签不落任务。apply 只把任务交给宿主机 `atlas-upgrader` Unix Socket，严格不挂 `docker.sock`；进度由 `upgrade_jobs` 与代理状态文件同步。
+- 监控：`GET /system/metrics` 汇总在线会话、BullMQ 队列积压、24h 错误审计、磁盘余量、最近备份、通道状态与授权状态；`POST /system/diagnostics/export` 导出不含业务数据、密钥、IP 和请求正文的脱敏 JSON 诊断包。电脑端 `/system/ops` 提供授权导入、备份/恢复、升级上传与任务轮询。
+- 测试：`wp25.system.operations.integration.test.ts` 11 项覆盖试用与人工/服务账号人头、签名篡改、宽限期/超期、备份归档与恢复二次校验、MinIO 对象归档、备份计划变更集、升级分片合并与验签、错误签名拒绝、监控指标和诊断脱敏；服务端 185 项、全仓 315 项测试通过。截图 `docs/screenshots/14-system-ops.png`。
 
 ## 组织与人员基线
 
@@ -195,7 +204,7 @@ pnpm test
 pnpm build
 ```
 
-四个命令必须全部通过；当前全仓 304 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
+四个命令必须全部通过；当前全仓 315 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
 
 ## 约定
 

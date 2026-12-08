@@ -581,6 +581,157 @@ export const handlers = [
     return ok(agents);
   }),
 
+  http.get('/api/v1/system/license', async () => {
+    await delay(100);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      mode: 'licensed',
+      customerName: '示例制造企业',
+      maxActiveUsers: 200,
+      activeHumanUsers: 45,
+      enabledModules: ['factory', 'plugin_inventory', 'ai_config'],
+      expiresAt: '2027-12-31T23:59:59.000Z',
+      trialEndsAt: null,
+      graceEndsAt: '2028-01-14T23:59:59.000Z',
+      daysRemaining: 389,
+      expiringSoon: false,
+      canWrite: true,
+      canAddUsers: true,
+      machineFingerprint: 'demo-fingerprint-8f3a',
+      licenseInstalledAt: '2026-01-01T00:00:00.000Z',
+    });
+  }),
+
+  http.post('/api/v1/system/license', async () => {
+    await delay(120);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      mode: 'licensed',
+      customerName: '示例制造企业',
+      maxActiveUsers: 200,
+      activeHumanUsers: 45,
+      enabledModules: ['factory', 'plugin_inventory', 'ai_config'],
+      expiresAt: '2027-12-31T23:59:59.000Z',
+      trialEndsAt: null,
+      graceEndsAt: '2028-01-14T23:59:59.000Z',
+      daysRemaining: 389,
+      expiringSoon: false,
+      canWrite: true,
+      canAddUsers: true,
+      machineFingerprint: 'demo-fingerprint-8f3a',
+      licenseInstalledAt: new Date().toISOString(),
+    });
+  }),
+
+  http.get('/api/v1/system/metrics', async () => {
+    await delay(100);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      onlineUsers: 18,
+      queueBacklog: 3,
+      queue: {
+        'domain-events.waiting': 2,
+        'domain-events.active': 1,
+        'domain-events.delayed': 1,
+        'domain-events.failed': 0,
+        'kb.waiting': 0,
+        'kb.active': 0,
+        'kb.delayed': 0,
+        'kb.failed': 0,
+      },
+      errors24h: 2,
+      disk: {
+        path: '/data/backups',
+        totalBytes: 322122547200,
+        freeBytes: 209379655680,
+        usedPercent: 35,
+      },
+      lastBackup: {
+        id: 'backup-demo-1',
+        filename: 'atlas-backup-20261208-030000-demo.tar.gz',
+        status: 'completed',
+        createdAt: '2026-12-08T03:00:00.000Z',
+      },
+      channels: [
+        { channelType: 'wechat_clawbot', status: 'active', count: 1 },
+        { channelType: 'inapp', status: 'active', count: 1 },
+      ],
+      license: {
+        mode: 'licensed',
+        maxActiveUsers: 200,
+        activeHumanUsers: 45,
+        expiresAt: '2027-12-31T23:59:59.000Z',
+        daysRemaining: 389,
+      },
+      checkedAt: new Date().toISOString(),
+    });
+  }),
+
+  http.get('/api/v1/system/backups', async () => {
+    await delay(100);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      items: [
+        {
+          id: 'backup-demo-1',
+          filename: 'atlas-backup-20261208-030000-demo.tar.gz',
+          sizeBytes: 148897792,
+          sha256: 'a'.repeat(64),
+          status: 'completed',
+          errorMessage: null,
+          createdAt: '2026-12-08T03:00:00.000Z',
+        },
+        {
+          id: 'backup-demo-2',
+          filename: 'atlas-backup-20261207-030000-demo.tar.gz',
+          sizeBytes: 146800640,
+          sha256: 'b'.repeat(64),
+          status: 'completed',
+          errorMessage: null,
+          createdAt: '2026-12-07T03:00:00.000Z',
+        },
+      ],
+    });
+  }),
+
+  http.post('/api/v1/system/backups', async () => {
+    await delay(600);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok(
+      {
+        id: 'backup-demo-new',
+        filename: 'atlas-backup-20261208-114500-demo.tar.gz',
+        sizeBytes: 149946368,
+        sha256: 'c'.repeat(64),
+        status: 'completed',
+        errorMessage: null,
+        createdAt: new Date().toISOString(),
+      },
+      201,
+    );
+  }),
+
+  http.post('/api/v1/system/backups/:id/restore', async () => {
+    await delay(500);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({ restored: true });
+  }),
+
+  http.get('/api/v1/system/version', async () => {
+    await delay(100);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      appVersion: '0.1.0',
+      nodeVersion: 'v22.10.0',
+      platform: 'linux',
+      arch: 'x64',
+      postgresVersion: 'PostgreSQL 16.4',
+      upgradeAgentSocket: '/run/atlas-upgrader.sock',
+      openclawConfigured: true,
+      checkedAt: new Date().toISOString(),
+    });
+  }),
+
   http.get('/api/v1/system/settings', async () => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });

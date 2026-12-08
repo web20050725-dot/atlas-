@@ -159,6 +159,13 @@ export const MODULES: readonly ModuleConfig[] = [
         permission: 'system:settings:read',
       },
       {
+        path: '/system/ops',
+        name: 'system-ops',
+        label: '运行监控',
+        icon: 'Activity',
+        permission: 'system:settings:read',
+      },
+      {
         path: '/system/changesets',
         name: 'system-changesets',
         label: '配置版本',
@@ -191,6 +198,7 @@ export const IMPLEMENTED_PAGES: Record<string, () => Promise<PageModule>> = {
   agent: () => import('@/features/system/pages/AgentCenterPage'),
   'studio-chat': () => import('@/features/agent/pages/StudioChatPage'),
   system: () => import('@/features/system/pages/SettingsPage'),
+  'system-ops': () => import('@/features/system/pages/SystemOpsPage'),
   'system-changesets': () => import('@/features/system/pages/ChangesetPage'),
   'system-channels': () => import('@/features/system/pages/ChannelsPage'),
 };

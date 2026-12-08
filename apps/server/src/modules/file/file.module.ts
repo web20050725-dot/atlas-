@@ -16,6 +16,6 @@ import { FILE_STORAGE, createFileStorage } from './file.storage';
       useFactory: createFileStorage,
     },
   ],
-  exports: [FileService, FileRepository],
+  exports: [FileService, FileRepository, FILE_STORAGE],
 })
 export class FileModule {}

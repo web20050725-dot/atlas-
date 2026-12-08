@@ -5,6 +5,7 @@ import { AppException, ERROR_CODES, type CurrentUser } from '@atlas/shared-types
 import type { AuthContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import { PasswordService } from '../../common/security/password.service';
+import { LicenseService } from '../system/license.service';
 import { OrgRepository, type UserSummary } from './org.repository';
 import { assertEmploymentSet, normalizeDate, pickDirectManager } from './org.domain';
 import type {
@@ -78,6 +79,7 @@ export class OrgService {
     @Inject(OrgRepository) private readonly repository: OrgRepository,
     @Inject(PasswordService) private readonly passwordService: PasswordService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(LicenseService) private readonly licenses: LicenseService,
   ) {}
 
   async listTypes(auth: AuthContext) {
@@ -147,6 +149,7 @@ export class OrgService {
 
   async createUser(auth: AuthContext, input: CreateUserInput): Promise<UserSummary> {
     this.assertPermission(auth.currentUser, PERMISSIONS.userWrite);
+    await this.licenses.assertCanAddHumanUser(auth.tenant.id);
     await this.validateEmployments(auth.tenant.id, input.employments);
     await this.validateRoles(auth.tenant.id, input.roleIds);
     this.passwordService.assertStrong(input.password, input.username);
@@ -415,6 +418,7 @@ export class OrgService {
         invalid,
       );
     }
+    await this.licenses.assertCanAddHumanUser(auth.tenant.id, rows.length);
     const password = defaultPassword ?? this.generateTemporaryPassword();
     this.passwordService.assertStrong(password, rows[0]?.username);
     const passwordHash = await this.passwordService.hash(password);

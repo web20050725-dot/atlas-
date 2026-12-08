@@ -22,6 +22,7 @@ import { tenantPlugins } from '../../common/db/schema/inventory';
 import { flowDefs } from '../../common/db/schema/flow';
 import { automations } from '../../common/db/schema/automation';
 import { dashboards } from '../../common/db/schema/report';
+import { systemSettings } from '../../common/db/schema/system';
 import { buildOrgPath, isDescendantPath, orgPathSegment } from '../org/org.domain';
 
 export type ConfigTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -1277,6 +1278,55 @@ export class ConfigExecutor {
             isScreen: old.isScreen,
             roleCodes: roleRows.map((row) => row.code),
             layout: asObject(old.layoutJson),
+          },
+        ];
+      }
+
+      case 'system.settings.update': {
+        const rows = await tx
+          .select()
+          .from(systemSettings)
+          .where(
+            and(
+              eq(systemSettings.tenantId, tenantId),
+              eq(systemSettings.category, op.category),
+              eq(systemSettings.key, op.key),
+            ),
+          )
+          .for('update')
+          .limit(1);
+        const previous = rows[0]?.valueJson ?? null;
+        if (op.value === null) {
+          await tx
+            .delete(systemSettings)
+            .where(
+              and(
+                eq(systemSettings.tenantId, tenantId),
+                eq(systemSettings.category, op.category),
+                eq(systemSettings.key, op.key),
+              ),
+            );
+        } else {
+          await tx
+            .insert(systemSettings)
+            .values({
+              tenantId,
+              category: op.category,
+              key: op.key,
+              valueJson: op.value,
+              updatedBy: null,
+            })
+            .onConflictDoUpdate({
+              target: [systemSettings.tenantId, systemSettings.category, systemSettings.key],
+              set: { valueJson: op.value, updatedAt: new Date() },
+            });
+        }
+        return [
+          {
+            op: 'system.settings.update',
+            category: op.category,
+            key: op.key,
+            value: previous === null ? null : asObject(previous),
           },
         ];
       }

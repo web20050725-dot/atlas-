@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
+  Activity,
   Blocks,
   Bot,
   Building2,
@@ -36,6 +37,7 @@ import { useUiStore } from '@/stores/ui';
 import { cn } from '@/lib/utils';
 
 const iconMap: Record<string, LucideIcon> = {
+  Activity,
   LayoutDashboard,
   Building2,
   Network,

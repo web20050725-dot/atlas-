@@ -9,6 +9,7 @@ import { AutomationService } from '@atlas/server/dist/modules/automation/automat
 import { OutboxDispatcher } from '@atlas/server/dist/modules/automation/outbox.dispatcher';
 import { NotificationService } from '@atlas/server/dist/modules/notify/notification.service';
 import { GuideService } from '@atlas/server/dist/modules/agent/guide.service';
+import { BackupService } from '@atlas/server/dist/modules/system/backup.service';
 import { BullQueueAdapter } from './bull.queue';
 import { KbWorkerAdapter } from './kb.queue';
 
@@ -28,6 +29,7 @@ export class WorkerRuntimeService implements OnApplicationBootstrap, OnApplicati
     @Inject(GuideService) private readonly guides: GuideService,
     @Inject(BullQueueAdapter) private readonly queue: BullQueueAdapter,
     @Inject(KbWorkerAdapter) private readonly kbQueue: KbWorkerAdapter,
+    @Inject(BackupService) private readonly backups: BackupService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -69,6 +71,8 @@ export class WorkerRuntimeService implements OnApplicationBootstrap, OnApplicati
       await this.automation.scanFlowTimeouts();
       const delivered = await this.notifications.deliverDue(new Date());
       if (delivered > 0) this.logger.log(`已处理 ${delivered} 条到期通知投递`);
+      const backups = await this.backups.runDue(new Date());
+      if (backups > 0) this.logger.log(`已生成 ${backups} 份自动备份`);
       if (Date.now() - this.lastGuideScan >= 6 * 60 * 60 * 1_000) {
         const suggestions = await this.guides.scanAllTenants();
         this.lastGuideScan = Date.now();
