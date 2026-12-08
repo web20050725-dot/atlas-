@@ -12,8 +12,29 @@ export const queryClient = new QueryClient({
 
 export const queryKeys = {
   me: ['me'] as const,
+  dashboard: ['dashboard'] as const,
+  tasks: (params: Record<string, unknown> = {}) => ['tasks', params] as const,
+  task: (id: string) => ['task', id] as const,
+  org: {
+    units: ['org', 'units'] as const,
+    people: (params: Record<string, unknown> = {}) => ['org', 'people', params] as const,
+    roles: ['org', 'roles'] as const,
+  },
   config: {
     all: ['config'] as const,
-    byVersion: (configVersion: number) => ['config', configVersion] as const,
+    objects: ['config', 'objects'] as const,
+    form: (code: string) => ['config', 'form', code] as const,
+    flows: ['config', 'flows'] as const,
+    flow: (code: string) => ['config', 'flow', code] as const,
+    flowDraft: (code: string) => ['config', 'flow', code, 'draft'] as const,
+    automations: ['config', 'automations'] as const,
+    templates: ['config', 'templates'] as const,
+    changesets: ['config', 'changesets'] as const,
   },
+  system: {
+    settings: ['system', 'settings'] as const,
+    agents: ['system', 'agents'] as const,
+    bootstrap: ['system', 'bootstrap'] as const,
+  },
+  h5: (token: string) => ['h5', token] as const,
 } as const;

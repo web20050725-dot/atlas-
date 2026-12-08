@@ -15,6 +15,8 @@ export const STATUS_META: Record<Status, StatusMeta> = {
   APPROVED: { label: '已通过', tone: 'success' },
   REJECTED: { label: '已驳回', tone: 'danger' },
   VOIDED: { label: '已作废', tone: 'danger' },
+  SENT: { label: '已发送', tone: 'info' },
+  FAILED: { label: '发送失败', tone: 'danger' },
 };
 
 export function getStatusMeta(status: string): StatusMeta {

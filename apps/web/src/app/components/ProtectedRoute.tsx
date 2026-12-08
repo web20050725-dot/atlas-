@@ -5,6 +5,7 @@ import { useSessionStore } from '@/stores/session';
 
 export function ProtectedRoute({ children }: { children: ReactNode }) {
   const status = useSessionStore((state) => state.status);
+  const mustChangePassword = useSessionStore((state) => state.user?.mustChangePassword);
   const location = useLocation();
 
   if (status === 'idle' || status === 'loading') {
@@ -13,6 +14,10 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
 
   if (status === 'anonymous') {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  }
+
+  if (mustChangePassword && location.pathname !== '/change-password') {
+    return <Navigate to="/change-password" replace />;
   }
 
   return children;

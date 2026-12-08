@@ -11,4 +11,7 @@ export const authApi = {
   logout(): Promise<void> {
     return http.post<void>('/auth/logout');
   },
+  changePassword(input: { currentPassword: string; newPassword: string }): Promise<CurrentUser> {
+    return http.post<CurrentUser>('/auth/change-password', input);
+  },
 };

@@ -9,18 +9,23 @@ import {
   Database,
   FileText,
   GitBranch,
+  History,
   LayoutDashboard,
   LogOut,
   Menu,
   Network,
+  Package,
+  QrCode,
   Settings,
   ShieldCheck,
   Sparkles,
   Users,
   Workflow,
+  Zap,
   type LucideIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Watermark } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
 import { MODULES } from '@/config/modules';
 import { filterModules } from '@/lib/permission';
@@ -44,6 +49,10 @@ const iconMap: Record<string, LucideIcon> = {
   Sparkles,
   Bot,
   Settings,
+  History,
+  Package,
+  QrCode,
+  Zap,
   Circle,
 };
 
@@ -68,6 +77,8 @@ export function AppLayout({ children }: AppLayoutProps) {
   const visibleModules = filterModules(MODULES, user?.permissions ?? []);
   const activeItem = visibleModules
     .flatMap((module) => module.children)
+    .slice()
+    .sort((a, b) => b.path.length - a.path.length)
     .find((item) => location.pathname.startsWith(item.path));
 
   const handleLogout = () => {
@@ -109,6 +120,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                 <NavLink
                   key={item.name}
                   to={item.path}
+                  end={item.path === '/system'}
                   className={({ isActive }) =>
                     cn(
                       'flex items-center gap-3 rounded-control px-3 py-2 text-sm transition-colors',
@@ -168,18 +180,22 @@ export function AppLayout({ children }: AppLayoutProps) {
             </Button>
             <div>
               <p className="text-sm font-medium text-ink">{activeItem?.label ?? 'Atlas'}</p>
-              <p className="text-xs text-ink-3">M1 · 底座与内核</p>
+              <p className="text-xs text-ink-3">M3 · 电脑端网页应用</p>
             </div>
           </div>
           <div className="flex items-center gap-3 text-xs text-ink-3">
-            <span className="hidden sm:inline">配置版本 v1</span>
+            <span className="hidden sm:inline">配置版本 v{user?.configVersion ?? '—'}</span>
             <span className="h-1 w-1 rounded-full bg-line" />
-            <span>WP-01 脚手架</span>
+            <span>React 18 · Vite 5</span>
           </div>
         </header>
 
         <main className="flex-1 p-4 lg:p-6">{children}</main>
       </div>
+      <Watermark
+        text={`${user?.name ?? '未登录'} / ${user?.employeeNo ?? '无工号'}`}
+        subtext="Atlas 内部资料 请勿外传"
+      />
     </div>
   );
 }

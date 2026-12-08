@@ -12,6 +12,19 @@ function SessionBootstrap() {
   const setSession = useSessionStore((state) => state.setSession);
   const clearSession = useSessionStore((state) => state.clearSession);
   const bootstrapped = useRef(false);
+  const user = useSessionStore((state) => state.user);
+  const lastConfigVersion = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (!user) return;
+    if (
+      lastConfigVersion.current !== undefined &&
+      lastConfigVersion.current !== user.configVersion
+    ) {
+      void queryClient.invalidateQueries({ queryKey: ['config'] });
+    }
+    lastConfigVersion.current = user.configVersion;
+  }, [user]);
 
   useEffect(() => {
     if (bootstrapped.current || status !== 'idle') {

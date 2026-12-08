@@ -1,4 +1,4 @@
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -30,7 +30,8 @@ export default function LoginPage() {
     mutation.mutate(values, {
       onSuccess: () => {
         toast.success('登录成功');
-        navigate('/', { replace: true });
+        const mustChange = useSessionStore.getState().user?.mustChangePassword;
+        navigate(mustChange ? '/change-password' : '/', { replace: true });
       },
       onError: (error) => {
         toast.error(error.message);
@@ -66,7 +67,7 @@ export default function LoginPage() {
         <Card className="w-full max-w-md">
           <CardHeader>
             <CardTitle className="text-xl">登录 Atlas</CardTitle>
-            <CardDescription>当前为 WP-01 脚手架，使用 MSW 演示账号进入。</CardDescription>
+            <CardDescription>账号密码登录；首次安装请先完成初始化向导。</CardDescription>
           </CardHeader>
           <CardContent>
             <form className="space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
@@ -112,9 +113,18 @@ export default function LoginPage() {
               </Button>
             </form>
 
-            <div className="mt-5 rounded-control bg-muted px-3 py-2 text-xs leading-6 text-ink-2">
-              演示账号：<span className="font-medium text-ink">admin</span> /{' '}
-              <span className="font-medium text-ink">atlas123</span>。仅用于本地 MSW，不是生产账号。
+            <div className="mt-5 space-y-2 rounded-control bg-muted px-3 py-2 text-xs leading-6 text-ink-2">
+              <p>
+                演示账号：<span className="font-medium text-ink">admin</span> /{' '}
+                <span className="font-medium text-ink">atlas123</span>。仅用于本地
+                MSW，不是生产账号。
+              </p>
+              <p>
+                首次部署？
+                <Link to="/setup" className="font-medium text-primary hover:underline">
+                  进入安装向导
+                </Link>
+              </p>
             </div>
           </CardContent>
         </Card>

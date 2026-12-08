@@ -150,6 +150,12 @@ importers:
 
   apps/web:
     dependencies:
+      '@atlas/flow-core':
+        specifier: workspace:*
+        version: link:../../packages/flow-core
+      '@atlas/form-core':
+        specifier: workspace:*
+        version: link:../../packages/form-core
       '@atlas/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types

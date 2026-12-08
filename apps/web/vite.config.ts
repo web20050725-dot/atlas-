@@ -52,13 +52,29 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), versionPlugin()],
     resolve: {
-      alias: {
-        '@atlas/shared-types': path.resolve(
-          process.cwd(),
-          '../../packages/shared-types/src/index.ts',
-        ),
-        '@': path.resolve(process.cwd(), 'src'),
-      },
+      alias: [
+        {
+          find: /^@atlas\/shared-types$/,
+          replacement: path.resolve(process.cwd(), '../../packages/shared-types/src/index.ts'),
+        },
+        {
+          find: /^@atlas\/ui-web$/,
+          replacement: path.resolve(process.cwd(), '../../packages/ui-web/src/index.ts'),
+        },
+        {
+          find: /^@atlas\/form-core$/,
+          replacement: path.resolve(process.cwd(), '../../packages/form-core/src/index.ts'),
+        },
+        {
+          find: /^@atlas\/flow-core$/,
+          replacement: path.resolve(process.cwd(), '../../packages/flow-core/src/index.ts'),
+        },
+        {
+          find: /^@atlas\/expr$/,
+          replacement: path.resolve(process.cwd(), '../../packages/expr/src/index.ts'),
+        },
+        { find: /^@\//, replacement: `${path.resolve(process.cwd(), 'src')}/` },
+      ],
     },
     server: {
       port: 5173,

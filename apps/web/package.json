@@ -13,6 +13,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@atlas/flow-core": "workspace:*",
+    "@atlas/form-core": "workspace:*",
     "@atlas/shared-types": "workspace:*",
     "@atlas/ui-web": "workspace:*",
     "@hookform/resolvers": "^3.9.1",

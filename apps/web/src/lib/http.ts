@@ -30,10 +30,22 @@ export class ApiError extends Error {
 }
 
 let unauthorizedHandler: (() => void) | null = null;
+let unauthorizedHandled = false;
 
 /** 由 Router 内的 RootLayout 注入，避免 http → store → api 的循环依赖。 */
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
+  unauthorizedHandled = false;
+}
+
+/** 401 统一收口；并发 401 只通知一次，避免重复清会话与跳转。 */
+export function notifyUnauthorized(status: number | undefined, url?: string): void {
+  if (status !== 401 || url?.includes('/auth/login') || unauthorizedHandled) return;
+  unauthorizedHandled = true;
+  unauthorizedHandler?.();
+  window.setTimeout(() => {
+    unauthorizedHandled = false;
+  }, 1_000);
 }
 
 function readCookie(name: string): string | undefined {
@@ -80,9 +92,7 @@ client.interceptors.response.use(
       payload?.traceId,
     );
 
-    if (status === 401 && !axiosError.config?.url?.includes('/auth/login')) {
-      unauthorizedHandler?.();
-    }
+    notifyUnauthorized(status, axiosError.config?.url);
 
     return Promise.reject(apiError);
   },

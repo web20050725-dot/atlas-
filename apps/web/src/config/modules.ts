@@ -32,6 +32,13 @@ export const MODULES: readonly ModuleConfig[] = [
         icon: 'LayoutDashboard',
         permission: 'workspace:dashboard:read',
       },
+      {
+        path: '/flow/tasks',
+        name: 'flow-tasks',
+        label: '我的待办',
+        icon: 'ClipboardList',
+        permission: 'flow:task:read',
+      },
     ],
   },
   {
@@ -95,12 +102,26 @@ export const MODULES: readonly ModuleConfig[] = [
         icon: 'GitBranch',
         permission: 'flow:definition:read',
       },
+    ],
+  },
+  {
+    key: 'automation',
+    label: '自动化与模板',
+    icon: 'Zap',
+    children: [
       {
-        path: '/flow/tasks',
-        name: 'flow-tasks',
-        label: '我的待办',
-        icon: 'ClipboardList',
-        permission: 'flow:task:read',
+        path: '/automation',
+        name: 'automation',
+        label: '自动化规则',
+        icon: 'Zap',
+        permission: 'automation:rule:read',
+      },
+      {
+        path: '/templates',
+        name: 'templates',
+        label: '模板中心',
+        icon: 'Package',
+        permission: 'template:read',
       },
     ],
   },
@@ -130,6 +151,20 @@ export const MODULES: readonly ModuleConfig[] = [
         icon: 'Settings',
         permission: 'system:settings:read',
       },
+      {
+        path: '/system/changesets',
+        name: 'system-changesets',
+        label: '配置版本',
+        icon: 'History',
+        permission: 'system:changeset:read',
+      },
+      {
+        path: '/system/channels',
+        name: 'system-channels',
+        label: '通道与绑定',
+        icon: 'QrCode',
+        permission: 'system:channel:read',
+      },
     ],
   },
 ];
@@ -137,6 +172,19 @@ export const MODULES: readonly ModuleConfig[] = [
 /** 已实现页面映射；未登记的菜单自动降级为 PlaceholderPage。 */
 export const IMPLEMENTED_PAGES: Record<string, () => Promise<PageModule>> = {
   dashboard: () => import('@/features/dashboard/pages/DashboardPage'),
+  'flow-tasks': () => import('@/features/workspace/pages/TaskListPage'),
+  org: () => import('@/features/org/pages/OrgPage'),
+  people: () => import('@/features/org/pages/PeoplePage'),
+  iam: () => import('@/features/org/pages/IamPage'),
+  'meta-objects': () => import('@/features/config/pages/MetaObjectsPage'),
+  'meta-forms': () => import('@/features/config/pages/FormDesignerPage'),
+  'flow-definitions': () => import('@/features/config/pages/FlowDesignerPage'),
+  automation: () => import('@/features/config/pages/AutomationPage'),
+  templates: () => import('@/features/config/pages/TemplateCenterPage'),
+  agent: () => import('@/features/system/pages/AgentCenterPage'),
+  system: () => import('@/features/system/pages/SettingsPage'),
+  'system-changesets': () => import('@/features/system/pages/ChangesetPage'),
+  'system-channels': () => import('@/features/system/pages/ChannelsPage'),
 };
 
 export function getAllNavItems(): readonly NavItemConfig[] {
