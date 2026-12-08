@@ -164,6 +164,8 @@ const atomicOpSchemas = [
     icon: z.string().max(100).optional(),
     schema: objectSchemaSchema,
     flowCode: codeSchema.optional(),
+    isPlugin: z.boolean().optional(),
+    pluginCode: codeSchema.optional(),
   }),
   z.object({
     op: z.literal('object.update'),
@@ -308,6 +310,22 @@ const atomicOpSchemas = [
   z.object({
     op: z.literal('dashboard.remove'),
     code: codeSchema,
+  }),
+  z.object({
+    op: z.literal('plugin.enable'),
+    code: codeSchema,
+    name: z.string().trim().min(1).max(200),
+    version: z.string().trim().min(1).max(50),
+    settings: z.record(z.unknown()).optional(),
+  }),
+  z.object({
+    op: z.literal('plugin.disable'),
+    code: codeSchema,
+  }),
+  z.object({
+    op: z.literal('plugin.settings.update'),
+    code: codeSchema,
+    settings: z.record(z.unknown()),
   }),
   z.object({
     op: z.literal('template.install'),

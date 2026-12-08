@@ -18,6 +18,7 @@ import {
   rolePermissions,
 } from '../../common/db/schema/iam';
 import { objectDefs, objectViews } from '../../common/db/schema/meta';
+import { tenantPlugins } from '../../common/db/schema/inventory';
 import { flowDefs } from '../../common/db/schema/flow';
 import { automations } from '../../common/db/schema/automation';
 import { dashboards } from '../../common/db/schema/report';
@@ -664,6 +665,8 @@ export class ConfigExecutor {
               icon: op.icon ?? null,
               schemaJson: schema,
               flowCode: op.flowCode ?? null,
+              isPlugin: op.isPlugin ?? false,
+              pluginCode: op.pluginCode ?? null,
               status: 'active',
               updatedAt: new Date(),
             })
@@ -678,6 +681,8 @@ export class ConfigExecutor {
           icon: op.icon ?? null,
           schemaJson: schema,
           flowCode: op.flowCode ?? null,
+          isPlugin: op.isPlugin ?? false,
+          pluginCode: op.pluginCode ?? null,
         });
         return [{ op: 'object.archive', code: op.code }];
       }
@@ -1274,6 +1279,58 @@ export class ConfigExecutor {
             layout: asObject(old.layoutJson),
           },
         ];
+      }
+
+      case 'plugin.enable': {
+        const settings = asObject(op.settings);
+        await tx
+          .insert(tenantPlugins)
+          .values({
+            tenantId,
+            code: op.code,
+            name: op.name,
+            version: op.version,
+            settingsJson: settings,
+            updatedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: [tenantPlugins.tenantId, tenantPlugins.code],
+            set: {
+              name: op.name,
+              version: op.version,
+              settingsJson: settings,
+              updatedAt: new Date(),
+            },
+          });
+        return [{ op: 'plugin.disable', code: op.code }];
+      }
+
+      case 'plugin.settings.update': {
+        const rows = await tx
+          .select()
+          .from(tenantPlugins)
+          .where(and(eq(tenantPlugins.tenantId, tenantId), eq(tenantPlugins.code, op.code)))
+          .for('update')
+          .limit(1);
+        const current = rows[0];
+        if (!current) fail(`插件未启用：${op.code}`);
+        const previous = asObject(current.settingsJson);
+        await tx
+          .update(tenantPlugins)
+          .set({ settingsJson: asObject(op.settings), updatedAt: new Date() })
+          .where(eq(tenantPlugins.id, current.id));
+        return [{ op: 'plugin.settings.update', code: op.code, settings: previous }];
+      }
+
+      case 'plugin.disable': {
+        await tx
+          .update(objectDefs)
+          .set({ status: 'archived', updatedAt: new Date() })
+          .where(and(eq(objectDefs.tenantId, tenantId), eq(objectDefs.pluginCode, op.code)));
+        await tx
+          .delete(tenantPlugins)
+          .where(and(eq(tenantPlugins.tenantId, tenantId), eq(tenantPlugins.code, op.code)));
+        return [];
       }
 
       case 'template.install':

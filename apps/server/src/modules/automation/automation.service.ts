@@ -8,6 +8,7 @@ import { runWithTenantContext } from '../../common/db/tenant-context';
 import type { AuthContext } from '../auth/auth.types';
 import { FlowService } from '../flow/flow.service';
 import { NotificationService } from '../notify/notification.service';
+import { PluginService } from '../plugin/plugin.service';
 import { RecordService } from '../record/record.service';
 import {
   AutomationRepository,
@@ -139,6 +140,7 @@ export class AutomationService {
     @Inject(RecordService) private readonly records: RecordService,
     @Inject(FlowService) private readonly flow: FlowService,
     @Inject(NotificationService) private readonly notifications: NotificationService,
+    @Inject(PluginService) private readonly plugins: PluginService,
   ) {}
 
   async list(auth: AuthContext, triggerType?: string) {
@@ -636,12 +638,13 @@ export class AutomationService {
         return { type, ...result };
       }
 
-      case 'plugin.invoke':
-        throw new AppException(
-          ERROR_CODES.AUTO_ACTION_FAILED,
-          'plugin.invoke 为 P1 插件能力，当前版本尚未启用',
-          501,
-        );
+      case 'plugin.invoke': {
+        const pluginCode = this.requiredString(action.plugin, 'plugin.invoke.plugin');
+        const actionCode = this.requiredString(action.action, 'plugin.invoke.action');
+        const input = asObject(action.input) ?? {};
+        const result = await this.plugins.executeAction(auth, pluginCode, actionCode, input);
+        return { type, plugin: pluginCode, action: actionCode, ...result };
+      }
 
       default:
         throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, `未知自动化动作：${type}`, 400);

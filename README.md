@@ -1,6 +1,6 @@
 # Atlas
 
-企业 / 工厂一体化可配置管理平台。当前进入 **M4 · 智能体闭环**，WP-01 ~ WP-15、WP-17、WP-18、WP-20、WP-21、WP-22、WP-23 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道、React 通用组件库与电脑端网页应用首版，以及模型网关与知识库问答智能体、对话办事智能体、对话式配置智能体，和智能体电脑端交互/配置工作台/OpenClaw 统一路由。
+企业 / 工厂一体化可配置管理平台。当前进入 **M5 · 交付、强化与移动端收尾**，WP-01 ~ WP-15、WP-17、WP-18、WP-20、WP-21、WP-22、WP-23、WP-24 已完成：脚手架、数据底座、条件/卡片、表单/流程/变更集、认证/审计、组织/人员、权限/配置引擎、文件、元数据/业务记录、审批流运行时、Worker/自动化、通知中心/多通道路由、报表/看板、业务模板安装/升级引擎、OpenClaw 微信扫码通道、React 通用组件库与电脑端网页应用首版，以及模型网关与知识库问答智能体、对话办事智能体、对话式配置智能体、智能体电脑端交互/配置工作台/OpenClaw 统一路由，和插件框架/库存台账插件。
 
 ## 技术栈
 
@@ -104,6 +104,14 @@ pnpm dev
 - 截图：`docs/screenshots/09-agent-center.png`、`10-studio-chat.png`、`11-agent-drawer.png`、`12-studio-changeset.png`、`13-studio-published.png`。
 - 测试：新增 `agent.channel.router.test.ts` 6 项、`agent.channel.service.test.ts` 6 项；`wp15.channel.integration.test.ts` 回归通过；`ChangesetPage.test.tsx` 改为断言 apply 接口。服务端 168 项、全仓 298 项测试通过。
 
+## 插件框架与库存台账（WP-24）
+
+- `modules/plugin` 提供 `AtlasPlugin` 注册表（`code/name/version/objects()/actions()`）与租户安装状态；库存插件 `plugins/inventory` 注册仓库档案、入库单、出库单、盘点单及 `inventory.in` / `inventory.out` / `inventory.stocktake`。
+- 安装：`POST /api/v1/plugins/plugin_inventory/install` 只生成变更集草稿（`object.create` 带 `isPlugin/pluginCode`、`plugin.enable`、必要时 `role.create`/`role.perm.set` 建 `warehouse_keeper`），必须由配置管理员 apply；设置修改走 `plugin.settings.update`，不直写表。
+- 库存：`inv_balances` 按租户/仓库/物料唯一，入/出/盘点均在事务内 `FOR UPDATE` 行锁更新；`inv_ledger` 只追加并记录每次 `balance_after`，数据库应用账号仅 `SELECT/INSERT`。默认 `allowNegativeStock=false`，不足返回 409 `INV_NEGATIVE_STOCK`。
+- 自动化：`plugin.invoke` 已启用，动作输入与库存 HTTP 接口一致，统一复用 `InventoryService`，不另开写入路径。
+- 测试：`wp24.plugin.inventory.integration.test.ts` 6 项覆盖安装草稿/发布、库存流水、负库存、设置变更集、`plugin.invoke` 直接与自动化分支、停用归档；服务端 174 项、全仓 304 项测试通过。
+
 ## 组织与人员基线
 
 - 首次初始化预置 9 种组织节点类型（集团、公司、部门、工厂、车间、产线、班组、工位、仓库）。
@@ -187,7 +195,7 @@ pnpm test
 pnpm build
 ```
 
-四个命令必须全部通过；当前全仓 298 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
+四个命令必须全部通过；当前全仓 304 项测试。`pnpm build` 会同时构建共享包、服务端、worker 与电脑端。
 
 ## 约定
 

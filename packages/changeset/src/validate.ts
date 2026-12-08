@@ -314,6 +314,9 @@ export function isHighRiskChangeset(ops: readonly AtomicOp[]): HighRiskResult {
       case 'dashboard.remove':
         reasons.push(`删除看板：${op.code}`);
         break;
+      case 'plugin.disable':
+        reasons.push(`停用插件：${op.code}`);
+        break;
       default:
         break;
     }
