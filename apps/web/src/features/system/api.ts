@@ -19,10 +19,47 @@ export const systemApi = {
     return http.get<BootstrapStatus>('/system/bootstrap-status');
   },
   bootstrap(input: BootstrapInput): Promise<{ initialized: boolean }> {
-    return http.post<{ initialized: boolean }>('/system/bootstrap', input);
+    return http.post<{ initialized: boolean }>('/system/bootstrap', {
+      companyName: input.tenantName,
+      adminName: input.adminName,
+      adminUsername: input.adminUsername,
+      adminPassword: input.adminPassword,
+    });
   },
   settings(): Promise<SystemSettings> {
-    return http.get<SystemSettings>('/system/settings');
+    // 服务端按 category 返回设置；这里聚合成设置页需要的视图模型
+    return Promise.all([
+      http
+        .get<{ category: string; values: Record<string, unknown> }>('/system/settings/general')
+        .catch(() => ({ category: 'general', values: {} as Record<string, unknown> })),
+      http
+        .get<{ schedule: string; retention: number }>('/system/settings/backup')
+        .catch(() => ({ schedule: '', retention: 0 })),
+      http.get<Record<string, unknown>>('/channels/status').catch(() => null),
+    ]).then(([general, backup, channel]) => {
+      const values = (general.values ?? {}) as Record<string, unknown>;
+      const text = (key: string, fallback: string): string => {
+        const value = values[key];
+        return typeof value === 'string' && value.length > 0 ? value : fallback;
+      };
+      return {
+        tenantName: text('tenantName', '—'),
+        edition: text('edition', '私有化版'),
+        deployment: text('deployment', 'Docker Compose'),
+        dataRetentionDays: Number(backup.retention ?? 0),
+        passwordPolicy: text('passwordPolicy', '至少 10 位，含大写、小写与数字'),
+        channels: channel
+          ? [
+              {
+                code: String(channel.channelType ?? 'wechat_clawbot'),
+                name: 'OpenClaw 微信通道',
+                enabled: Boolean(channel.enabled),
+                status: channel.connected ? '已连接' : '未连接',
+              },
+            ]
+          : [],
+      } as SystemSettings;
+    });
   },
   agents(): Promise<AgentProfile[]> {
     return http.get<AgentProfile[]>('/agent/agents');
@@ -111,6 +148,16 @@ export const operationsApi = {
   },
   backups(): Promise<{ items: BackupView[] }> {
     return http.get<{ items: BackupView[] }>('/system/backups');
+  },
+  updateBackupSettings(input: { schedule: string; retention: number }): Promise<{
+    settings: { schedule: string; retention: number };
+    changeset: { id: string; status: string };
+  }> {
+    // 备份计划走 PUT /system/settings/backup，服务端内部生成变更集，不直写配置表
+    return http.put<{
+      settings: { schedule: string; retention: number };
+      changeset: { id: string; status: string };
+    }>('/system/settings/backup', input);
   },
   createBackup(): Promise<BackupView> {
     return http.post<BackupView>('/system/backups', {});

@@ -105,6 +105,13 @@ export async function request<T>(config: AxiosRequestConfig): Promise<T> {
   return isApiSuccess<T>(body) ? body.data : (body as T);
 }
 
+/** 兼容列表接口的两种返回：裸数组或 `{ items: [...] }`。 */
+export function asList<T>(value: T[] | { items?: T[] } | null | undefined): T[] {
+  if (Array.isArray(value)) return value;
+  if (value && Array.isArray(value.items)) return value.items;
+  return [];
+}
+
 export const http = {
   get<T>(url: string, config?: Omit<AxiosRequestConfig, 'url' | 'method'>): Promise<T> {
     return request<T>({ ...config, method: 'GET', url });

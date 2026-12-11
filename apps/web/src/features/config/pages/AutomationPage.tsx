@@ -26,7 +26,7 @@ export default function AutomationPage() {
           {
             type: 'update',
             resource: 'automation.rule',
-            payload: { id: rule.id, enabled: !rule.enabled },
+            payload: { code: rule.code, enabled: !rule.enabled },
           },
         ],
         autoApply: false,

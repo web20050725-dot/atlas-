@@ -32,7 +32,8 @@ export default function FormDesignerPage() {
   const form = useQuery({
     queryKey: queryKeys.config.form(selected),
     queryFn: () => configApi.form(selected),
-    enabled: Boolean(selected),
+    // 表单列表接口尚未实现时不要盲请求详情，避免每页两个 404
+    enabled: (forms.data?.length ?? 0) > 0 && Boolean(selected),
   });
 
   useEffect(() => {

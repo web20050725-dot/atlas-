@@ -33,13 +33,18 @@ export default function FlowDesignerPage() {
   const definition = useQuery({
     queryKey: queryKeys.config.flow(selected),
     queryFn: () => configApi.flow(selected),
-    enabled: Boolean(selected),
+    // 只有流程确实存在时才请求定义，避免空数据时打 404
+    enabled:
+      Boolean(selected) && Boolean(flows.data?.some((flow) => flow.code === selected)),
   });
   const draft = useQuery({
     queryKey: queryKeys.config.flowDraft(selected),
     queryFn: () => configApi.flowDraft(selected),
-    enabled: Boolean(selected),
+    enabled:
+      Boolean(selected) && Boolean(flows.data?.some((flow) => flow.code === selected)),
   });
+
+  const flowSummary = flows.data?.find((flow) => flow.code === selected);
 
   const save = useMutation({
     mutationFn: () =>
@@ -49,7 +54,12 @@ export default function FlowDesignerPage() {
           {
             type: 'update',
             resource: 'flow.definition',
-            payload: { code: selected, version: flowVersion + 1 },
+            payload: {
+              code: selected,
+              name: flowSummary?.name ?? selected,
+              objectCode: flowSummary?.objectCode ?? '',
+              definition: draft.data,
+            },
           },
         ],
         autoApply: false,
@@ -69,7 +79,10 @@ export default function FlowDesignerPage() {
         title="流程定义"
         description="线上版本只读，草稿版本可编辑；保存草稿生成变更集，发布后线上版本递增。"
         actions={
-          <Button disabled={!draft.data || save.isPending} onClick={() => save.mutate()}>
+          <Button
+            disabled={!draft.data || !flowSummary?.objectCode || save.isPending}
+            onClick={() => save.mutate()}
+          >
             <Save className="h-4 w-4" /> {save.isPending ? '正在生成…' : '保存草稿变更集'}
           </Button>
         }

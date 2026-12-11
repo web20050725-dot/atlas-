@@ -35,6 +35,7 @@ export default function SetupPage() {
   const bootstrap = useMutation({
     mutationFn: async () => {
       await systemApi.bootstrap(form);
+      await authApi.login({ username: form.adminUsername, password: form.adminPassword });
       const user = await authApi.me();
       return user;
     },

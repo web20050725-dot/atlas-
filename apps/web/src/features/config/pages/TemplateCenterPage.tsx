@@ -22,17 +22,9 @@ export default function TemplateCenterPage() {
 
   const install = useMutation({
     mutationFn: (template: TemplatePackage) =>
-      configApi.createChangeset({
-        title: `${template.installed ? '升级' : '安装'}模板 ${template.name}`,
-        operations: [
-          {
-            type: 'install',
-            resource: 'template.package',
-            payload: { code: template.code, version: template.version },
-          },
-        ],
-        autoApply: false,
-      }),
+      template.installed
+        ? configApi.upgradeTemplate(template.code)
+        : configApi.installTemplate(template.code),
     onSuccess: (result, template) => {
       setOverrides((prev) => ({ ...prev, [template.id]: !template.installed }));
       toast.success(`变更集 ${result.id} 已创建，配置管理员发布后生效`);

@@ -5,8 +5,7 @@ import { StatusTag } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
-import { configApi } from '@/features/config/api';
-import { systemApi } from '@/features/system/api';
+import { operationsApi, systemApi } from '@/features/system/api';
 import { queryKeys } from '@/lib/query';
 import { useSessionStore } from '@/stores/session';
 
@@ -17,19 +16,12 @@ export default function SettingsPage() {
 
   const save = useMutation({
     mutationFn: () =>
-      configApi.createChangeset({
-        title: '系统设置：调整数据保留策略',
-        operations: [
-          {
-            type: 'update',
-            resource: 'system.settings',
-            payload: { dataRetentionDays: 1825 },
-          },
-        ],
-        autoApply: false,
-      }),
+      // 服务端 backupSettingsSchema 限制 retention 1..365，统一按 180 天提交
+      operationsApi.updateBackupSettings({ schedule: '03:00', retention: 180 }),
     onSuccess: (result) => {
-      toast.success(`变更集 ${result.id} 已创建`);
+      toast.success(
+        `变更集 ${result.changeset?.id ?? ''} 已创建，配置管理员发布后生效`,
+      );
       void queryClient.invalidateQueries({ queryKey: queryKeys.config.changesets });
     },
     onError: (error) => toast.error(error.message),

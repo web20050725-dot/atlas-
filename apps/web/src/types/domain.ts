@@ -94,6 +94,7 @@ export interface FlowSummary {
 
 export interface AutomationRule {
   id: string;
+  code?: string;
   name: string;
   triggerType: string;
   triggerSummary: string;
@@ -117,13 +118,15 @@ export interface TemplatePackage {
 export interface ConfigChangeset {
   id: string;
   title: string;
-  source: 'ui' | 'template' | 'agent' | 'api';
+  source: 'ui' | 'template' | 'agent' | 'api' | 'rollback';
   status: 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED';
   operatorName: string;
   operations: number;
   createdAt: string;
   publishedAt?: string;
   summary: string;
+  baseVersion?: number;
+  targetVersion?: number;
 }
 
 export interface TodoTask {

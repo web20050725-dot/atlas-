@@ -1,50 +1,59 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ShieldCheck } from 'lucide-react';
+import { Loader2, ShieldCheck } from 'lucide-react';
 import { FormDrawer, StatusTag } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
 import { configApi } from '@/features/config/api';
-import { orgApi } from '@/features/org/api';
-import { MODULES } from '@/config/modules';
+import { orgApi, type IamRole } from '@/features/org/api';
 import { queryKeys } from '@/lib/query';
-import type { Role } from '@/types/domain';
-
-const dataScopeLabels: Record<string, string> = {
-  ALL: '全公司',
-  ORG: '本组织',
-  ORG_SUBTREE: '本组织及下级',
-  DEPT: '本部门',
-  DEPT_SUBTREE: '本部门及下级',
-  SELF: '仅本人',
-};
 
 export default function IamPage() {
   const queryClient = useQueryClient();
   const roles = useQuery({ queryKey: queryKeys.org.roles, queryFn: orgApi.roles });
-  const [editing, setEditing] = useState<Role | null>(null);
+  const catalog = useQuery({
+    queryKey: ['iam', 'permission-catalog'],
+    queryFn: orgApi.permissionCatalog,
+  });
+  const [editing, setEditing] = useState<IamRole | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
 
-  const permissionCatalog = useMemo(() => {
-    const fromModules = MODULES.flatMap((module) => module.children.map((item) => item.permission));
-    return Array.from(new Set([...fromModules, 'config:changeset:create', 'audit:log:read']));
-  }, []);
+  const detail = useQuery({
+    queryKey: ['iam', 'role', editing?.id],
+    queryFn: () => orgApi.roleDetail(editing!.id),
+    enabled: Boolean(editing),
+  });
+
+  const original = useMemo(
+    () => (detail.data?.permissions ?? []).filter((permission) => permission !== '*'),
+    [detail.data],
+  );
+
+  useEffect(() => {
+    if (detail.data) {
+      setSelected(original);
+    }
+  }, [detail.data, original]);
 
   const save = useMutation({
-    mutationFn: () =>
-      configApi.createChangeset({
+    mutationFn: () => {
+      const grant = selected.filter((permission) => !original.includes(permission));
+      const revoke = original.filter((permission) => !selected.includes(permission));
+      return configApi.createChangeset({
         title: `调整角色 ${editing?.name ?? ''} 的权限`,
         operations: [
           {
-            type: 'update',
-            resource: 'iam.role',
-            payload: { code: editing?.code, permissions: selected },
+            op: 'role.perm.set',
+            roleCode: editing?.code ?? '',
+            grant,
+            revoke,
           },
         ],
         autoApply: false,
-      }),
+      });
+    },
     onSuccess: (result) => {
       toast.success(`变更集 ${result.id} 已创建，等待配置管理员发布`);
       setEditing(null);
@@ -52,6 +61,9 @@ export default function IamPage() {
     },
     onError: (error) => toast.error(error.message),
   });
+
+  const permissions = catalog.data ?? [];
+  const list = roles.data ?? [];
 
   return (
     <div className="space-y-5">
@@ -65,53 +77,64 @@ export default function IamPage() {
         数据范围。服务端做最终鉴权，前端菜单与路由守卫只负责减少误操作，不能替代后端校验。
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {(roles.data ?? []).map((role) => (
-          <Card key={role.id}>
-            <CardHeader className="flex-row items-start justify-between space-y-0">
-              <div>
-                <CardTitle className="text-base">{role.name}</CardTitle>
-                <CardDescription>{role.code}</CardDescription>
-              </div>
-              <StatusTag label="启用" tone="success" />
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-ink-3">数据范围</span>
-                <span className="text-ink">
-                  {dataScopeLabels[role.dataScope] ?? role.dataScope}
-                </span>
-              </div>
-              <div>
-                <p className="mb-1 text-xs text-ink-3">权限码（{role.permissions.length}）</p>
-                <div className="flex flex-wrap gap-1">
-                  {role.permissions.slice(0, 4).map((permission) => (
-                    <code
-                      key={permission}
-                      className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-ink-2"
-                    >
-                      {permission}
-                    </code>
-                  ))}
-                  {role.permissions.length > 4 ? (
-                    <span className="text-[11px] text-ink-3">+{role.permissions.length - 4}</span>
-                  ) : null}
+      {roles.isLoading ? (
+        <div className="flex items-center gap-2 text-sm text-ink-2">
+          <Loader2 className="h-4 w-4 animate-spin" /> 正在加载角色…
+        </div>
+      ) : roles.isError ? (
+        <div className="rounded-control border border-line px-4 py-3 text-sm text-danger">
+          角色加载失败：{(roles.error as Error).message}
+        </div>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {list.map((role) => (
+            <Card key={role.id}>
+              <CardHeader className="flex-row items-start justify-between space-y-0">
+                <div>
+                  <CardTitle className="text-base">{role.name}</CardTitle>
+                  <CardDescription>{role.code}</CardDescription>
                 </div>
-              </div>
-              <Button
-                variant="outline"
-                className="w-full"
-                onClick={() => {
-                  setEditing(role);
-                  setSelected(role.permissions);
-                }}
-              >
-                <ShieldCheck className="h-4 w-4" /> 编辑权限
-              </Button>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+                <div className="flex items-center gap-1">
+                  {role.isBuiltin ? <StatusTag label="内置" tone="info" /> : null}
+                  <StatusTag
+                    label={role.status === 'active' ? '启用' : role.status}
+                    tone={role.status === 'active' ? 'success' : 'neutral'}
+                  />
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {role.description ? (
+                  <p className="text-sm leading-6 text-ink-2">{role.description}</p>
+                ) : null}
+                <div className="grid grid-cols-2 gap-2 text-sm">
+                  <div>
+                    <p className="text-xs text-ink-3">权限码</p>
+                    <p className="text-ink">
+                      {role.code === 'super_admin' ? '全部' : `${role.permissionCount} 项`}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-ink-3">已授予成员</p>
+                    <p className="text-ink">{role.assignmentCount} 人</p>
+                  </div>
+                </div>
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  disabled={role.code === 'super_admin'}
+                  title={role.code === 'super_admin' ? '超级管理员固定拥有全部权限' : undefined}
+                  onClick={() => {
+                    setSelected([]);
+                    setEditing(role);
+                  }}
+                >
+                  <ShieldCheck className="h-4 w-4" /> 编辑权限
+                </Button>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
 
       <FormDrawer
         open={Boolean(editing)}
@@ -124,36 +147,48 @@ export default function IamPage() {
             <Button variant="outline" onClick={() => setEditing(null)}>
               取消
             </Button>
-            <Button
-              disabled={save.isPending || selected.length === 0}
-              onClick={() => save.mutate()}
-            >
+            <Button disabled={save.isPending || detail.isLoading} onClick={() => save.mutate()}>
               {save.isPending ? '正在生成…' : '生成变更集'}
             </Button>
           </div>
         }
       >
-        <div className="grid gap-2 sm:grid-cols-2">
-          {permissionCatalog.map((permission) => (
-            <label
-              key={permission}
-              className="flex items-center gap-2 rounded-control border border-line px-3 py-2 text-xs"
-            >
-              <input
-                type="checkbox"
-                checked={selected.includes(permission)}
-                onChange={(event) =>
-                  setSelected((prev) =>
-                    event.target.checked
-                      ? [...prev, permission]
-                      : prev.filter((item) => item !== permission),
-                  )
-                }
-              />
-              <code className="text-ink-2">{permission}</code>
-            </label>
-          ))}
-        </div>
+        {detail.isLoading ? (
+          <div className="flex items-center gap-2 text-sm text-ink-2">
+            <Loader2 className="h-4 w-4 animate-spin" /> 正在加载角色权限…
+          </div>
+        ) : detail.isError ? (
+          <div className="text-sm text-danger">
+            权限加载失败：{(detail.error as Error).message}
+          </div>
+        ) : (
+          <>
+            <p className="mb-3 text-xs text-ink-3">
+              已选 {selected.length} / {permissions.length} 项，仅提交与当前权限的差异（grant / revoke）。
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {permissions.map((permission) => (
+                <label
+                  key={permission}
+                  className="flex items-center gap-2 rounded-control border border-line px-3 py-2 text-xs"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(permission)}
+                    onChange={(event) =>
+                      setSelected((prev) =>
+                        event.target.checked
+                          ? [...prev, permission]
+                          : prev.filter((item) => item !== permission),
+                      )
+                    }
+                  />
+                  <code className="text-ink-2">{permission}</code>
+                </label>
+              ))}
+            </div>
+          </>
+        )}
       </FormDrawer>
     </div>
   );

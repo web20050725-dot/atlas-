@@ -71,10 +71,12 @@ export class SystemService {
       return { category, values: await this.model.getSettings(auth.tenant.id) };
     }
     const items = await this.systemRepository.listCategory(auth.tenant.id, category);
-    return {
-      category,
-      values: Object.fromEntries(items.map((item) => [item.key, item.value])),
-    };
+    const values = Object.fromEntries(items.map((item) => [item.key, item.value]));
+    // 租户名称是实例身份而非可编辑键值，直接由 tenants 表补齐，前端设置页据此展示
+    if (category === 'general') {
+      values.tenantName = auth.tenant.name;
+    }
+    return { category, values };
   }
 
   async updateModelSettings(

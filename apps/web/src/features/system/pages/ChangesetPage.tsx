@@ -24,6 +24,7 @@ const sourceLabels: Record<ConfigChangeset['source'], string> = {
   template: '模板',
   agent: '智能体',
   api: 'API',
+  rollback: '回滚',
 };
 
 export default function ChangesetPage() {
@@ -47,16 +48,14 @@ export default function ChangesetPage() {
   });
 
   const rollback = useMutation({
-    mutationFn: (changeset: ConfigChangeset) =>
-      configApi.createChangeset({
-        title: `撤回变更集：${changeset.title}`,
-        operations: [
-          { type: 'rollback', resource: 'config.changeset', payload: { id: changeset.id } },
-        ],
-        autoApply: false,
-      }),
+    mutationFn: (changeset: ConfigChangeset) => {
+      if (typeof changeset.baseVersion !== 'number') {
+        throw new Error('该变更集缺少基准版本，无法生成回滚变更集');
+      }
+      return configApi.rollbackToVersion(changeset.baseVersion);
+    },
     onSuccess: (result) => {
-      toast.success(`撤回变更集 ${result.id} 已创建，待确认发布`);
+      toast.success(`回滚变更集 ${result.id} 已创建，待配置管理员发布`);
       void queryClient.invalidateQueries({ queryKey: queryKeys.config.changesets });
     },
     onError: (error) => toast.error(error.message),
@@ -113,7 +112,7 @@ export default function ChangesetPage() {
               </div>
               <p className="mt-2 text-xs leading-5 text-ink-2">{changeset.summary}</p>
               <div className="mt-2 flex flex-wrap justify-end gap-2">
-                {changeset.status !== 'APPROVED' ? (
+                {changeset.status === 'PENDING' || changeset.status === 'DRAFT' ? (
                   <Button
                     size="sm"
                     disabled={publish.isPending}
@@ -121,7 +120,7 @@ export default function ChangesetPage() {
                   >
                     <UploadCloud className="h-3.5 w-3.5" /> 发布
                   </Button>
-                ) : (
+                ) : changeset.status === 'APPROVED' ? (
                   <Button
                     size="sm"
                     variant="outline"
@@ -130,7 +129,7 @@ export default function ChangesetPage() {
                   >
                     <RotateCcw className="h-3.5 w-3.5" /> 一键撤回
                   </Button>
-                )}
+                ) : null}
               </div>
             </div>
           ))}
