@@ -20,6 +20,7 @@ export interface OrgUnit {
   type:
     | 'group'
     | 'company'
+    | 'dept'
     | 'department'
     | 'factory'
     | 'workshop'

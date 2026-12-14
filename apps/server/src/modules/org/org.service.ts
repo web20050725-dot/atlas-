@@ -91,6 +91,13 @@ export class OrgService {
     this.assertPermission(auth.currentUser, PERMISSIONS.treeRead);
     const units = await this.repository.listTree(auth.tenant.id, includeArchived);
     const byId = new Map(units.map((unit) => [unit.id, unit]));
+    const [headcountByUnit, leaderNames] = await Promise.all([
+      this.repository.countActiveEmploymentsByUnit(auth.tenant.id),
+      this.repository.listUserNamesByIds(
+        auth.tenant.id,
+        units.map((unit) => unit.leaderId).filter((id): id is string => Boolean(id)),
+      ),
+    ]);
     const nodes = units.map((unit) => ({
       id: unit.id,
       parentId: unit.parentId,
@@ -98,6 +105,8 @@ export class OrgService {
       name: unit.name,
       code: unit.code,
       leaderId: unit.leaderId,
+      leaderName: unit.leaderId ? (leaderNames.get(unit.leaderId) ?? null) : null,
+      headcount: headcountByUnit.get(unit.id) ?? 0,
       depth: unit.depth,
       sort: unit.sort,
       status: unit.status,

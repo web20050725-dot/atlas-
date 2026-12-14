@@ -26,11 +26,55 @@ export interface IamRoleDetail {
   }>;
 }
 
+const ORG_TYPE_ALIAS: Record<string, OrgUnit['type']> = {
+  department: 'dept',
+  section: 'dept',
+  division: 'dept',
+};
+
+/** 后端 org_unit_types 用 dept，历史数据里出现过 department/section，统一归一。 */
+function normalizeOrgType(value: unknown): OrgUnit['type'] {
+  const raw = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  if (!raw) return 'dept';
+  return ORG_TYPE_ALIAS[raw] ?? (raw as OrgUnit['type']);
+}
+
+function normalizeOrgStatus(value: unknown): OrgUnit['status'] {
+  return String(value ?? '').toLowerCase() === 'active' ? 'ACTIVE' : 'INACTIVE';
+}
+
+/** /org/tree 返回的是嵌套树（typeCode + children），这里拍平成页面用的扁平结构。 */
+function flattenOrgNodes(rows: Array<Record<string, any>>): OrgUnit[] {
+  const result: OrgUnit[] = [];
+  const walk = (list: Array<Record<string, any>>) => {
+    for (const row of list) {
+      if (!row) continue;
+      result.push({
+        id: String(row.id ?? ''),
+        parentId: row.parentId ? String(row.parentId) : null,
+        code: String(row.code ?? ''),
+        name: String(row.name ?? ''),
+        type: normalizeOrgType(row.type ?? row.typeCode),
+        leaderName: row.leaderName ? String(row.leaderName) : undefined,
+        headcount: Number(row.headcount ?? 0) || 0,
+        status: normalizeOrgStatus(row.status),
+      });
+      if (Array.isArray(row.children) && row.children.length) {
+        walk(row.children as Array<Record<string, any>>);
+      }
+    }
+  };
+  walk(rows);
+  return result;
+}
+
 export const orgApi = {
   units(): Promise<OrgUnit[]> {
     return http
-      .get<{ items: OrgUnit[] } | OrgUnit[]>('/org/tree')
-      .then((result) => asList(result));
+      .get<{ items: Array<Record<string, any>> } | Array<Record<string, any>>>('/org/tree')
+      .then((result) => flattenOrgNodes(asList(result)));
   },
   people(params: { keyword?: string; status?: string } = {}): Promise<Person[]> {
     return http

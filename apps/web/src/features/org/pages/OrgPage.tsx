@@ -9,13 +9,17 @@ import { queryKeys } from '@/lib/query';
 import type { OrgUnit } from '@/types/domain';
 import { cn } from '@/lib/utils';
 
-const typeMeta: Record<
-  OrgUnit['type'],
-  { label: string; icon: typeof Building2; tone: 'info' | 'success' | 'neutral' | 'warning' }
-> = {
+type OrgTypeMeta = {
+  label: string;
+  icon: typeof Building2;
+  tone: 'info' | 'success' | 'neutral' | 'warning';
+};
+
+const typeMeta: Record<string, OrgTypeMeta> = {
   group: { label: '集团', icon: Building2, tone: 'info' },
   company: { label: '公司', icon: Building2, tone: 'info' },
   factory: { label: '工厂', icon: Factory, tone: 'success' },
+  dept: { label: '部门', icon: Network, tone: 'neutral' },
   department: { label: '部门', icon: Network, tone: 'neutral' },
   workshop: { label: '车间', icon: Factory, tone: 'success' },
   line: { label: '产线', icon: Network, tone: 'neutral' },
@@ -23,6 +27,14 @@ const typeMeta: Record<
   station: { label: '工位', icon: Users, tone: 'warning' },
   warehouse: { label: '仓库', icon: Building2, tone: 'neutral' },
 };
+
+/** 未知类型兜底，避免后端新增组织类型时整页白屏。 */
+const fallbackMeta: OrgTypeMeta = { label: '组织', icon: Building2, tone: 'neutral' };
+
+function metaOf(type: string | undefined): OrgTypeMeta {
+  if (!type) return fallbackMeta;
+  return typeMeta[type] ?? fallbackMeta;
+}
 
 function OrgNode({
   node,
@@ -37,7 +49,7 @@ function OrgNode({
   selectedId: string;
   onSelect: (unit: OrgUnit) => void;
 }) {
-  const meta = typeMeta[node.type];
+  const meta = metaOf(node.type);
   const Icon = meta.icon;
   const children = units.filter((unit) => unit.parentId === node.id);
 
@@ -129,10 +141,10 @@ export default function OrgPage() {
               <div>
                 <CardTitle>{current.name}</CardTitle>
                 <CardDescription>
-                  {current.code} · 负责人 {current.leaderName}
+                  {current.code} · 负责人 {current.leaderName || '未指定'}
                 </CardDescription>
               </div>
-              <StatusTag label={typeMeta[current.type].label} tone={typeMeta[current.type].tone} />
+              <StatusTag label={metaOf(current.type).label} tone={metaOf(current.type).tone} />
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-3">
@@ -176,7 +188,7 @@ export default function OrgPage() {
               <div>
                 <h3 className="mb-2 text-sm font-medium text-ink">组织说明</h3>
                 <p className="text-sm leading-6 text-ink-2">
-                  {typeMeta[current.type].label}节点，编码 {current.code}，当前在编{' '}
+                  {metaOf(current.type).label}节点，编码 {current.code}，当前在编{' '}
                   {current.headcount} 人。 下级组织、人员任职与数据范围都以此节点为边界。
                 </p>
               </div>

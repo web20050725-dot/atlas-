@@ -1106,4 +1106,32 @@ export class OrgRepository {
       );
     return Number(rows[0]?.value ?? 0);
   }
+
+  /** 一次聚合出每个组织的在职人数，供组织树展示。 */
+  async countActiveEmploymentsByUnit(tenantId: string): Promise<Map<string, number>> {
+    const rows = await this.db
+      .select({ orgUnitId: employments.orgUnitId, value: count() })
+      .from(employments)
+      .where(and(eq(employments.tenantId, tenantId), isNull(employments.endAt)))
+      .groupBy(employments.orgUnitId);
+    const result = new Map<string, number>();
+    for (const row of rows) {
+      if (row.orgUnitId) result.set(String(row.orgUnitId), Number(row.value));
+    }
+    return result;
+  }
+
+  /** 批量取人员姓名，用于把 leaderId 渲染成负责人姓名。 */
+  async listUserNamesByIds(tenantId: string, ids: string[]): Promise<Map<string, string>> {
+    const result = new Map<string, string>();
+    if (!ids.length) return result;
+    const rows = await this.db
+      .select({ id: users.id, name: users.name })
+      .from(users)
+      .where(and(eq(users.tenantId, tenantId), inArray(users.id, ids)));
+    for (const row of rows) {
+      if (row.name) result.set(String(row.id), String(row.name));
+    }
+    return result;
+  }
 }
