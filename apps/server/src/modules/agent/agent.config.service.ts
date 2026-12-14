@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { AtomicOp } from '@atlas/changeset';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
-import { getTemplatePack, templateClosureCodes } from '@atlas/templates';
+import { getTemplatePack } from '@atlas/templates';
 import { AuditService } from '../audit/audit.service';
 import type { AuthContext } from '../auth/auth.types';
 import { ConfigService } from '../config/config.service';
@@ -239,9 +239,14 @@ export class ConfigAgentService {
       };
     }
     const answers: OnboardingAnswers = { ...onboarding.answers };
-    let step = Math.max(0, Math.min(2, onboarding.step));
+    let step = Math.max(0, Math.min(4, onboarding.step));
     if (step === 0 && answers.industry) step = 1;
-    if (step === 1 && answers.departments && answers.departments.length > 0) step = 2;
+    // 已经进入「架构确认」但没有部门信息时，回到部门问题重新收集
+    if (step === 2 && (answers.departments?.length ?? 0) === 0) step = 1;
+
+    // 规模既可能在 answers 里，也可能只写进了画像，两处都取
+    const currentScale: string | null =
+      answers.scale ?? (typeof profile.size === 'string' ? profile.size : null);
 
     if (step === 0) {
       const industry = parseIndustry(content);
@@ -282,26 +287,173 @@ export class ConfigAgentService {
       if (departments.length > 0) answers.departments = departments;
       const state: OnboardingState = { status: 'in_progress', step: 2, answers };
       const savedProfile = await this.saveOnboarding(auth, profile, state);
+      if ((answers.departments?.length ?? 0) === 0) {
+        return this.guideAnswer(
+          auth,
+          content,
+          '公司规模与主要部门/车间',
+          '还没识别到具体部门。直接说部门或车间名即可，例如「生产部、品质部、仓储部」。',
+          {
+            type: 'config_questions',
+            step: 2,
+            question: '人员规模与主要部门/车间',
+            hint: '一句话即可，例如「80人，生产部、品质部、冲压车间」。',
+            inputMode: 'text',
+            profile: savedProfile,
+          },
+        );
+      }
       return {
-        answer: `已记录${answers.scale ? ` ${answers.scale}` : ''}${answers.departments?.length ? `、${answers.departments.join('、')}` : ''}。第三问：最先想管好的 1–2 件事？回复序号，可多选：1 报销采购 / 2 生产报工 / 3 工单工时 / 4 制度问答。`,
+        answer: `先核对一下组织架构：${answers.scale ? `规模 ${answers.scale}，` : ''}部门/车间：${(answers.departments ?? [])
+          .map((name) => `${name}${isWorkshopName(name) ? '（车间）' : ''}`)
+          .join('、')}。需要补充的直接说，没问题回复「确认」，我再生成初版组织架构。`,
         card: {
-          type: 'config_questions',
-          step: 3,
-          question: '最先想管好的 1–2 件事',
-          multiple: true,
-          options: [
-            { value: '1', label: '报销采购' },
-            { value: '2', label: '生产报工' },
-            { value: '3', label: '工单工时' },
-            { value: '4', label: '制度问答' },
-          ],
+          type: 'config_org_confirm',
+          step: 2,
+          scale: answers.scale ?? currentScale,
+          departments: (answers.departments ?? []).map((name) => ({
+            name,
+            type: isWorkshopName(name) ? '车间' : '部门',
+          })),
           profile: savedProfile,
         },
       };
     }
 
-    // 只有短指令（「1」「2 3」「报销采购」）才算选定了优先事项：
-    // 带问号或整句咨询不能当成选项，否则会误触发模板安装与变更集生成。
+    // —— 先核对组织架构，确认后才生成变更集 ——
+    if (step === 2) {
+      const confirmWords = /(确认|没问题|可以|就这样|对|是的|继续|下一步|开始|好了)/;
+      if (!confirmWords.test(content)) {
+        const extra = parseDepartments(content);
+        if (extra.length > 0) {
+          const merged = Array.from(new Set([...(answers.departments ?? []), ...extra]));
+          const state: OnboardingState = {
+            status: 'in_progress',
+            step: 2,
+            answers: { ...answers, departments: merged },
+          };
+          const savedProfile = await this.saveOnboarding(auth, profile, state);
+          return {
+            answer: `已补充：${extra.join('、')}。当前组织架构：${merged
+              .map((name) => `${name}${isWorkshopName(name) ? '（车间）' : ''}`)
+              .join('、')}。还有要加的吗？没问题回复「确认」。`,
+            card: {
+              type: 'config_org_confirm',
+              step: 2,
+              scale: currentScale,
+              departments: merged.map((name) => ({
+                name,
+                type: isWorkshopName(name) ? '车间' : '部门',
+              })),
+              profile: savedProfile,
+            },
+          };
+        }
+        return this.guideAnswer(
+          auth,
+          content,
+          '核对初版组织架构（公司 / 部门 / 车间）',
+          '需要补充的直接说部门或车间名；没问题回复「确认」，我再生成初版组织架构。',
+          {
+            type: 'config_org_confirm',
+            step: 2,
+            scale: currentScale,
+            departments: (answers.departments ?? []).map((name) => ({
+              name,
+              type: isWorkshopName(name) ? '车间' : '部门',
+            })),
+          },
+        );
+      }
+
+      const industryCode = answers.industry ?? 'general';
+      const orgTemplate = TEMPLATE_BY_INDUSTRY[industryCode];
+      const orgOps = this.buildOrgOps(orgTemplate, answers.departments ?? []);
+      if (orgOps.length === 0) {
+        await this.saveOnboarding(auth, profile, { status: 'in_progress', step: 4, answers });
+        return {
+          answer: '组织架构里没有需要新建的单位。第三问：最先想管好的 1–2 件事？回复序号，可多选：1 报销采购 / 2 生产报工 / 3 工单工时 / 4 制度问答。',
+          card: priorityCard(),
+        };
+      }
+      try {
+        const created = await this.config.create(
+          auth,
+          { title: '初版组织架构', ops: orgOps },
+          'ui',
+        );
+        const id = created.changeset.id;
+        await this.saveOnboarding(auth, profile, {
+          status: 'in_progress',
+          step: 3,
+          answers,
+          orgChangesetId: id,
+        });
+        return {
+          answer: `初版组织架构已生成变更集（${orgOps.length} 个组织单位：公司/工厂、部门、车间）。发布前不生效：先到「配置版本」预览并发布，然后回复「继续」，我再接着配业务对象和审批。`,
+          card: {
+            type: 'config_org_changeset',
+            changesetId: id,
+            title: '初版组织架构',
+            unitCount: orgOps.length,
+            previewPath: `/studio/changesets/${id}`,
+          },
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return {
+          answer: `组织架构变更集没有生成成功：${message}。可以修正后回复「确认」重试。`,
+          card: { type: 'config_error', step: 2, retry: true, message, answers },
+        };
+      }
+    }
+
+    // —— 组织架构变更集已生成，等用户继续 ——
+    if (step === 3) {
+      if (/(继续|下一步|发布了|已发布|好了|可以|接着|业务)/.test(content)) {
+        const orgChangesetId = onboarding.orgChangesetId;
+        if (orgChangesetId) {
+          let orgStatus = 'applied';
+          try {
+            const orgChangeset = await this.config.getChangeset(auth, orgChangesetId);
+            orgStatus = (orgChangeset as { status?: string }).status ?? 'applied';
+          } catch {
+            // 读不到状态就按已发布往下走，避免卡住用户
+          }
+          if (orgStatus !== 'applied') {
+            return {
+              answer:
+                '初版组织架构还没发布。业务对象和审批流要挂在真实存在的部门上，先到「配置版本」页面发布这份组织架构变更集，然后回复「继续」。',
+              card: {
+                type: 'config_org_changeset',
+                changesetId: orgChangesetId,
+                title: '初版组织架构',
+                previewPath: `/studio/changesets/${orgChangesetId}`,
+              },
+            };
+          }
+        }
+        await this.saveOnboarding(auth, profile, { status: 'in_progress', step: 4, answers });
+        return {
+          answer: '第三问：最先想管好的 1–2 件事？回复序号，可多选：1 报销采购 / 2 生产报工 / 3 工单工时 / 4 制度问答。',
+          card: priorityCard(),
+        };
+      }
+      return this.guideAnswer(
+        auth,
+        content,
+        '组织架构变更集已生成，等待你在「配置版本」里发布',
+        '组织架构变更集已生成。到「配置版本」预览并发布后回复「继续」，我再配业务；想先调整架构也可以直接说。',
+        {
+          type: 'config_org_changeset',
+          changesetId: onboarding.orgChangesetId,
+          title: '初版组织架构',
+          previewPath: `/studio/changesets/${onboarding.orgChangesetId ?? ''}`,
+        },
+      );
+    }
+
+    // —— 业务重点 → 初版业务体系 ——
     const trimmedInput = content.trim();
     const looksLikeChoice = trimmedInput.length <= 16 && !/[?？吗呢吧]/.test(trimmedInput);
     const priorities = looksLikeChoice ? parsePriorities(trimmedInput) : [];
@@ -311,86 +463,58 @@ export class ConfigAgentService {
         content,
         '最先想管好的 1–2 件事（1 报销采购 / 2 生产报工 / 3 工单工时 / 4 制度问答）',
         '第三问需要至少选一项：报销采购、生产报工、工单工时、制度问答。回复 1–4 即可。',
-        {
-          type: 'config_questions',
-          step: 3,
-          question: '最先想管好的 1–2 件事',
-          multiple: true,
-          options: [
-            { value: '1', label: '报销采购' },
-            { value: '2', label: '生产报工' },
-            { value: '3', label: '工单工时' },
-            { value: '4', label: '制度问答' },
-          ],
-        },
+        priorityCard(),
       );
     }
     answers.priorities = priorities;
-    const industry = answers.industry ?? 'general';
-    const templateCode = TEMPLATE_BY_INDUSTRY[industry];
-    const extraOps = await this.buildDepartmentOps(
-      templateCode,
-      industry,
-      answers.departments ?? [],
-    );
-    const state: OnboardingState = {
-      status: 'in_progress',
-      step: 2,
-      answers,
-    };
+    const businessIndustry = answers.industry ?? 'general';
+    const businessTemplate = TEMPLATE_BY_INDUSTRY[businessIndustry];
+    const state: OnboardingState = { status: 'in_progress', step: 4, answers };
     await this.saveOnboarding(auth, profile, state);
     try {
       const installed = await this.templates.installWithExtraOps(
         auth,
-        templateCode,
+        businessTemplate,
         { params: {} },
-        extraOps,
+        [],
       );
-      const changeset = installed.changeset as { id: string; title?: string; status?: string };
+      const changeset = installed.changeset as { id: string };
       const completed: OnboardingState = {
         status: 'completed',
-        step: 3,
+        step: 4,
         answers,
         changesetId: changeset.id,
         completedAt: new Date().toISOString(),
       };
-      await this.saveOnboarding(auth, profile, completed, industry);
+      await this.saveOnboarding(auth, profile, completed, businessIndustry);
       await this.guides.syncTemplateTasks(auth, installed.guideTasks ?? []);
       const counts = await this.guideRepository.counts(auth.tenant.id);
       return {
-        answer: `初版体系已生成变更集「${changeset.title ?? templateCode}」，包含组织、角色、业务对象、审批与看板${extraOps.length > 0 ? '，以及你口述的部门/车间' : ''}。当前配置版本 v${auth.tenant.configVersion}，发布前不会生效；确认预览后点「发布」即可。`,
+        answer: '初版业务体系已生成变更集：业务对象、审批流程与看板都按你选的方向准备好了。发布前不生效，到「配置版本」预览并发布即可。',
         card: {
           type: 'config_changeset',
           changesetId: changeset.id,
-          title: changeset.title ?? templateCode,
-          templateCode,
+          title: '初版业务体系',
           source: 'template',
-          ...(extraOps.length > 0 ? { extraDepartments: extraOps.length } : {}),
           publishPath: `/api/v1/config/changesets/${changeset.id}/apply`,
           previewPath: `/studio/changesets/${changeset.id}`,
           impact: installed.impact,
           validation: installed.validation,
-          diagnosis: `空白企业从 0 到 1：先生成 ${templateCode}，并同步 ${installed.guideTasks.length} 个引导任务。`,
+          diagnosis: `按行业与业务重点生成初版业务对象与审批，同步 ${installed.guideTasks.length} 个上手任务。`,
           simulation: {
             affectedRecords: installed.impact.affectedRecords,
             runningFlows: installed.impact.runningFlows,
             affectedUsers: installed.impact.affectedUsers,
           },
-          steps: fiveSteps('定位', '按 3 问答案选择行业预设', false),
+          steps: fiveSteps('确认架构', '发布组织架构', false),
           counts,
         },
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       return {
-        answer: `初版变更集没有生成成功：${message}。答案已保留，可以修正后回复「重试生成」。`,
-        card: {
-          type: 'config_error',
-          step: 3,
-          retry: true,
-          message,
-          answers,
-        },
+        answer: `业务变更集没有生成成功：${message}。答案已保留，可以修正后回复「重试生成」。`,
+        card: { type: 'config_error', step: 4, retry: true, message, answers },
       };
     }
   }
@@ -447,15 +571,26 @@ export class ConfigAgentService {
   ): Promise<ConfigTurnResult> {
     const counts = await this.guideRepository.counts(auth.tenant.id);
     const industry = typeof profile.industry === 'string' ? profile.industry : 'not_set';
-    const focusText = focus
-      ? `当前焦点：${String(focus.type ?? '未知')}/${String(focus.code ?? '')}。`
-      : '';
+    // 只给模型业务语言，不传内部编码、焦点标识与原始 JSON
+    const industryLabel = INDUSTRY_LABEL[industry as Industry] ?? '未填写';
+    const scale = typeof profile.size === 'string' ? profile.size : '';
+    const departments = Array.isArray(profile.departments)
+      ? (profile.departments as string[]).filter((item) => typeof item === 'string')
+      : [];
+    const profileText = [
+      `行业：${industryLabel}`,
+      scale ? `规模：${scale}` : '',
+      departments.length > 0 ? `已建部门/车间：${departments.join('、')}` : '部门尚未建立',
+    ]
+      .filter(Boolean)
+      .join('；');
+    const focusNote = focus ? '用户是从某个具体配置页面过来提问的。' : '';
     const card: ConfigAgentCard = {
       type: 'config_help',
       counts,
       suggestions: ['采购 5000 以下别给总经理批', '把付款凭证号字段隐藏', '看完善度地图'],
     };
-    const ruleAnswer = `${focusText}我可以做四类事：解释当前配置、按你的目标生成变更集草稿、模拟影响、生成回滚草稿。当前有 ${counts.objects} 个业务对象、${counts.flows} 条流程、${counts.runningFlows} 张在途审批；企业画像行业=${industry}。你可以直接说「采购 5000 以下别给总经理批」「把付款凭证号字段隐藏」或「看完善度地图」。`;
+    const ruleAnswer = `我可以帮你解释当前配置、按你的目标生成变更集草稿、模拟影响或生成回滚草稿。当前有 ${counts.objects} 个业务对象、${counts.flows} 条流程、${counts.runningFlows} 张在途审批；企业画像：${profileText}。你可以直接说「采购 5000 以下别给总经理批」「把付款凭证号隐藏」或「看完善度地图」。`;
     try {
       const result = await this.model.chat(
         auth.tenant.id,
@@ -469,19 +604,21 @@ export class ConfigAgentService {
               '你只能解释现有配置、给出操作建议、说明可以怎么改；不得声称已经修改或发布任何配置，' +
               '写操作必须由用户明确说出具体目标后，由系统生成变更集草稿并经人工发布。' +
               '不得编造不存在的业务对象、字段、流程或数字，数字只能来自给定的上下文。' +
-              '回答控制在 300 字以内，必要时给 1–2 条可以直接照抄执行的指令示例。',
+              '严禁输出任何英文编码、下划线标识、字段名、JSON 键名、UUID、接口路径或模板编号；' +
+              '一律用业务语言（公司、部门、车间、单据、审批、角色）表达。' +
+              '回答控制在 300 字以内，必要时给 1–2 条可以直接照抄的中文指令示例。',
           },
           {
             role: 'user',
             content:
-              `企业画像（JSON，可能不完整）：${JSON.stringify(profile).slice(0, 800)}\n` +
+              `企业画像：${profileText}\n` +
               `当前配置规模：业务对象 ${counts.objects} 个、流程 ${counts.flows} 条、在途审批 ${counts.runningFlows} 张。\n` +
-              `${focusText}用户问题：${content}`,
+              `${focusNote}用户问题：${content}`,
           },
         ],
         { temperature: 0.4, maxTokens: 700 },
       );
-      const answer = result.content.trim();
+      const answer = humanizeModelText(result.content);
       if (answer) return { answer, card, usage: result.usage };
     } catch (error) {
       this.logger.warn(
@@ -515,6 +652,7 @@ export class ConfigAgentService {
               '你是 Atlas 的配置助手，正在做企业首次上手的快速引导。' +
               '用户这句话不是对当前引导问题的回答：先用两三句话正面回应他的疑问，' +
               '不要编造本系统里不存在的对象、字段、流程或数字，也不要声称已经改过配置；' +
+              '严禁输出英文编码、下划线标识、字段名、JSON 键名、UUID、接口路径；' +
               '最后用一句话把话题带回当前需要确认的问题。回答控制在 150 字以内。',
           },
           {
@@ -524,7 +662,7 @@ export class ConfigAgentService {
         ],
         { temperature: 0.3, maxTokens: 400 },
       );
-      const answer = result.content.trim();
+      const answer = humanizeModelText(result.content);
       if (answer) return { answer, card, usage: result.usage };
     } catch (error) {
       this.logger.warn(
@@ -808,34 +946,98 @@ export class ConfigAgentService {
     return saved.profileJson;
   }
 
-  private async buildDepartmentOps(
-    templateCode: string,
-    industry: Industry,
-    departments: string[],
-  ): Promise<AtomicOp[]> {
-    if (departments.length === 0) return [];
-    const defaults = new Set<string>();
-    for (const code of templateClosureCodes(templateCode)) {
-      const pack = getTemplatePack(code);
-      for (const unit of pack?.orgUnits ?? []) defaults.add(unit.name);
-    }
+  /**
+   * 只生成组织单位（公司/工厂、部门、车间），作为「先搭企业架构」的独立变更集。
+   * 组织编码与模板预置保持一致，后续安装业务模板时这些单位会被自动跳过。
+   */
+  private buildOrgOps(templateCode: string, departments: string[]): AtomicOp[] {
+    const pack = getTemplatePack(templateCode);
+    const packOrg = (pack?.orgUnits ?? []) as Array<{
+      code: string;
+      name: string;
+      typeCode: string;
+      parentCode?: string | null;
+      sort?: number;
+    }>;
     const ops: AtomicOp[] = [];
+    for (const unit of packOrg) {
+      ops.push({
+        op: 'org.unit.create',
+        code: unit.code,
+        name: unit.name,
+        typeCode: normalizeOrgType(unit.typeCode),
+        ...(unit.parentCode ? { parentCode: unit.parentCode } : {}),
+        sort: unit.sort ?? 0,
+      });
+    }
+    const companyCode = packOrg.find((unit) => unit.typeCode === 'company')?.code;
+    if (!companyCode) {
+      ops.push({
+        op: 'org.unit.create',
+        code: 'auto_company',
+        name: '公司总部',
+        typeCode: 'company',
+        sort: 0,
+      });
+    }
+    const baseCode = companyCode ?? 'auto_company';
+    const plantCode = packOrg.find((unit) => unit.typeCode === 'factory')?.code;
+    const existingNames = new Set(packOrg.map((unit) => unit.name));
     let index = 0;
     for (const name of departments) {
-      if (defaults.has(name)) continue;
+      if (existingNames.has(name)) continue;
       index += 1;
-      const isWorkshop = industry === 'manufacturing' && /车间|线$/.test(name);
+      const isWorkshop = isWorkshopName(name);
       ops.push({
         op: 'org.unit.create',
         code: `auto_dept_${index}`,
         name,
-        typeCode: isWorkshop ? 'workshop' : 'department',
-        parentCode: isWorkshop ? 'plant_1' : 'hq',
+        typeCode: isWorkshop ? 'workshop' : 'dept',
+        parentCode: isWorkshop ? (plantCode ?? baseCode) : baseCode,
         sort: 100 + index,
       });
     }
     return ops;
   }
+}
+
+function isWorkshopName(name: string): boolean {
+  return /车间|产线|工段|线$/.test(name);
+}
+
+/** 模板数据与租户组织类型命名可能不一致，落库前统一成租户实际类型编码。 */
+function normalizeOrgType(typeCode: string): string {
+  const aliases: Record<string, string> = { department: 'dept', section: 'dept' };
+  return aliases[typeCode] ?? typeCode;
+}
+
+/** 引导第三问的固定选项卡片，多处以同一结构复用。 */
+function priorityCard(): ConfigAgentCard {
+  return {
+    type: 'config_questions',
+    step: 3,
+    question: '最先想管好的 1–2 件事',
+    multiple: true,
+    options: [
+      { value: '1', label: '报销采购' },
+      { value: '2', label: '生产报工' },
+      { value: '3', label: '工单工时' },
+      { value: '4', label: '制度问答' },
+    ],
+  };
+}
+
+/** 抹掉模型可能带出的内部标识（编码、字段名、UUID、接口路径、卡片类型）。 */
+function humanizeModelText(text: string): string {
+  return text
+    .replace(/`/g, '')
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '')
+    .replace(/\b(flow|object|template|changeset|card)\/[a-z0-9_-]+/gi, '相关配置')
+    .replace(/\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/gi, '')
+    .replace(/changesetId|focusJson|cardJson|profileJson/g, '变更集')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function readFocus(conversation: AgentConversationRow): Record<string, unknown> | null {
@@ -857,6 +1059,7 @@ function readOnboarding(profile: Record<string, unknown>): OnboardingState {
       step,
       answers: readAnswers(answers as Record<string, unknown>),
       ...(typeof value.changesetId === 'string' ? { changesetId: value.changesetId } : {}),
+      ...(typeof value.orgChangesetId === 'string' ? { orgChangesetId: value.orgChangesetId } : {}),
       ...(typeof value.completedAt === 'string' ? { completedAt: value.completedAt } : {}),
     };
   }

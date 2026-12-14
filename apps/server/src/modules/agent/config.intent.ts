@@ -13,6 +13,7 @@ export interface OnboardingState {
   step: number;
   answers: OnboardingAnswers;
   changesetId?: string;
+  orgChangesetId?: string;
   completedAt?: string;
 }
 
@@ -65,6 +66,8 @@ export function parseDepartments(text: string): string[] {
     const name = part
       .trim()
       .replace(/^[\s:：-]+/u, '')
+      // 「再加一个仓储部」「新增两个车间」这类前缀不是部门名的一部分
+      .replace(/^(?:再|还)?(?:加|增加|新增|添加|补充|加上|建|建立|新建|设)(?:一个|两个|三个|个|了)?/u, '')
       .replace(/(?:为主|左右|等)$/u, '')
       .trim();
     if (name.length < 2 || name.length > 20) continue;

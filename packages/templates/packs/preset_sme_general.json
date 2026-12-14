@@ -13,7 +13,9 @@
     {
       "code": "department",
       "name": "部门",
-      "allowedParents": ["company"]
+      "allowedParents": [
+        "company"
+      ]
     }
   ],
   "orgUnits": [
@@ -27,28 +29,28 @@
     {
       "code": "dept_admin_hr",
       "name": "行政人事部",
-      "typeCode": "department",
+      "typeCode": "dept",
       "parentCode": "hq",
       "sort": 10
     },
     {
       "code": "dept_finance",
       "name": "财务部",
-      "typeCode": "department",
+      "typeCode": "dept",
       "parentCode": "hq",
       "sort": 20
     },
     {
       "code": "dept_sales",
       "name": "销售部",
-      "typeCode": "department",
+      "typeCode": "dept",
       "parentCode": "hq",
       "sort": 30
     },
     {
       "code": "dept_business",
       "name": "业务部",
-      "typeCode": "department",
+      "typeCode": "dept",
       "parentCode": "hq",
       "sort": 40
     }
