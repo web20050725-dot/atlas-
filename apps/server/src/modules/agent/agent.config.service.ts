@@ -246,7 +246,15 @@ export class ConfigAgentService {
     if (step === 0) {
       const industry = parseIndustry(content);
       if (!industry) {
-        return this.askIndustry('先确认行业形态：回复 1–4 或直接说行业。');
+        // 用户说的不是行业选项时，先让模型回应用户本身的话，再附上行业问卷，
+        // 避免引导阶段无论问什么都只重复同一句话术。
+        return this.guideAnswer(
+          auth,
+          content,
+          '行业形态（1 生产制造 / 2 贸易销售 / 3 服务项目 / 4 综合企业）',
+          '先确认行业形态：回复 1–4 或直接说行业。你们更接近哪一类？回复序号即可。',
+          this.askIndustry('').card,
+        );
       }
       answers.industry = industry;
       const state: OnboardingState = {
@@ -292,11 +300,18 @@ export class ConfigAgentService {
       };
     }
 
-    const priorities = parsePriorities(content);
+    // 只有短指令（「1」「2 3」「报销采购」）才算选定了优先事项：
+    // 带问号或整句咨询不能当成选项，否则会误触发模板安装与变更集生成。
+    const trimmedInput = content.trim();
+    const looksLikeChoice = trimmedInput.length <= 16 && !/[?？吗呢吧]/.test(trimmedInput);
+    const priorities = looksLikeChoice ? parsePriorities(trimmedInput) : [];
     if (priorities.length === 0) {
-      return {
-        answer: '第三问需要至少选一项：报销采购、生产报工、工单工时、制度问答。回复 1–4 即可。',
-        card: {
+      return this.guideAnswer(
+        auth,
+        content,
+        '最先想管好的 1–2 件事（1 报销采购 / 2 生产报工 / 3 工单工时 / 4 制度问答）',
+        '第三问需要至少选一项：报销采购、生产报工、工单工时、制度问答。回复 1–4 即可。',
+        {
           type: 'config_questions',
           step: 3,
           question: '最先想管好的 1–2 件事',
@@ -308,7 +323,7 @@ export class ConfigAgentService {
             { value: '4', label: '制度问答' },
           ],
         },
-      };
+      );
     }
     answers.priorities = priorities;
     const industry = answers.industry ?? 'general';
@@ -475,6 +490,49 @@ export class ConfigAgentService {
       );
     }
     return { answer: ruleAnswer, card };
+  }
+
+  /**
+   * 引导环节里用户没按问题作答时的回答：先让模型正面回应用户的话，再附上待确认的问卷卡片。
+   * 模型不可用时退回原来的固定话术，引导流程不受影响。
+   */
+  private async guideAnswer(
+    auth: AuthContext,
+    content: string,
+    question: string,
+    fallbackAnswer: string,
+    card: ConfigAgentCard,
+  ): Promise<ConfigTurnResult> {
+    try {
+      const result = await this.model.chat(
+        auth.tenant.id,
+        auth.currentUser.id,
+        'config',
+        [
+          {
+            role: 'system',
+            content:
+              '你是 Atlas 的配置助手，正在做企业首次上手的快速引导。' +
+              '用户这句话不是对当前引导问题的回答：先用两三句话正面回应他的疑问，' +
+              '不要编造本系统里不存在的对象、字段、流程或数字，也不要声称已经改过配置；' +
+              '最后用一句话把话题带回当前需要确认的问题。回答控制在 150 字以内。',
+          },
+          {
+            role: 'user',
+            content: `当前引导问题：${question}\n用户输入：${content}`,
+          },
+        ],
+        { temperature: 0.3, maxTokens: 400 },
+      );
+      const answer = result.content.trim();
+      if (answer) return { answer, card, usage: result.usage };
+    } catch (error) {
+      this.logger.warn(
+        { error: error instanceof Error ? error.message : String(error) },
+        '引导环节模型不可用，回退固定话术',
+      );
+    }
+    return { answer: fallbackAnswer, card };
   }
 
   private async thresholdTurn(
