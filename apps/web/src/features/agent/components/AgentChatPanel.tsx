@@ -175,7 +175,7 @@ function CardView({
           <StatusTag label="未发布" tone="warning" />
         </div>
         <p className="mt-1 text-xs leading-5 text-ink-2">
-          {unitCount ? `共 ${unitCount} 个组织单位，含公司 / 工厂 / 部门 / 车间。` : '组织单位已经准备好。'}
+          {unitCount ? `共 ${unitCount} 个组织单位。` : '组织单位已经准备好。'}
           发布之后才真正生效。
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -446,12 +446,8 @@ export function AgentChatPanel({
     chat.mutate(content);
   }
 
-  const focusLabel =
-    typeof focus?.label === 'string'
-      ? focus.label
-      : typeof focus?.code === 'string'
-        ? `${String(focus.type ?? '对象')}：${focus.code}`
-        : '';
+  // 只展示调用方提供的可读标签；缺省时不显示上下文条，避免把内部编码暴露给用户。
+  const focusLabel = typeof focus?.label === 'string' ? focus.label.trim() : '';
 
   return (
     <section

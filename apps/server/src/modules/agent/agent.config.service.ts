@@ -409,7 +409,7 @@ export class ConfigAgentService {
           orgChangesetId: id,
         });
         return {
-          answer: `初版组织架构已生成变更集（${orgOps.length} 个组织单位：公司/工厂、部门、车间）。发布前不生效：先到「配置版本」预览并发布，然后回复「继续」，我再接着配业务对象和审批。`,
+          answer: `初版组织架构已生成变更集（共 ${orgOps.length} 个组织单位）。发布前不生效：先到「配置版本」预览并发布，然后回复「继续」，我再接着配业务对象和审批。`,
           card: {
             type: 'config_org_changeset',
             changesetId: id,

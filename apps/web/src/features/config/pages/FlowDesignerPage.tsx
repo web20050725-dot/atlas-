@@ -14,7 +14,7 @@ export default function FlowDesignerPage() {
   const queryClient = useQueryClient();
   const flows = useQuery({ queryKey: queryKeys.config.flows, queryFn: configApi.flows });
   const [searchParams, setSearchParams] = useSearchParams();
-  const selected = searchParams.get('code') ?? 'expense_approval';
+  const selected = searchParams.get('code') ?? flows.data?.[0]?.code ?? '';
   const selectedNode = searchParams.get('node') ?? undefined;
   const selectFlow = (code: string) => {
     const next = new URLSearchParams(searchParams);
@@ -49,7 +49,7 @@ export default function FlowDesignerPage() {
   const save = useMutation({
     mutationFn: () =>
       configApi.createChangeset({
-        title: `流程 ${selected} 草稿发布`,
+        title: `流程 ${flowSummary?.name ?? selected} 草稿发布`,
         operations: [
           {
             type: 'update',
@@ -139,6 +139,10 @@ export default function FlowDesignerPage() {
                   onSelect={selectNode}
                   fieldLabels={fieldLabels}
                 />
+              ) : (flows.data ?? []).length === 0 ? (
+                <div className="grid h-64 place-items-center rounded-control bg-muted text-xs text-ink-3">
+                  还没有流程定义，先在配置对话里生成一条再回来编辑
+                </div>
               ) : (
                 <div className="h-64 animate-pulse rounded-control bg-muted" />
               )}

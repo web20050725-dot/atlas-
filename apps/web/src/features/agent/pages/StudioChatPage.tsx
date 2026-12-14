@@ -28,7 +28,7 @@ export default function StudioChatPage() {
     queryFn: configApi.changesets,
   });
 
-  const selectedCode = searchParams.get('code') ?? flows.data?.[0]?.code ?? 'expense_approval';
+  const selectedCode = searchParams.get('code') ?? flows.data?.[0]?.code ?? '';
   const selectedNode = searchParams.get('node') ?? undefined;
   const selectedFlow = flows.data?.find((flow) => flow.code === selectedCode);
 
@@ -38,15 +38,16 @@ export default function StudioChatPage() {
     enabled: Boolean(selectedCode),
   });
 
-  const focus = useMemo<Record<string, unknown>>(
-    () => ({
+  // 没有真实流程时不携带上下文，避免把内部编码（如 expense_approval）漏到界面上。
+  const focus = useMemo<Record<string, unknown> | undefined>(() => {
+    if (!selectedFlow) return undefined;
+    return {
       type: selectedNode ? 'flow_node' : 'flow',
-      code: selectedCode,
+      code: selectedFlow.code,
       ...(selectedNode ? { node: selectedNode } : {}),
-      label: `流程 ${selectedFlow?.name ?? selectedCode}${selectedNode ? ` · 节点 ${selectedNode}` : ''}`,
-    }),
-    [selectedCode, selectedNode, selectedFlow?.name],
-  );
+      label: `流程 ${selectedFlow.name}${selectedNode ? ` · 节点 ${selectedNode}` : ''}`,
+    };
+  }, [selectedFlow, selectedNode]);
 
   function selectFlow(code: string) {
     const next = new URLSearchParams(searchParams);
@@ -126,7 +127,7 @@ export default function StudioChatPage() {
                   <GitBranch className="h-4 w-4" /> 流程实时预览
                 </CardTitle>
                 <CardDescription>
-                  当前指代：{selectedFlow?.name ?? selectedCode}
+                  当前指代：{selectedFlow?.name ?? '未选择流程'}
                   {selectedNode ? ` · 节点 ${selectedNode}` : ' · 未选节点'}
                 </CardDescription>
               </div>
@@ -166,7 +167,9 @@ export default function StudioChatPage() {
                 />
               ) : (
                 <div className="grid h-64 place-items-center rounded-control bg-muted text-xs text-ink-3">
-                  选择一条流程后显示草稿预览
+                  {(flows.data ?? []).length === 0
+                    ? '还没有流程定义，可以让左侧助手帮你生成一条'
+                    : '选择一条流程后显示草稿预览'}
                 </div>
               )}
               <p className="text-[11px] text-ink-3">
@@ -190,9 +193,6 @@ export default function StudioChatPage() {
                       <p className="text-sm text-ink">{task.title}</p>
                       <StatusTag label={`${task.estMinutes} 分钟`} tone="neutral" />
                     </div>
-                    <p className="mt-0.5 text-[11px] text-ink-3">
-                      {task.module} · {task.code}
-                    </p>
                   </div>
                 ))}
                 {(guide.data?.next ?? []).length === 0 && (
