@@ -35,7 +35,8 @@ FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production \
     PORT=3000 \
     HOME=/home/atlas
-RUN apt-get update \
+RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources; else sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list; fi \
+ && apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl gnupg tini \
  && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /tmp/pgdg.asc \
  && gpg --dearmor -o /usr/share/keyrings/pgdg.gpg /tmp/pgdg.asc \

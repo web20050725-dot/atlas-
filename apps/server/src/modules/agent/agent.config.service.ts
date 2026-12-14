@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { AtomicOp } from '@atlas/changeset';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import { getTemplatePack, templateClosureCodes } from '@atlas/templates';
@@ -7,6 +7,8 @@ import type { AuthContext } from '../auth/auth.types';
 import { ConfigService } from '../config/config.service';
 import { TemplateService } from '../template/template.service';
 import { AgentRepository, type AgentConversationRow } from './agent.repository';
+import { ModelService } from './model.service';
+import type { ModelUsage } from './model.types';
 import {
   guessObjectCode,
   parseDepartments,
@@ -37,11 +39,14 @@ export interface ConfigChatResult {
   messageId: string;
   answer: string;
   citations: [];
-  usage: null;
+  usage: ModelUsage | null;
   degraded: false;
   guardHits: { invalidCitations: number[]; redactedTitles: string[] };
   card?: ConfigAgentCard;
 }
+
+/** 单轮回答；usage 只在自由问答走了大模型时存在。 */
+type ConfigTurnResult = { answer: string; card: ConfigAgentCard; usage?: ModelUsage };
 
 interface ProfilePatch {
   industry?: Industry;
@@ -89,6 +94,8 @@ const TEMPLATE_BY_INDUSTRY: Record<Industry, string> = {
 
 @Injectable()
 export class ConfigAgentService {
+  private readonly logger = new Logger(ConfigAgentService.name);
+
   constructor(
     @Inject(AgentRepository) private readonly conversations: AgentRepository,
     @Inject(GuideRepository) private readonly guideRepository: GuideRepository,
@@ -96,6 +103,7 @@ export class ConfigAgentService {
     @Inject(ConfigService) private readonly config: ConfigService,
     @Inject(TemplateService) private readonly templates: TemplateService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(ModelService) private readonly model: ModelService,
   ) {}
 
   async getProfile(auth: AuthContext): Promise<{
@@ -168,8 +176,10 @@ export class ConfigAgentService {
     const profile = profileRow?.profileJson ?? {};
     const onboarding = readOnboarding(profile);
     const focus = input.focus ?? readFocus(conversation);
+    // 「跳过引导」交给 onboardingTurn 处理（它内部会把状态置为 completed 并回执）；
+    // 旧写法在这里直接排除该指令，导致跳过分支永远不执行，引导状态卡在 not_started。
     const result =
-      onboarding.status !== 'completed' && !/跳过引导|先跳过|跳过配置/.test(input.content)
+      onboarding.status !== 'completed'
         ? await this.onboardingTurn(auth, conversationId, profile, onboarding, input.content)
         : await this.optimizationTurn(auth, conversationId, profile, input.content, focus);
     const latestProfile =
@@ -189,17 +199,19 @@ export class ConfigAgentService {
       detail: { intent: result.card?.type ?? 'answer', question: input.content.slice(0, 200) },
       ip: auth.session.ip,
     });
+    const usage = result.usage ?? null;
     const message = await this.conversations.appendMessage({
       conversationId,
       role: 'assistant',
       content: result.answer,
       cardJson: result.card ?? null,
+      tokenUsage: usage,
     });
     return {
       messageId: message.id,
       answer: result.answer,
       citations: [],
-      usage: null,
+      usage,
       degraded: false,
       guardHits: { invalidCitations: [], redactedTitles: [] },
       ...(result.card ? { card: result.card } : {}),
@@ -212,7 +224,7 @@ export class ConfigAgentService {
     profile: Record<string, unknown>,
     onboarding: OnboardingState,
     content: string,
-  ): Promise<{ answer: string; card: ConfigAgentCard }> {
+  ): Promise<ConfigTurnResult> {
     if (/跳过引导|先跳过|跳过配置/.test(content)) {
       const state: OnboardingState = {
         ...onboarding,
@@ -374,7 +386,7 @@ export class ConfigAgentService {
     profile: Record<string, unknown>,
     content: string,
     focus: Record<string, unknown> | null,
-  ): Promise<{ answer: string; card: ConfigAgentCard }> {
+  ): Promise<ConfigTurnResult> {
     if (wantsGuideMap(content)) {
       const map = await this.guides.getMap(auth);
       return {
@@ -404,20 +416,65 @@ export class ConfigAgentService {
     const fieldIntent = parseFieldChange(content);
     if (fieldIntent) return this.fieldTurn(auth, content, focus, fieldIntent);
 
+    void conversationId;
+    return this.fallbackTurn(auth, profile, content, focus);
+  }
+
+  /**
+   * 规则未命中的自由问答：把企业画像与配置规模交给大模型作答，失败则回退规则话术。
+   * 模型只解释与建议，不产生任何写操作。
+   */
+  private async fallbackTurn(
+    auth: AuthContext,
+    profile: Record<string, unknown>,
+    content: string,
+    focus: Record<string, unknown> | null,
+  ): Promise<ConfigTurnResult> {
     const counts = await this.guideRepository.counts(auth.tenant.id);
     const industry = typeof profile.industry === 'string' ? profile.industry : 'not_set';
     const focusText = focus
       ? `当前焦点：${String(focus.type ?? '未知')}/${String(focus.code ?? '')}。`
       : '';
-    void conversationId;
-    return {
-      answer: `${focusText}我可以做四类事：解释当前配置、按你的目标生成变更集草稿、模拟影响、生成回滚草稿。当前有 ${counts.objects} 个业务对象、${counts.flows} 条流程、${counts.runningFlows} 张在途审批；企业画像行业=${industry}。你可以直接说「采购 5000 以下别给总经理批」「把付款凭证号字段隐藏」或「看完善度地图」。`,
-      card: {
-        type: 'config_help',
-        counts,
-        suggestions: ['采购 5000 以下别给总经理批', '把付款凭证号字段隐藏', '看完善度地图'],
-      },
+    const card: ConfigAgentCard = {
+      type: 'config_help',
+      counts,
+      suggestions: ['采购 5000 以下别给总经理批', '把付款凭证号字段隐藏', '看完善度地图'],
     };
+    const ruleAnswer = `${focusText}我可以做四类事：解释当前配置、按你的目标生成变更集草稿、模拟影响、生成回滚草稿。当前有 ${counts.objects} 个业务对象、${counts.flows} 条流程、${counts.runningFlows} 张在途审批；企业画像行业=${industry}。你可以直接说「采购 5000 以下别给总经理批」「把付款凭证号字段隐藏」或「看完善度地图」。`;
+    try {
+      const result = await this.model.chat(
+        auth.tenant.id,
+        auth.currentUser.id,
+        'config',
+        [
+          {
+            role: 'system',
+            content:
+              '你是 Atlas 的配置助手，服务对象是企业配置管理员，用简洁中文回答。' +
+              '你只能解释现有配置、给出操作建议、说明可以怎么改；不得声称已经修改或发布任何配置，' +
+              '写操作必须由用户明确说出具体目标后，由系统生成变更集草稿并经人工发布。' +
+              '不得编造不存在的业务对象、字段、流程或数字，数字只能来自给定的上下文。' +
+              '回答控制在 300 字以内，必要时给 1–2 条可以直接照抄执行的指令示例。',
+          },
+          {
+            role: 'user',
+            content:
+              `企业画像（JSON，可能不完整）：${JSON.stringify(profile).slice(0, 800)}\n` +
+              `当前配置规模：业务对象 ${counts.objects} 个、流程 ${counts.flows} 条、在途审批 ${counts.runningFlows} 张。\n` +
+              `${focusText}用户问题：${content}`,
+          },
+        ],
+        { temperature: 0.4, maxTokens: 700 },
+      );
+      const answer = result.content.trim();
+      if (answer) return { answer, card, usage: result.usage };
+    } catch (error) {
+      this.logger.warn(
+        { error: error instanceof Error ? error.message : String(error) },
+        '配置助手模型不可用，回退规则话术',
+      );
+    }
+    return { answer: ruleAnswer, card };
   }
 
   private async thresholdTurn(
