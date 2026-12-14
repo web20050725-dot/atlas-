@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   BookOpen,
+  Building2,
   CheckCircle2,
   Loader2,
   Send,
@@ -74,7 +75,7 @@ function CardView({
   allowPublish,
   publishPending,
   onConfirmDraft,
-  onChooseRecord,
+  onChooseText,
   onPublish,
 }: {
   card: AgentCard;
@@ -82,7 +83,7 @@ function CardView({
   allowPublish: boolean;
   publishPending: boolean;
   onConfirmDraft: () => void;
-  onChooseRecord: (keyword: string) => void;
+  onChooseText: (text: string) => void;
   onPublish: () => void;
 }) {
   if (card.type === 'action_draft') {
@@ -119,7 +120,7 @@ function CardView({
             <button
               key={`${keyword}-${index}`}
               type="button"
-              onClick={() => keyword && onChooseRecord(keyword)}
+              onClick={() => keyword && onChooseText(keyword)}
               className="flex w-full items-center justify-between gap-2 rounded-control px-2 py-1.5 text-left text-xs text-ink hover:bg-surface"
             >
               <span className="truncate">
@@ -130,6 +131,141 @@ function CardView({
             </button>
           );
         })}
+      </div>
+    );
+  }
+
+  if (card.type === 'config_org_confirm') {
+    const departments = Array.isArray(card.departments)
+      ? (card.departments as Array<Record<string, unknown>>)
+      : [];
+    const scale = cardText(card, 'scale');
+    return (
+      <div className="mt-2 rounded-control border border-line bg-surface/70 p-3">
+        <div className="flex items-center gap-2 text-sm font-medium text-ink">
+          <Building2 className="h-4 w-4 text-primary" /> 初版组织架构（待确认）
+        </div>
+        {scale && <p className="mt-1 text-xs text-ink-2">规模：{scale}</p>}
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {departments.map((item, index) => (
+            <span
+              key={`${String(item.name ?? '')}-${index}`}
+              className="rounded-full border border-line px-2 py-0.5 text-[11px] text-ink-2"
+            >
+              {String(item.name ?? '')}
+              <span className="ml-1 text-ink-3">{String(item.type ?? '')}</span>
+            </span>
+          ))}
+        </div>
+        <p className="mt-2 text-[11px] text-ink-3">
+          要补充直接说部门名；没问题回复「确认」，我就生成组织架构变更集。
+        </p>
+      </div>
+    );
+  }
+
+  if (card.type === 'config_org_changeset') {
+    const unitCount = typeof card.unitCount === 'number' ? card.unitCount : null;
+    return (
+      <div className="mt-2 rounded-control border border-warning/30 bg-warning/5 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium text-ink">
+            {cardText(card, 'title') ?? '初版组织架构'}
+          </span>
+          <StatusTag label="未发布" tone="warning" />
+        </div>
+        <p className="mt-1 text-xs leading-5 text-ink-2">
+          {unitCount ? `共 ${unitCount} 个组织单位，含公司 / 工厂 / 部门 / 车间。` : '组织单位已经准备好。'}
+          发布之后才真正生效。
+        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <Link to="/system/changesets" className="text-xs text-primary hover:underline">
+            去「配置版本」发布 →
+          </Link>
+          <Link to="/org" className="text-xs text-primary hover:underline">
+            查看组织架构
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (card.type === 'config_org_summary') {
+    const units = Array.isArray(card.units) ? (card.units as Array<Record<string, unknown>>) : [];
+    const options = Array.isArray(card.options)
+      ? (card.options as Array<Record<string, unknown>>)
+      : [];
+    return (
+      <div className="mt-2 rounded-control border border-success/30 bg-success/5 p-3">
+        <div className="flex items-center gap-2 text-sm font-medium text-ink">
+          <Building2 className="h-4 w-4 text-success" /> 组织架构已就绪
+          <span className="text-[11px] font-normal text-ink-3">共 {units.length} 个单位</span>
+        </div>
+        <div className="mt-1.5 max-h-48 space-y-0.5 overflow-y-auto">
+          {units.map((unit, index) => (
+            <div
+              key={`${String(unit.name ?? '')}-${index}`}
+              className="flex items-center gap-1.5 text-[11px]"
+              style={{ paddingLeft: `${Number(unit.depth ?? 0) * 14}px` }}
+            >
+              <span className="text-ink-3">{String(unit.type ?? '')}</span>
+              <span className="text-ink">{String(unit.name ?? '')}</span>
+            </div>
+          ))}
+        </div>
+        {options.length > 0 && (
+          <div className="mt-2 border-t border-line/70 pt-2">
+            <p className="text-[11px] text-ink-2">
+              {typeof card.question === 'string' ? card.question : '下一步'}
+            </p>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {options.map((option) => (
+                <button
+                  key={String(option.value ?? '')}
+                  type="button"
+                  onClick={() => onChooseText(`${String(option.value ?? '')} ${String(option.label ?? '')}`.trim())}
+                  className="rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-2 hover:border-primary hover:text-primary"
+                >
+                  {String(option.value ?? '')} · {String(option.label ?? '')}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <Link to="/org" className="text-xs text-primary hover:underline">
+            打开组织架构 →
+          </Link>
+          <Link to="/system/changesets" className="text-xs text-primary hover:underline">
+            配置版本
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (card.type === 'config_questions') {
+    const options = Array.isArray(card.options)
+      ? (card.options as Array<Record<string, unknown>>)
+      : [];
+    if (options.length === 0) return null;
+    return (
+      <div className="mt-2 space-y-1.5">
+        {typeof card.question === 'string' && (
+          <p className="text-[11px] text-ink-2">{card.question}</p>
+        )}
+        <div className="flex flex-wrap gap-1.5">
+          {options.map((option) => (
+            <button
+              key={String(option.value ?? '')}
+              type="button"
+              onClick={() => onChooseText(`${String(option.value ?? '')} ${String(option.label ?? '')}`.trim())}
+              className="rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-2 hover:border-primary hover:text-primary"
+            >
+              {String(option.value ?? '')} · {String(option.label ?? '')}
+            </button>
+          ))}
+        </div>
       </div>
     );
   }
@@ -408,7 +544,7 @@ export function AgentChatPanel({
                     const draftId = message.card?.draftId;
                     if (typeof draftId === 'string') draftConfirm.mutate(draftId);
                   }}
-                  onChooseRecord={submit}
+                  onChooseText={submit}
                   onPublish={() => submit('确认发布')}
                 />
               )}

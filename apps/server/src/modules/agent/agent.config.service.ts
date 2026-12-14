@@ -85,6 +85,25 @@ const PRIORITY_LABEL: Record<GuidePriority, string> = {
   kb: '制度问答',
 };
 
+const PRIORITY_OPTIONS = [
+  { value: '1', label: '报销采购' },
+  { value: '2', label: '生产报工' },
+  { value: '3', label: '工单工时' },
+  { value: '4', label: '制度问答' },
+];
+
+const ORG_TYPE_LABEL: Record<string, string> = {
+  group: '集团',
+  company: '公司',
+  factory: '工厂',
+  workshop: '车间',
+  dept: '部门',
+  line: '产线',
+  team: '班组',
+  station: '工位',
+  warehouse: '仓库',
+};
+
 const TEMPLATE_BY_INDUSTRY: Record<Industry, string> = {
   manufacturing: 'preset_factory_assembly',
   trading: 'preset_trading',
@@ -396,7 +415,7 @@ export class ConfigAgentService {
             changesetId: id,
             title: '初版组织架构',
             unitCount: orgOps.length,
-            previewPath: `/studio/changesets/${id}`,
+            previewPath: `/system/changesets`,
           },
         };
       } catch (error) {
@@ -423,40 +442,56 @@ export class ConfigAgentService {
           if (orgStatus !== 'applied') {
             return {
               answer:
-                '初版组织架构还没发布。业务对象和审批流要挂在真实存在的部门上，先到「配置版本」页面发布这份组织架构变更集，然后回复「继续」。',
+                '初版组织架构还没发布。业务对象和审批流要挂在真实存在的部门上，先点下面的按钮到「配置版本」发布这份组织架构变更集，发布后回复「继续」。',
               card: {
                 type: 'config_org_changeset',
                 changesetId: orgChangesetId,
                 title: '初版组织架构',
-                previewPath: `/studio/changesets/${orgChangesetId}`,
+                previewPath: `/system/changesets`,
               },
             };
           }
         }
         await this.saveOnboarding(auth, profile, { status: 'in_progress', step: 4, answers });
+        const org = await this.describeOrgTree(auth);
+        const orgText =
+          org.units.length > 0
+            ? org.units
+                .map((unit) => `${'　'.repeat(unit.depth)}${unit.type}：${unit.name}`)
+                .join('\n')
+            : '（还没有组织单位）';
         return {
-          answer: '第三问：最先想管好的 1–2 件事？回复序号，可多选：1 报销采购 / 2 生产报工 / 3 工单工时 / 4 制度问答。',
-          card: priorityCard(),
+          answer:
+            `这是你当前的组织架构，共 ${org.count} 个单位：\n${orgText}\n\n` +
+            '组织架构已经落地，在组织架构页面可以直接核对、补人或调整。\n' +
+            '要开始配业务，回复 1–4 选最先想管好的事（可多选）：1 报销采购 / 2 生产报工 / 3 工单工时 / 4 制度问答。',
+          card: {
+            type: 'config_org_summary',
+            unitCount: org.count,
+            units: org.units,
+            orgPath: '/org',
+            changesetPath: '/system/changesets',
+            question: '最先想管好的 1–2 件事',
+            options: PRIORITY_OPTIONS,
+          },
         };
       }
       return this.guideAnswer(
         auth,
         content,
         '组织架构变更集已生成，等待你在「配置版本」里发布',
-        '组织架构变更集已生成。到「配置版本」预览并发布后回复「继续」，我再配业务；想先调整架构也可以直接说。',
+        '组织架构变更集已生成。点下面的按钮到「配置版本」预览并发布，发布后回复「继续」，我再配业务；想先调整架构也可以直接说。',
         {
           type: 'config_org_changeset',
           changesetId: onboarding.orgChangesetId,
           title: '初版组织架构',
-          previewPath: `/studio/changesets/${onboarding.orgChangesetId ?? ''}`,
+          previewPath: '/system/changesets',
         },
       );
     }
 
     // —— 业务重点 → 初版业务体系 ——
-    const trimmedInput = content.trim();
-    const looksLikeChoice = trimmedInput.length <= 16 && !/[?？吗呢吧]/.test(trimmedInput);
-    const priorities = looksLikeChoice ? parsePriorities(trimmedInput) : [];
+    const priorities = parsePriorityChoice(content);
     if (priorities.length === 0) {
       return this.guideAnswer(
         auth,
@@ -497,7 +532,7 @@ export class ConfigAgentService {
           title: '初版业务体系',
           source: 'template',
           publishPath: `/api/v1/config/changesets/${changeset.id}/apply`,
-          previewPath: `/studio/changesets/${changeset.id}`,
+          previewPath: `/system/changesets`,
           impact: installed.impact,
           validation: installed.validation,
           diagnosis: `按行业与业务重点生成初版业务对象与审批，同步 ${installed.guideTasks.length} 个上手任务。`,
@@ -526,6 +561,12 @@ export class ConfigAgentService {
     content: string,
     focus: Record<string, unknown> | null,
   ): Promise<ConfigTurnResult> {
+    if (/重新引导|重新开始引导|重新配置企业|从头再来|重新走一遍/.test(content)) {
+      const state: OnboardingState = { status: 'in_progress', step: 0, answers: {} };
+      await this.saveOnboarding(auth, profile, state);
+      const intro = this.askIndustry('好，我们重新走一遍首次引导。');
+      return { ...intro, answer: `${intro.answer}（行业决定后面推荐的组织架构和单据模板）` };
+    }
     if (wantsGuideMap(content)) {
       const map = await this.guides.getMap(auth);
       return {
@@ -739,7 +780,7 @@ export class ConfigAgentService {
         source: 'agent',
         flowCode: flow.code,
         publishPath: `/api/v1/config/changesets/${changeset.id}/apply`,
-        previewPath: `/studio/changesets/${changeset.id}`,
+        previewPath: `/system/changesets`,
         impact: result.impact,
         validation: result.validation,
         diagnosis: `定位到「${flow.name}」；当前有 ${counts.runningFlows} 张在途审批、${counts.records} 条业务记录。`,
@@ -839,7 +880,7 @@ export class ConfigAgentService {
         objectCode,
         fieldCode: field.code,
         publishPath: `/api/v1/config/changesets/${changeset.id}/apply`,
-        previewPath: `/studio/changesets/${changeset.id}`,
+        previewPath: `/system/changesets`,
         impact: result.impact,
         validation: result.validation,
         diagnosis: `对象「${object.name}」现有 ${fields.length} 个字段；本次只改「${field.name ?? field.code}」，不新增列、不迁移历史值。`,
@@ -875,7 +916,7 @@ export class ConfigAgentService {
         title: changeset.title ?? `回滚到配置版本 v${target}`,
         source: 'rollback',
         publishPath: `/api/v1/config/changesets/${changeset.id}/apply`,
-        previewPath: `/studio/changesets/${changeset.id}`,
+        previewPath: `/system/changesets`,
         impact: created.impact,
         validation: created.validation,
         steps: fiveSteps('回滚', `目标版本 v${target}`, true),
@@ -947,6 +988,47 @@ export class ConfigAgentService {
   }
 
   /**
+   * 读取当前已落地的组织单位，按父子关系展开成「层级 + 名称」清单，
+   * 供引导第三问把组织架构直接列给用户看。
+   */
+  private async describeOrgTree(auth: AuthContext): Promise<{
+    count: number;
+    units: Array<{ name: string; type: string; depth: number }>;
+  }> {
+    const { snapshot } = await this.config.exportConfig(auth);
+    const rows = (snapshot.orgUnits ?? []) as Array<{
+      id: string;
+      name: string;
+      typeCode: string;
+      parentId?: string | null;
+      sort?: number | null;
+    }>;
+    const children = new Map<string | null, typeof rows>();
+    for (const row of rows) {
+      const key = row.parentId ?? null;
+      const list = children.get(key) ?? [];
+      list.push(row);
+      children.set(key, list);
+    }
+    for (const list of children.values()) {
+      list.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+    }
+    const units: Array<{ name: string; type: string; depth: number }> = [];
+    const walk = (parentId: string | null, depth: number) => {
+      for (const row of children.get(parentId) ?? []) {
+        units.push({
+          name: row.name,
+          type: ORG_TYPE_LABEL[row.typeCode] ?? '单位',
+          depth,
+        });
+        walk(row.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return { count: units.length, units };
+  }
+
+  /**
    * 只生成组织单位（公司/工厂、部门、车间），作为「先搭企业架构」的独立变更集。
    * 组织编码与模板预置保持一致，后续安装业务模板时这些单位会被自动跳过。
    */
@@ -1011,6 +1093,17 @@ function normalizeOrgType(typeCode: string): string {
   return aliases[typeCode] ?? typeCode;
 }
 
+/**
+ * 业务重点只认「序号」或完整词条，不能靠单字猜：
+ * 「生产部」「质量部」这类部门名、车间名一律不当作业务重点，避免误触发模板安装。
+ */
+function parsePriorityChoice(text: string): GuidePriority[] {
+  const value = text.trim();
+  if (!value || value.length > 20) return [];
+  if (/部$|部门|车间|工厂|公司|班组|产线|中心|团队|科室/.test(value)) return [];
+  return parsePriorities(value);
+}
+
 /** 引导第三问的固定选项卡片，多处以同一结构复用。 */
 function priorityCard(): ConfigAgentCard {
   return {
@@ -1018,12 +1111,7 @@ function priorityCard(): ConfigAgentCard {
     step: 3,
     question: '最先想管好的 1–2 件事',
     multiple: true,
-    options: [
-      { value: '1', label: '报销采购' },
-      { value: '2', label: '生产报工' },
-      { value: '3', label: '工单工时' },
-      { value: '4', label: '制度问答' },
-    ],
+    options: PRIORITY_OPTIONS,
   };
 }
 
