@@ -17,26 +17,28 @@ export class McpRateLimiterService {
     scope: string,
     limitPerMinute: number,
     now = Date.now(),
+    cost = 1,
   ): {
     allowed: boolean;
     count: number;
     remaining: number;
     retryAfterSec: number;
   } {
+    const step = Math.max(1, Math.floor(cost));
     const windowStart = Math.floor(now / 60_000) * 60_000;
     const current = this.counters.get(scope);
     const entry: WindowCounter =
       !current || current.windowStart !== windowStart ? { windowStart, count: 0 } : current;
-    if (entry.count >= limitPerMinute) {
+    if (entry.count + step > limitPerMinute) {
       this.counters.set(scope, entry);
       return {
         allowed: false,
         count: entry.count,
-        remaining: 0,
+        remaining: Math.max(0, limitPerMinute - entry.count),
         retryAfterSec: Math.max(1, Math.ceil((windowStart + 60_000 - now) / 1000)),
       };
     }
-    entry.count += 1;
+    entry.count += step;
     this.counters.set(scope, entry);
     if (this.counters.size > 5_000) {
       for (const [key, value] of this.counters) {

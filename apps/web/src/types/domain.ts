@@ -8,6 +8,8 @@ export const STATUS = {
   VOIDED: 'VOIDED',
   SENT: 'SENT',
   FAILED: 'FAILED',
+  REVOKED: 'REVOKED',
+  EXPIRED: 'EXPIRED',
 } as const;
 
 export type Status = (typeof STATUS)[keyof typeof STATUS];

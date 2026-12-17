@@ -21,8 +21,12 @@ import { tenants } from '../../common/db/schema/system';
 import { installedTemplates } from '../../common/db/schema/report';
 import { AuditService } from '../audit/audit.service';
 import { assertPermission } from '../../common/auth/permissions';
+import { AesGcmService } from '../../common/security/aes-gcm.service';
 import { PermissionCacheService } from '../../common/security/permission-cache.service';
-import { assertOutboundUrlAllowed } from '../../common/security/outbound-url.guard';
+import {
+  assertOutboundUrlAllowed,
+  parseOutboundAllowHosts,
+} from '../../common/security/outbound-url.guard';
 import type { AuthContext } from '../auth/auth.types';
 import { ConfigBroadcastService } from './config.broadcast';
 import { ConfigExecutor } from './config.executor';
@@ -55,6 +59,7 @@ export class ConfigService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(PermissionCacheService) private readonly cache: PermissionCacheService,
     @Inject(ConfigBroadcastService) private readonly broadcast: ConfigBroadcastService,
+    @Inject(AesGcmService) private readonly aes: AesGcmService,
   ) {}
 
   async listVersions(auth: AuthContext) {
@@ -65,14 +70,19 @@ export class ConfigService {
   async listChangesets(auth: AuthContext, query: ChangesetListQueryInput) {
     assertPermission(auth.currentUser, 'cfg:changeset:read');
     const result = await this.repository.listChangesets(auth.tenant.id, query);
-    return { ...result, page: query.page, pageSize: query.pageSize };
+    return {
+      ...result,
+      items: result.items.map((item) => this.scrubChangeset(item)),
+      page: query.page,
+      pageSize: query.pageSize,
+    };
   }
 
   async getChangeset(auth: AuthContext, id: string) {
     assertPermission(auth.currentUser, 'cfg:changeset:read');
     const changeset = await this.repository.getChangeset(auth.tenant.id, id);
     if (!changeset) throw new AppException(ERROR_CODES.NOT_FOUND, '变更集不存在', 404);
-    return changeset;
+    return this.scrubChangeset(changeset);
   }
 
   async create(
@@ -86,7 +96,7 @@ export class ConfigService {
     if (!tenant) throw new AppException(ERROR_CODES.NOT_FOUND, '租户不存在', 404);
     const baseVersion = input.baseVersion ?? tenant.configVersion;
 
-    const validated = await this.validate(input.ops, auth.tenant.id);
+    const validated = await this.validate(input.ops, auth.tenant.id, source);
     if (!validated.valid) {
       throw new AppException(ERROR_CODES.CFG_VALIDATION_FAILED, '变更集校验未通过', 400, {
         issues: validated.issues,
@@ -102,11 +112,12 @@ export class ConfigService {
         .filter((item) => item.startsWith('HIGH_RISK:'))
         .map((item) => item.slice(9)),
     ];
+    const storedOps = this.encryptSensitiveOps(input.ops);
     const changeset = await this.repository.createChangeset({
       tenantId: auth.tenant.id,
       title: input.title,
       reason: input.reason ?? null,
-      opsJson: input.ops,
+      opsJson: storedOps,
       baseVersion,
       source,
       status: 'validated',
@@ -135,11 +146,26 @@ export class ConfigService {
       return { changeset: applied, validation: validated, impact, autoApplied: true };
     }
 
-    return { changeset, validation: validated, impact, autoApplied: false };
+    return {
+      changeset: this.scrubChangeset(changeset),
+      validation: validated,
+      impact,
+      autoApplied: false,
+    };
   }
 
   async applyChangeset(auth: AuthContext, id: string, confirmHighRisk: boolean) {
     assertPermission(auth.currentUser, 'cfg:changeset:apply');
+    // 在获取数据库事务与咨询锁之前，对 mcp.server.upsert 完成完整 DNS 出站安全校验，避免持锁等待网络 I/O。
+    const preflight = await this.repository.getChangeset(auth.tenant.id, id);
+    if (preflight && Array.isArray(preflight.opsJson)) {
+      const allowHosts = parseOutboundAllowHosts();
+      for (const op of preflight.opsJson as AtomicOp[]) {
+        if (op.op === 'mcp.server.upsert') {
+          await assertOutboundUrlAllowed(op.url, { allowHosts });
+        }
+      }
+    }
     const result = await this.db.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`cfg:${auth.tenant.id}`}))`);
 
@@ -249,7 +275,7 @@ export class ConfigService {
       result: 'ok',
       detail: { version: result.targetVersion, source: result.source, title: result.title },
     });
-    return result.changeset;
+    return this.scrubChangeset(result.changeset);
   }
 
   private async applyTemplateMetadata(
@@ -329,7 +355,7 @@ export class ConfigService {
       result: 'ok',
       detail: { reason },
     });
-    return updated;
+    return updated ? this.scrubChangeset(updated) : updated;
   }
 
   async rollback(auth: AuthContext, targetVersion: number) {
@@ -394,12 +420,20 @@ export class ConfigService {
     );
   }
 
-  private async validate(ops: AtomicOp[], tenantId: string) {
+  private async validate(ops: AtomicOp[], tenantId: string, source: ChangesetSource = 'ui') {
+    const allowHosts = parseOutboundAllowHosts();
     for (const op of ops) {
       if (op.op === 'mcp.server.upsert') {
+        if (source !== 'rollback' && op.authTokenEnc) {
+          throw new AppException(
+            ERROR_CODES.CFG_VALIDATION_FAILED,
+            '不允许直接提交加密令牌字段 authTokenEnc',
+            400,
+          );
+        }
         // T03：外部 MCP 地址在变更集创建阶段即做 SSRF 出站守卫，直接返回 400 MCP_OUTBOUND_BLOCKED；
         // 此处先校验协议/主机名/字面量 IP，DNS 解析结果在应用与每次调用时再校验。
-        await assertOutboundUrlAllowed(op.url, { skipDns: true });
+        await assertOutboundUrlAllowed(op.url, { skipDns: true, allowHosts });
       }
     }
     const context = await this.repository.getContext(tenantId);
@@ -407,6 +441,45 @@ export class ConfigService {
     const issues: IssueWithDetails[] = [...result.issues];
     issues.push(...(await this.compatibilityIssues(tenantId, ops)));
     return { ...result, valid: result.valid && issues.length === 0, issues };
+  }
+
+  /** 落库前将 mcp.server.upsert 明文 authToken 转为 AES-256-GCM 密文，避免密钥明文进入 config_changesets。 */
+  private encryptSensitiveOps(ops: readonly AtomicOp[]): AtomicOp[] {
+    return ops.map((op) => {
+      if (op.op !== 'mcp.server.upsert' || !op.authToken) return op;
+      const { authToken, ...rest } = op;
+      return {
+        ...rest,
+        authTokenEnc: this.aes.encrypt(authToken),
+      };
+    });
+  }
+
+  /** 对外返回变更集时剔除敏感凭据（明文 authToken 与密文 authTokenEnc），仅保留 hasAuthToken 标识。 */
+  private scrubSensitiveOps(rawOps: unknown): unknown {
+    if (!Array.isArray(rawOps)) return rawOps;
+    return rawOps.map((item) => {
+      if (!item || typeof item !== 'object') return item;
+      const record = item as Record<string, unknown>;
+      if (record.op !== 'mcp.server.upsert') return item;
+      const hasAuthToken = Boolean(record.authToken || record.authTokenEnc);
+      const { authToken: _plain, authTokenEnc: _enc, ...rest } = record;
+      return hasAuthToken ? { ...rest, hasAuthToken: true } : rest;
+    });
+  }
+
+  private scrubChangeset<
+    T extends { opsJson?: unknown; inverseOps?: unknown } | Record<string, unknown>,
+  >(changeset: T): T {
+    return {
+      ...changeset,
+      ...(changeset.opsJson !== undefined
+        ? { opsJson: this.scrubSensitiveOps(changeset.opsJson) }
+        : {}),
+      ...(changeset.inverseOps !== undefined
+        ? { inverseOps: this.scrubSensitiveOps(changeset.inverseOps) }
+        : {}),
+    };
   }
 
   private async compatibilityIssues(

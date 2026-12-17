@@ -5,7 +5,10 @@ import type { AtomicOp } from '@atlas/changeset';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import type { Database } from '../../common/db/db';
 import { AesGcmService } from '../../common/security/aes-gcm.service';
-import { assertOutboundUrlAllowed } from '../../common/security/outbound-url.guard';
+import {
+  assertOutboundUrlAllowed,
+  parseOutboundAllowHosts,
+} from '../../common/security/outbound-url.guard';
 import {
   orgUnitTypes,
   orgUnits,
@@ -1395,8 +1398,11 @@ export class ConfigExecutor {
         return [];
 
       case 'mcp.server.upsert': {
-        // 保存与执行双重校验：配置阶段即拦截回环/私网/元数据地址。
-        await assertOutboundUrlAllowed(op.url);
+        // 事务内仅做字面量与主机名快速校验（完整 DNS 校验已在 ConfigService.applyChangeset 事务外完成，避免持锁阻塞）。
+        await assertOutboundUrlAllowed(op.url, {
+          skipDns: true,
+          allowHosts: parseOutboundAllowHosts(),
+        });
         const rows = await tx
           .select()
           .from(mcpServers)
@@ -1405,15 +1411,26 @@ export class ConfigExecutor {
           .limit(1);
         const old = rows[0];
         const authType = op.authType ?? old?.authType ?? 'none';
-        if (authType === 'bearer' && !op.authToken && !old?.authTokenEnc) {
-          fail('Bearer 认证必须提供 authToken');
+        const providedEnc = op.authTokenEnc
+          ? op.authTokenEnc
+          : op.authToken
+            ? this.aes.encrypt(op.authToken)
+            : null;
+        const canReuseOldToken = Boolean(old && old.authType === authType && old.authTokenEnc);
+        let authTokenEnc: string | null = null;
+        if (authType === 'none') {
+          authTokenEnc = null;
+        } else if (authType === 'bearer') {
+          authTokenEnc = providedEnc ?? (canReuseOldToken ? (old?.authTokenEnc ?? null) : null);
+          if (!authTokenEnc) {
+            fail('Bearer 认证必须提供 authToken');
+          }
+        } else if (authType === 'header') {
+          if (!op.authHeaderName && !(old?.authType === 'header' && old.authHeaderName)) {
+            fail('Header 认证必须提供 authHeaderName');
+          }
+          authTokenEnc = providedEnc ?? (canReuseOldToken ? (old?.authTokenEnc ?? null) : null);
         }
-        if (authType === 'header' && !op.authHeaderName && !old?.authHeaderName) {
-          fail('Header 认证必须提供 authHeaderName');
-        }
-        const authTokenEnc = op.authToken
-          ? this.aes.encrypt(op.authToken)
-          : (old?.authTokenEnc ?? null);
         const authHeaderName =
           authType === 'header' ? (op.authHeaderName ?? old?.authHeaderName ?? null) : null;
         if (old) {
@@ -1440,6 +1457,7 @@ export class ConfigExecutor {
               url: old.url,
               transport: 'streamable_http',
               authType: old.authType as 'none' | 'bearer' | 'header',
+              ...(old.authTokenEnc ? { authTokenEnc: old.authTokenEnc } : {}),
               ...(old.authHeaderName ? { authHeaderName: old.authHeaderName } : {}),
               enabled: old.enabled,
               timeoutMs: old.timeoutMs,
@@ -1483,6 +1501,7 @@ export class ConfigExecutor {
             url: old.url,
             transport: 'streamable_http',
             authType: old.authType as 'none' | 'bearer' | 'header',
+            ...(old.authTokenEnc ? { authTokenEnc: old.authTokenEnc } : {}),
             ...(old.authHeaderName ? { authHeaderName: old.authHeaderName } : {}),
             enabled: old.enabled,
             timeoutMs: old.timeoutMs,

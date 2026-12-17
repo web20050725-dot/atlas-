@@ -1,10 +1,31 @@
 import { lookup } from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import { isIP } from 'node:net';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
+
+/** 外部出站响应体默认最大字节数（2 MiB），防止恶意服务返回超大响应导致 OOM。 */
+export const MAX_OUTBOUND_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 export interface LookupAddress {
   address: string;
   family: number;
+}
+
+export interface PinnedHttpResponse {
+  status: number;
+  ok: boolean;
+  contentType: string;
+  text: string;
+}
+
+/** 解析环境变量或配置中的显式放行主机列表（逗号分隔，仅服务端配置，禁止用户输入）。 */
+export function parseOutboundAllowHosts(raw = process.env.ATLAS_MCP_ALLOW_HOSTS): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
 }
 
 export interface OutboundGuardOptions {
@@ -171,4 +192,169 @@ export async function assertOutboundUrlAllowed(
     return { url, addresses: resolved.map((entry) => entry.address) };
   }
   return { url, addresses: [bareHost] };
+}
+
+/**
+ * 带 IP 固定的安全出站 POST 请求（防 DNS Rebinding TOCTOU、禁止 3xx 重定向、限制响应体大小）。
+ * 先调用 assertOutboundUrlAllowed 解析并校验所有目标 IP，再通过自定义 lookup 强制底层 socket
+ * 仅连接已校验 IP；若远端返回 3xx 重定向则直接拦截。
+ */
+export async function pinnedOutboundPost(
+  rawUrl: string,
+  init: {
+    headers: Record<string, string>;
+    body: string;
+    timeoutMs: number;
+    maxBytes?: number;
+  },
+  options: OutboundGuardOptions = {},
+): Promise<PinnedHttpResponse> {
+  const { url, addresses } = await assertOutboundUrlAllowed(rawUrl, options);
+  const pinnedIp = addresses[0];
+  if (!pinnedIp) blocked('缺少可用目标地址', rawUrl);
+  const pinnedFamily = isIP(pinnedIp);
+  const maxBytes = init.maxBytes ?? MAX_OUTBOUND_RESPONSE_BYTES;
+  const transport = url.protocol === 'https:' ? https : http;
+
+  return new Promise<PinnedHttpResponse>((resolve, reject) => {
+    let settled = false;
+    const done = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      fn();
+    };
+
+    const req = transport.request(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          ...init.headers,
+          'Content-Length': String(Buffer.byteLength(init.body, 'utf8')),
+        },
+        timeout: init.timeoutMs,
+        ...(pinnedFamily !== 0
+          ? {
+              lookup: (
+                _hostname: string,
+                lookupOpts: unknown,
+                callback?: (
+                  err: NodeJS.ErrnoException | null,
+                  address: string | LookupAddress[],
+                  family?: number,
+                ) => void,
+              ) => {
+                const cb =
+                  typeof lookupOpts === 'function'
+                    ? (lookupOpts as (
+                        err: NodeJS.ErrnoException | null,
+                        address: string | LookupAddress[],
+                        family?: number,
+                      ) => void)
+                    : callback;
+                if (!cb) return;
+                const wantsAll =
+                  typeof lookupOpts === 'object' &&
+                  lookupOpts !== null &&
+                  'all' in lookupOpts &&
+                  Boolean((lookupOpts as { all?: boolean }).all);
+                if (wantsAll) {
+                  cb(null, [{ address: pinnedIp, family: pinnedFamily }]);
+                } else {
+                  cb(null, pinnedIp, pinnedFamily);
+                }
+              },
+            }
+          : {}),
+      },
+      (res) => {
+        const status = res.statusCode ?? 0;
+        if (status >= 300 && status < 400) {
+          res.resume();
+          done(() =>
+            reject(
+              new AppException(
+                ERROR_CODES.MCP_OUTBOUND_BLOCKED,
+                `外部地址被出站安全策略拦截：禁止跟随 HTTP ${status} 重定向`,
+                400,
+                { status },
+              ),
+            ),
+          );
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on('data', (chunk: Buffer | string) => {
+          const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+          total += buf.length;
+          if (total > maxBytes) {
+            req.destroy();
+            done(() =>
+              reject(
+                new AppException(
+                  ERROR_CODES.INTERNAL_ERROR,
+                  `外部 MCP 服务响应体超过上限（${maxBytes} 字节）`,
+                  502,
+                ),
+              ),
+            );
+            return;
+          }
+          chunks.push(buf);
+        });
+        res.on('end', () => {
+          const rawContentType = res.headers['content-type'];
+          const contentType = Array.isArray(rawContentType)
+            ? rawContentType.join('; ')
+            : (rawContentType ?? '');
+          done(() =>
+            resolve({
+              status,
+              ok: status >= 200 && status < 300,
+              contentType,
+              text: Buffer.concat(chunks).toString('utf8'),
+            }),
+          );
+        });
+        res.on('error', (error) => {
+          done(() =>
+            reject(
+              new AppException(
+                ERROR_CODES.INTERNAL_ERROR,
+                `外部 MCP 服务读取响应失败：${error.message}`,
+                502,
+              ),
+            ),
+          );
+        });
+      },
+    );
+
+    req.on('timeout', () => {
+      req.destroy();
+      done(() =>
+        reject(
+          new AppException(
+            ERROR_CODES.INTERNAL_ERROR,
+            `外部 MCP 服务调用超时（${init.timeoutMs}ms）`,
+            502,
+          ),
+        ),
+      );
+    });
+    req.on('error', (error) => {
+      done(() =>
+        reject(
+          new AppException(
+            ERROR_CODES.INTERNAL_ERROR,
+            `外部 MCP 服务调用失败：${error.message}`,
+            502,
+          ),
+        ),
+      );
+    });
+    req.write(init.body);
+    req.end();
+  });
 }

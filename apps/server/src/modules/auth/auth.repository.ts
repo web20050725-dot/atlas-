@@ -508,6 +508,10 @@ export class AuthRepository {
           'report:dashboard:read',
           'report:dashboard:write',
           'sys:audit:read',
+          'mcp:key:read',
+          'mcp:key:write',
+          'mcp:server:read',
+          'mcp:server:write',
         ],
         manager: [
           'org:tree:read',

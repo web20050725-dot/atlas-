@@ -17,6 +17,8 @@ export const STATUS_META: Record<Status, StatusMeta> = {
   VOIDED: { label: '已作废', tone: 'danger' },
   SENT: { label: '已发送', tone: 'info' },
   FAILED: { label: '发送失败', tone: 'danger' },
+  REVOKED: { label: '已吊销', tone: 'neutral' },
+  EXPIRED: { label: '已过期', tone: 'warning' },
 };
 
 export function getStatusMeta(status: string): StatusMeta {

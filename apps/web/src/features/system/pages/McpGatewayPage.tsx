@@ -7,9 +7,11 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
+import { getStatusMeta } from '@/config/status';
 import { mcpApi, type McpApiKey, type McpExternalServer } from '@/features/system/api';
 import { queryKeys } from '@/lib/query';
 import { useSessionStore } from '@/stores/session';
+import { STATUS, type Status } from '@/types/domain';
 
 function formatTime(value: string | null | undefined): string {
   if (!value) return '—';
@@ -17,17 +19,12 @@ function formatTime(value: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN');
 }
 
-function keyStatusLabel(key: McpApiKey): {
-  label: string;
-  tone: 'success' | 'neutral' | 'danger' | 'warning';
-} {
-  if (key.status === 'revoked') return { label: '已吊销', tone: 'neutral' };
+function keyStatusCode(key: McpApiKey): Status {
+  if (key.status === 'revoked') return STATUS.REVOKED;
   if (key.expiresAt && new Date(key.expiresAt).getTime() <= Date.now()) {
-    return { label: '已过期', tone: 'warning' };
+    return STATUS.EXPIRED;
   }
-  return key.status === 'active'
-    ? { label: '有效', tone: 'success' }
-    : { label: key.status, tone: 'danger' };
+  return key.status === 'active' ? STATUS.ACTIVE : STATUS.INACTIVE;
 }
 
 export default function McpGatewayPage() {
@@ -44,7 +41,7 @@ export default function McpGatewayPage() {
   const status = useQuery({ queryKey: queryKeys.system.mcpStatus, queryFn: mcpApi.status });
   const keys = useQuery({ queryKey: queryKeys.system.mcpKeys, queryFn: mcpApi.keys });
   const servers = useQuery({
-    queryKey: queryKeys.system.mcpServers,
+    queryKey: queryKeys.config.mcpServers,
     queryFn: mcpApi.servers,
     enabled: canReadServer,
   });
@@ -85,7 +82,7 @@ export default function McpGatewayPage() {
     mutationFn: (code: string) => mcpApi.discoverServer(code),
     onSuccess: (result) => {
       toast.success(`已发现 ${result.tools.length} 个外部工具`);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.system.mcpServers });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.config.mcpServers });
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -283,14 +280,21 @@ export default function McpGatewayPage() {
               </thead>
               <tbody>
                 {keyList.map((key) => {
-                  const badge = keyStatusLabel(key);
+                  const badge = getStatusMeta(keyStatusCode(key));
                   return (
                     <tr key={key.id} className="border-b border-line/60 last:border-0">
                       <td className="py-2.5 pr-3">
                         <p className="text-sm text-ink">{key.name}</p>
                         <p className="font-mono text-[11px] text-ink-3">{key.keyId}</p>
                       </td>
-                      <td className="py-2.5 pr-3 font-mono text-[11px] text-ink-2">{key.userId}</td>
+                      <td className="py-2.5 pr-3 text-ink-2">
+                        <p className="text-xs text-ink">
+                          {key.userName || key.username || key.userId}
+                        </p>
+                        {key.username && (
+                          <p className="font-mono text-[11px] text-ink-3">{key.username}</p>
+                        )}
+                      </td>
                       <td className="py-2.5 pr-3 text-ink-2">
                         {key.allowedTools.length > 0 ? (
                           <span className="break-all">{key.allowedTools.join(', ')}</span>
@@ -358,8 +362,10 @@ export default function McpGatewayPage() {
                       <span className="text-sm font-medium text-ink">{server.name}</span>
                       <code className="font-mono text-[11px] text-ink-3">{server.code}</code>
                       <StatusTag
-                        label={server.enabled ? '已启用' : '已停用'}
-                        tone={server.enabled ? 'success' : 'neutral'}
+                        label={
+                          getStatusMeta(server.enabled ? STATUS.ACTIVE : STATUS.INACTIVE).label
+                        }
+                        tone={getStatusMeta(server.enabled ? STATUS.ACTIVE : STATUS.INACTIVE).tone}
                       />
                       <StatusTag label={`${server.toolCount} 个工具`} tone="info" />
                     </div>

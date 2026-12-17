@@ -1,11 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, gt } from 'drizzle-orm';
 import { z } from 'zod';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import { DATABASE } from '../../common/db/database.module';
 import type { Database } from '../../common/db/db';
-import { mcpApiKeys, mcpRecordDrafts } from '../../common/db/schema/mcp';
+import { mcpRecordDrafts } from '../../common/db/schema/mcp';
 import { PermissionCacheService } from '../../common/security/permission-cache.service';
 import { AuditService } from '../audit/audit.service';
 import type { AuthContext } from '../auth/auth.types';
@@ -18,9 +18,15 @@ import { RecordService } from '../record/record.service';
 import { ReportService } from '../report/report.service';
 import { reportQuerySchema } from '../report/report.schemas';
 
+export interface McpToolApiKeyRef {
+  id: string;
+  keyId: string;
+  allowedTools: string[];
+}
+
 export interface McpToolContext {
   auth: AuthContext;
-  apiKey: typeof mcpApiKeys.$inferSelect;
+  apiKey: McpToolApiKeyRef;
   traceId: string | null;
 }
 
@@ -76,6 +82,10 @@ const IDEMPOTENCY_TTL_SECONDS = 15 * 60;
 @Injectable()
 export class McpToolsService {
   private readonly registry: Map<string, McpTool>;
+  private readonly inflightIdempotency = new Map<
+    string,
+    { payloadHash: string; promise: Promise<unknown> }
+  >();
 
   constructor(
     @Inject(DATABASE) private readonly db: Database,
@@ -110,19 +120,51 @@ export class McpToolsService {
     return this.registry.get(name) ?? null;
   }
 
-  /** 执行写工具前校验幂等键（审批类工具必须提供，重复请求返回首次结果）。 */
+  /** 执行写工具前校验幂等键（绑定参数指纹并防并发重入，重复请求返回首次结果）。 */
   private async withIdempotency<T>(
     ctx: McpToolContext,
     toolName: string,
     idempotencyKey: string,
+    payload: unknown,
     run: () => Promise<T>,
   ): Promise<T> {
+    const payloadHash = createHash('sha256')
+      .update(JSON.stringify(payload ?? null))
+      .digest('hex');
     const cacheKey = `mcp:idem:${ctx.auth.tenant.id}:${ctx.apiKey.id}:${toolName}:${idempotencyKey}`;
-    const cached = await this.cache.get<{ result: T }>(cacheKey);
-    if (cached) return cached.result;
-    const result = await run();
-    await this.cache.set(cacheKey, { result }, IDEMPOTENCY_TTL_SECONDS);
-    return result;
+    const cached = await this.cache.get<{ payloadHash?: string; result: T }>(cacheKey);
+    if (cached) {
+      if (cached.payloadHash && cached.payloadHash !== payloadHash) {
+        throw new AppException(
+          ERROR_CODES.CONFLICT,
+          '幂等键已被其他请求参数使用，请更换新的 idempotencyKey',
+          409,
+        );
+      }
+      return cached.result;
+    }
+    const inflight = this.inflightIdempotency.get(cacheKey);
+    if (inflight) {
+      if (inflight.payloadHash !== payloadHash) {
+        throw new AppException(
+          ERROR_CODES.CONFLICT,
+          '幂等键正在被不同参数请求占用，请更换新的 idempotencyKey',
+          409,
+        );
+      }
+      return inflight.promise as Promise<T>;
+    }
+    const promise = (async () => {
+      const result = await run();
+      await this.cache.set(cacheKey, { payloadHash, result }, IDEMPOTENCY_TTL_SECONDS);
+      return result;
+    })();
+    this.inflightIdempotency.set(cacheKey, { payloadHash, promise });
+    try {
+      return await promise;
+    } finally {
+      this.inflightIdempotency.delete(cacheKey);
+    }
   }
 
   private buildTools(): McpTool[] {
@@ -513,8 +555,12 @@ export class McpToolsService {
           })
           .strict(),
         handler: async (ctx, args) =>
-          this.withIdempotency(ctx, 'task_approve', args.idempotencyKey, () =>
-            this.flow.approve(ctx.auth, args.taskId, { comment: args.comment }),
+          this.withIdempotency(
+            ctx,
+            'task_approve',
+            args.idempotencyKey,
+            { taskId: args.taskId, comment: args.comment ?? null },
+            () => this.flow.approve(ctx.auth, args.taskId, { comment: args.comment }),
           ),
       }),
 
@@ -546,12 +592,22 @@ export class McpToolsService {
           })
           .strict(),
         handler: async (ctx, args) =>
-          this.withIdempotency(ctx, 'task_reject', args.idempotencyKey, () =>
-            this.flow.reject(ctx.auth, args.taskId, {
+          this.withIdempotency(
+            ctx,
+            'task_reject',
+            args.idempotencyKey,
+            {
+              taskId: args.taskId,
               comment: args.comment,
               returnTarget: args.returnTarget,
-              targetNodeId: args.targetNodeId,
-            }),
+              targetNodeId: args.targetNodeId ?? null,
+            },
+            () =>
+              this.flow.reject(ctx.auth, args.taskId, {
+                comment: args.comment,
+                returnTarget: args.returnTarget,
+                targetNodeId: args.targetNodeId,
+              }),
           ),
       }),
 

@@ -6,7 +6,12 @@ import { DATABASE } from '../../common/db/database.module';
 import type { Database } from '../../common/db/db';
 import { mcpCallLogs, mcpServers } from '../../common/db/schema/mcp';
 import { AesGcmService } from '../../common/security/aes-gcm.service';
-import { assertOutboundUrlAllowed } from '../../common/security/outbound-url.guard';
+import {
+  assertOutboundUrlAllowed,
+  MAX_OUTBOUND_RESPONSE_BYTES,
+  parseOutboundAllowHosts,
+  pinnedOutboundPost,
+} from '../../common/security/outbound-url.guard';
 import { AuditService } from '../audit/audit.service';
 import type { AuthContext } from '../auth/auth.types';
 import { McpRateLimiterService } from './mcp-rate-limiter.service';
@@ -26,6 +31,8 @@ export interface ExternalToolDescriptor {
   title?: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** 来自远端工具声明的只读提示；仅显式为 true 时视作只读，其余默认按写工具走确认边界。 */
+  readOnlyHint?: boolean;
 }
 
 /** 单轮 load_tools 最多返回的外挂工具数（防止工具清单撑爆模型上下文）。 */
@@ -145,7 +152,7 @@ export class McpClientService {
       result: 'ok',
       ip: auth.session.ip,
     });
-    return { code: row.code, tools: this.toDescriptorList(row.code, tools) };
+    return { code: row.code, tools: this.toDescriptorList(row, tools) };
   }
 
   /** 发现外部服务工具清单（tools/list），不落库，由调用方决定是否缓存。 */
@@ -158,11 +165,15 @@ export class McpClientService {
         const item = asRecord(raw);
         const name = typeof item.name === 'string' ? item.name.trim() : '';
         if (!name) return null;
+        const annotations = asRecord(item.annotations);
         return {
           name,
           ...(typeof item.title === 'string' ? { title: item.title } : {}),
           description: typeof item.description === 'string' ? item.description : '',
           inputSchema: asRecord(item.inputSchema),
+          ...(typeof annotations.readOnlyHint === 'boolean'
+            ? { readOnlyHint: annotations.readOnlyHint }
+            : {}),
         };
       })
       .filter((item): item is Record<string, unknown> => item !== null);
@@ -170,9 +181,10 @@ export class McpClientService {
 
   /**
    * 按需加载外部工具子集（action 智能体的 load_tools 语义）：
-   * 汇总已启用服务 → 必要时懒发现并缓存 → 关键词过滤 → 单轮上限 8 个。
+   * 校验 mcp:server:read → 汇总已启用服务 → 未发现过时懒发现并缓存 → 关键词过滤 → 单轮上限 8 个。
    */
   async loadTools(auth: AuthContext, query: string, limit = MAX_LOADED_TOOLS_PER_ROUND) {
+    assertPermission(auth.currentUser, 'mcp:server:read');
     const rate = this.rateLimiter.consume(`mcp:out:load:${auth.tenant.id}`, LOAD_TOOLS_SCOPE_RPM);
     if (!rate.allowed) {
       throw new AppException(ERROR_CODES.AUTH_RATE_LIMITED, '外部工具加载调用过于频繁', 429, {
@@ -187,7 +199,7 @@ export class McpClientService {
     const loaded: ExternalToolDescriptor[] = [];
     for (const server of servers) {
       let tools = Array.isArray(server.toolsJson) ? server.toolsJson : [];
-      if (tools.length === 0) {
+      if (tools.length === 0 && server.lastDiscoveredAt === null) {
         try {
           tools = await this.discoverTools(server);
           await this.db
@@ -199,7 +211,7 @@ export class McpClientService {
           continue;
         }
       }
-      loaded.push(...this.toDescriptorList(server.code, tools));
+      loaded.push(...this.toDescriptorList(server, tools));
     }
     const selected = filterExternalTools(loaded, query, limit);
     await this.logOutbound(auth, 'load_tools', null, true, Date.now() - startedAt, null, null);
@@ -211,19 +223,23 @@ export class McpClientService {
     };
   }
 
-  /** 调用已在 load_tools 中加载的外部工具；未加载过的工具名会被拒绝。 */
+  /** 调用已在 load_tools 中加载的外部工具；校验权限并拒绝未发现的工具名。 */
   async invokeTool(
     auth: AuthContext,
     input: { serverCode: string; toolName: string; arguments: Record<string, unknown> },
   ) {
+    assertPermission(auth.currentUser, 'mcp:server:read');
     const row = await this.findServer(auth.tenant.id, input.serverCode);
     if (!row) throw new AppException(ERROR_CODES.NOT_FOUND, '外部 MCP 服务不存在', 404);
     if (!row.enabled) {
       throw new AppException(ERROR_CODES.VALIDATION_FAILED, '外部 MCP 服务已停用', 400);
     }
     const cachedTools = Array.isArray(row.toolsJson) ? row.toolsJson : [];
-    const target = this.toDescriptorList(row.code, cachedTools).find(
-      (tool) => tool.name === input.toolName || tool.qualifiedName === input.toolName,
+    const target = this.toDescriptorList(row, cachedTools).find(
+      (tool) =>
+        tool.name === input.toolName ||
+        tool.qualifiedName === input.toolName ||
+        `${row.code}__${tool.name}` === input.toolName,
     );
     if (!target) {
       throw new AppException(
@@ -306,19 +322,31 @@ export class McpClientService {
     return this.rateLimiter.peek(`mcp:out:${tenantId}:${serverCode}`, now);
   }
 
-  private toDescriptorList(serverCode: string, tools: unknown[]): ExternalToolDescriptor[] {
+  private toDescriptorList(
+    row: Pick<McpServerRow, 'code' | 'toolPrefix'>,
+    tools: unknown[],
+  ): ExternalToolDescriptor[] {
+    const prefix = row.toolPrefix?.trim() || row.code;
     return tools
       .map((raw) => {
         const item = asRecord(raw);
         const name = typeof item.name === 'string' ? item.name.trim() : '';
         if (!name) return null;
+        const annotations = asRecord(item.annotations);
+        const readOnlyHint =
+          typeof item.readOnlyHint === 'boolean'
+            ? item.readOnlyHint
+            : typeof annotations.readOnlyHint === 'boolean'
+              ? annotations.readOnlyHint
+              : undefined;
         return {
-          serverCode,
-          qualifiedName: `${serverCode}__${name}`,
+          serverCode: row.code,
+          qualifiedName: `${prefix}__${name}`,
           name,
           ...(typeof item.title === 'string' ? { title: item.title } : {}),
           description: typeof item.description === 'string' ? item.description : '',
           inputSchema: asRecord(item.inputSchema),
+          ...(readOnlyHint !== undefined ? { readOnlyHint } : {}),
         } satisfies ExternalToolDescriptor;
       })
       .filter((item): item is ExternalToolDescriptor => item !== null);
@@ -375,39 +403,69 @@ export class McpClientService {
     return headers;
   }
 
-  /** 发送 JSON-RPC 请求：出站前强制执行 SSRF 守卫，禁止跟随重定向。 */
+  /** 发送 JSON-RPC 请求：生产默认走 IP 固定出站请求防 DNS Rebinding，禁止重定向并限制响应体大小。 */
   private async rpc(
     row: McpServerRow,
     method: string,
     params: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    await assertOutboundUrlAllowed(row.url, { allowHosts: this.options?.allowHosts });
-    const fetchImpl = this.options?.fetchImpl ?? fetch;
+    const allowHosts = [...parseOutboundAllowHosts(), ...(this.options?.allowHosts ?? [])];
     const requestId = 1;
-    let response: Response;
-    try {
-      response = await fetchImpl(row.url, {
-        method: 'POST',
-        headers: this.buildHeaders(row),
-        body: JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params }),
-        redirect: 'error',
-        signal: AbortSignal.timeout(row.timeoutMs),
-      });
-    } catch (error) {
-      if (error instanceof AppException) throw error;
-      const reason = error instanceof Error ? error.message : String(error);
-      throw new AppException(ERROR_CODES.INTERNAL_ERROR, `外部 MCP 服务调用失败：${reason}`, 502);
+    const payload = JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params });
+
+    if (this.options?.fetchImpl) {
+      await assertOutboundUrlAllowed(row.url, { allowHosts });
+      let response: Response;
+      try {
+        response = await this.options.fetchImpl(row.url, {
+          method: 'POST',
+          headers: this.buildHeaders(row),
+          body: payload,
+          redirect: 'error',
+          signal: AbortSignal.timeout(row.timeoutMs),
+        });
+      } catch (error) {
+        if (error instanceof AppException) throw error;
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new AppException(ERROR_CODES.INTERNAL_ERROR, `外部 MCP 服务调用失败：${reason}`, 502);
+      }
+      if (!response.ok) {
+        throw new AppException(
+          ERROR_CODES.INTERNAL_ERROR,
+          `外部 MCP 服务返回 HTTP ${response.status}`,
+          502,
+        );
+      }
+      const text = await response.text();
+      if (Buffer.byteLength(text, 'utf8') > MAX_OUTBOUND_RESPONSE_BYTES) {
+        throw new AppException(
+          ERROR_CODES.INTERNAL_ERROR,
+          `外部 MCP 服务响应体超过上限（${MAX_OUTBOUND_RESPONSE_BYTES} 字节）`,
+          502,
+        );
+      }
+      const contentType = response.headers.get('content-type') ?? '';
+      return parseSseOrJson(text, contentType, requestId);
     }
-    if (!response.ok) {
+
+    const pinned = await pinnedOutboundPost(
+      row.url,
+      {
+        headers: this.buildHeaders(row),
+        body: payload,
+        timeoutMs: row.timeoutMs,
+        maxBytes: MAX_OUTBOUND_RESPONSE_BYTES,
+      },
+      { allowHosts },
+    );
+    if (!pinned.ok) {
       throw new AppException(
         ERROR_CODES.INTERNAL_ERROR,
-        `外部 MCP 服务返回 HTTP ${response.status}`,
+        `外部 MCP 服务返回 HTTP ${pinned.status}`,
         502,
       );
     }
-    const text = await response.text();
-    const contentType = response.headers.get('content-type') ?? '';
-    return parseSseOrJson(text, contentType, requestId);
+    return parseSseOrJson(pinned.text, pinned.contentType, requestId);
   }
 
   private async logOutbound(
@@ -419,17 +477,21 @@ export class McpClientService {
     errorCode: string | null,
     traceId: string | null,
   ): Promise<void> {
-    await this.db.insert(mcpCallLogs).values({
-      tenantId: auth.tenant.id,
-      direction: 'outbound',
-      toolName,
-      serverCode,
-      userId: auth.currentUser.id,
-      apiKeyId: null,
-      ok,
-      durationMs,
-      errorCode,
-      traceId,
-    });
+    try {
+      await this.db.insert(mcpCallLogs).values({
+        tenantId: auth.tenant.id,
+        direction: 'outbound',
+        toolName,
+        serverCode,
+        userId: auth.currentUser.id,
+        apiKeyId: null,
+        ok,
+        durationMs,
+        errorCode,
+        traceId,
+      });
+    } catch {
+      // 出站追踪为尽最大努力写入，不让已完成调用因日志异常失败
+    }
   }
 }

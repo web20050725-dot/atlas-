@@ -159,6 +159,8 @@ export interface McpApiKey {
   name: string;
   keyId: string;
   userId: string;
+  userName?: string;
+  username?: string;
   allowedTools: string[];
   rateLimitRpm: number;
   status: string;

@@ -781,6 +781,159 @@ export const handlers = [
     return ok(systemSettings);
   }),
 
+  http.get('/api/v1/mcp/status', async () => {
+    await delay(80);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      endpoint: '/api/v1/mcp/stream',
+      transport: 'streamable_http',
+      stateless: true,
+      protocolVersions: ['2025-03-26', '2024-11-05'],
+      defaultProtocolVersion: '2025-03-26',
+      serverInfo: { name: 'atlas-mcp', version: '1.0.0' },
+      tools: [
+        {
+          name: 'who_am_i',
+          title: '当前身份',
+          description: '返回 MCP 绑定用户的身份、角色权限概览与配置版本（只读）。',
+          write: false,
+          inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        },
+        {
+          name: 'record_list',
+          title: '业务记录查询',
+          description: '按业务对象查询记录列表，自动应用绑定用户的数据范围与字段脱敏（只读）。',
+          write: false,
+          inputSchema: { type: 'object', properties: { objectCode: { type: 'string' } } },
+        },
+        {
+          name: 'record_create_draft',
+          title: '创建业务记录草稿',
+          description: '写入边界：仅生成 15 分钟有效的待确认草稿，不直接落库。',
+          write: true,
+          inputSchema: { type: 'object', properties: { objectCode: { type: 'string' } } },
+        },
+      ],
+    });
+  }),
+
+  http.get('/api/v1/mcp/keys', async () => {
+    await delay(80);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      items: [
+        {
+          id: 'mcp-key-demo-1',
+          name: '演示客户端密钥',
+          keyId: 'mk_live_demo000001',
+          userId: demoUser.id,
+          userName: demoUser.name,
+          username: demoUser.username,
+          allowedTools: ['who_am_i', 'record_list'],
+          rateLimitRpm: 120,
+          status: 'active',
+          lastUsedAt: '2026-12-17T08:00:00.000Z',
+          expiresAt: null,
+          createdAt: '2026-12-16T08:00:00.000Z',
+        },
+      ],
+    });
+  }),
+
+  http.post('/api/v1/mcp/keys', async ({ request }) => {
+    await delay(120);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const body = (await request.json()) as {
+      name: string;
+      allowedTools?: string[];
+      rateLimitRpm?: number;
+      expiresAt?: string;
+    };
+    const keyId = `mk_live_${Math.random().toString(16).slice(2, 14)}`;
+    return ok(
+      {
+        key: {
+          id: `mcp-key-${Date.now()}`,
+          name: body.name,
+          keyId,
+          userId: demoUser.id,
+          userName: demoUser.name,
+          username: demoUser.username,
+          allowedTools: body.allowedTools ?? [],
+          rateLimitRpm: body.rateLimitRpm ?? 120,
+          status: 'active',
+          lastUsedAt: null,
+          expiresAt: body.expiresAt ?? null,
+          createdAt: new Date().toISOString(),
+        },
+        token: `${keyId}.demo_secret_token_only_shown_once`,
+      },
+      201,
+    );
+  }),
+
+  http.post('/api/v1/mcp/keys/:id/revoke', async ({ params }) => {
+    await delay(100);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      key: {
+        id: String(params.id),
+        name: '演示客户端密钥',
+        keyId: 'mk_live_demo000001',
+        userId: demoUser.id,
+        userName: demoUser.name,
+        username: demoUser.username,
+        allowedTools: [],
+        rateLimitRpm: 120,
+        status: 'revoked',
+        lastUsedAt: null,
+        expiresAt: null,
+        createdAt: '2026-12-16T08:00:00.000Z',
+      },
+    });
+  }),
+
+  http.get('/api/v1/mcp/servers', async () => {
+    await delay(80);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      items: [
+        {
+          code: 'demo_erp',
+          name: '演示外部 ERP MCP',
+          url: 'https://mcp.example.com/stream',
+          transport: 'streamable_http',
+          authType: 'bearer',
+          authHeaderName: null,
+          hasAuthToken: true,
+          enabled: true,
+          timeoutMs: 15000,
+          toolPrefix: 'erp',
+          toolCount: 2,
+          tools: [
+            { name: 'stock_lookup', description: '查询外部 ERP 库存' },
+            { name: 'order_sync', description: '同步外部订单状态' },
+          ],
+          lastDiscoveredAt: '2026-12-17T08:00:00.000Z',
+          updatedAt: '2026-12-17T08:00:00.000Z',
+        },
+      ],
+    });
+  }),
+
+  http.post('/api/v1/mcp/servers/discover', async ({ request }) => {
+    await delay(150);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const body = (await request.json()) as { code: string };
+    return ok({
+      code: body.code,
+      tools: [
+        { name: 'stock_lookup', description: '查询外部 ERP 库存' },
+        { name: 'order_sync', description: '同步外部订单状态' },
+      ],
+    });
+  }),
+
   http.get('/api/v1/channels/h5/:token', async ({ params }) => {
     await delay(150);
     const task = todos.find((item) => item.id === 'task-2') ?? todos[0];

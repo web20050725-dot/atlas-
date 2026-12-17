@@ -31,6 +31,7 @@ export const queryKeys = {
     automations: ['config', 'automations'] as const,
     templates: ['config', 'templates'] as const,
     changesets: ['config', 'changesets'] as const,
+    mcpServers: ['config', 'mcp-servers'] as const,
   },
   agent: {
     conversation: (mode: string) => ['agent', 'conversation', mode] as const,
@@ -51,7 +52,7 @@ export const queryKeys = {
     upgradeJob: (id: string) => ['system', 'upgrade-job', id] as const,
     mcpStatus: ['system', 'mcp', 'status'] as const,
     mcpKeys: ['system', 'mcp', 'keys'] as const,
-    mcpServers: ['system', 'mcp', 'servers'] as const,
+    mcpServers: ['config', 'mcp-servers'] as const,
   },
   h5: (token: string) => ['h5', token] as const,
 } as const;

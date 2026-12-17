@@ -24,7 +24,12 @@ import { AgentRepository } from './agent.repository';
 
 export interface ActionCard {
   type:
-    'action_draft' | 'record_choices' | 'task_result' | 'external_tools' | 'external_tool_result';
+    | 'action_draft'
+    | 'record_choices'
+    | 'task_result'
+    | 'external_tools'
+    | 'external_tool_draft'
+    | 'external_tool_result';
   [key: string]: unknown;
 }
 
@@ -103,6 +108,24 @@ export class ActionService {
     if (externalResult) return externalResult;
 
     if (/^(确认|确认提交|提交|好的|可以|没问题|就这样)[。！!]?$/.test(content)) {
+      const pendingExternal = await this.consumeExternalToolDraft(auth, conversationId);
+      if (pendingExternal) {
+        const invoked = await this.mcpClient.invokeTool(auth, {
+          serverCode: pendingExternal.serverCode,
+          toolName: pendingExternal.toolName,
+          arguments: pendingExternal.arguments,
+        });
+        return this.reply(
+          conversationId,
+          `已确认并调用外部工具 ${pendingExternal.serverCode}/${pendingExternal.toolName}。`,
+          {
+            type: 'external_tool_result',
+            serverCode: pendingExternal.serverCode,
+            toolName: pendingExternal.toolName,
+            result: invoked.result,
+          },
+        );
+      }
       const pending = await this.drafts.latestPending(auth.tenant.id, auth.user.id, conversationId);
       if (pending) {
         return this.executeDraftAndReply(auth, pending, conversationId);
@@ -607,21 +630,28 @@ export class ActionService {
 
   /**
    * 外部 MCP 工具接入（WP-28 T04）：
-   * - `load_tools <关键词>`：按需加载相关工具子集（单轮上限 8 个），并记录会话已加载清单；
-   * - `call_tool <serverCode> <toolName> [JSON 参数]`：仅允许调用当前会话已按需加载的工具。
+   * - `load_tools <关键词>`：按需加载相关工具子集（单轮上限 8 个），按租户+用户+会话隔离缓存；
+   * - `call_tool <serverCode> <toolName> [JSON 参数]`：仅允许调用当前会话已加载工具；
+   *   非只读外部工具先生成待确认草稿，用户回复「确认」后再真正发起出站调用。
    */
   private async tryExternalToolCommand(
     auth: AuthContext,
     conversationId: string,
     content: string,
   ): Promise<ActionChatResult | null> {
+    const loadedCacheKey = `mcp:loaded:${auth.tenant.id}:${auth.user.id}:${conversationId}`;
     const loadMatch = /^(?:load_tools|\/load_tools|加载(?:外部)?工具)\s*([\s\S]*)$/i.exec(content);
     if (loadMatch) {
       const query = (loadMatch[1] ?? '').trim();
       const result = await this.mcpClient.loadTools(auth, query);
       await this.cache.set(
-        `mcp:loaded:${conversationId}`,
-        result.tools.map((tool) => tool.qualifiedName),
+        loadedCacheKey,
+        result.tools.map((tool) => ({
+          serverCode: tool.serverCode,
+          name: tool.name,
+          qualifiedName: tool.qualifiedName,
+          readOnlyHint: tool.readOnlyHint === true,
+        })),
         600,
       );
       const answer =
@@ -652,9 +682,18 @@ export class ActionService {
       const serverCode = callMatch[1] ?? '';
       const toolName = callMatch[2] ?? '';
       const rawArgs = (callMatch[3] ?? '').trim();
-      const loaded = (await this.cache.get<string[]>(`mcp:loaded:${conversationId}`)) ?? [];
-      const qualifiedName = `${serverCode}__${toolName}`;
-      if (!loaded.includes(qualifiedName) && !loaded.includes(toolName)) {
+      const loaded =
+        (await this.cache.get<
+          Array<{ serverCode: string; name: string; qualifiedName: string; readOnlyHint: boolean }>
+        >(loadedCacheKey)) ?? [];
+      const matched = loaded.find(
+        (item) =>
+          item.serverCode === serverCode &&
+          (item.name === toolName ||
+            item.qualifiedName === toolName ||
+            `${item.serverCode}__${item.name}` === toolName),
+      );
+      if (!matched) {
         return this.reply(
           conversationId,
           `工具 ${serverCode}/${toolName} 尚未加载：请先发送「load_tools <关键词>」按需加载后再调用。`,
@@ -676,19 +715,57 @@ export class ActionService {
           );
         }
       }
+      if (!matched.readOnlyHint) {
+        const draftKey = `mcp:extdraft:${auth.tenant.id}:${auth.user.id}:${conversationId}`;
+        await this.cache.set(
+          draftKey,
+          { serverCode, toolName: matched.name, arguments: args },
+          900,
+        );
+        return this.reply(
+          conversationId,
+          `外部工具 ${serverCode}/${matched.name} 未声明只读，已生成待确认草稿（15 分钟内有效）；请核对参数后回复「确认」执行。`,
+          {
+            type: 'external_tool_draft',
+            serverCode,
+            toolName: matched.name,
+            arguments: args,
+            requiresConfirmation: true,
+          },
+        );
+      }
       const invoked = await this.mcpClient.invokeTool(auth, {
         serverCode,
-        toolName,
+        toolName: matched.name,
         arguments: args,
       });
-      return this.reply(conversationId, `已调用外部工具 ${serverCode}/${toolName} 并返回结果。`, {
-        type: 'external_tool_result',
-        serverCode,
-        toolName,
-        result: invoked.result,
-      });
+      return this.reply(
+        conversationId,
+        `已调用外部工具 ${serverCode}/${matched.name} 并返回结果。`,
+        {
+          type: 'external_tool_result',
+          serverCode,
+          toolName: matched.name,
+          result: invoked.result,
+        },
+      );
     }
     return null;
+  }
+
+  private async consumeExternalToolDraft(
+    auth: AuthContext,
+    conversationId: string,
+  ): Promise<{ serverCode: string; toolName: string; arguments: Record<string, unknown> } | null> {
+    const draftKey = `mcp:extdraft:${auth.tenant.id}:${auth.user.id}:${conversationId}`;
+    const draft = await this.cache.get<{
+      serverCode: string;
+      toolName: string;
+      arguments: Record<string, unknown>;
+    }>(draftKey);
+    if (!draft) return null;
+    await this.cache.delete(draftKey);
+    return draft;
   }
 
   private async handleHelp(conversationId: string): Promise<ActionChatResult> {

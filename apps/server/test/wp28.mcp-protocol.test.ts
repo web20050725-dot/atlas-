@@ -322,4 +322,60 @@ describe('WP-28 MCP 工具目录与协议', () => {
     expect(items[0]?.id).toBe(1);
     expect(items[1]?.error?.code).toBe(-32601);
   });
+
+  it('审查加固：tools/list 与 resources/read 遵守 allowedTools 白名单、批量限长、日志失败不阻断写结果', async () => {
+    const { db, rows } = fakeDb();
+    const { service } = fakeTools();
+    const server = new McpServerService(service, db);
+
+    // tools/list 仅展示允许列表内的工具
+    const filteredList = await server.handle(context(['echo']), {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/list',
+    });
+    const visibleNames = (
+      filteredList.body as { result: { tools: Array<{ name: string }> } }
+    ).result.tools.map((tool) => tool.name);
+    expect(visibleNames).toEqual(['echo']);
+
+    // resources/read 同样遵守 allowedTools 并写调用日志
+    const blockedResource = await server.handle(context(['echo']), {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'resources/read',
+      params: { uri: 'oa://user/me' },
+    });
+    expect((blockedResource.body as { error: { data: { code: string } } }).error.data.code).toBe(
+      'MCP_TOOL_FORBIDDEN',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ toolName: 'resource:who_am_i', ok: false });
+
+    // 超出 20 条的批量请求被 400 拒绝
+    const hugeBatch = Array.from({ length: 21 }, (_, idx) => ({
+      jsonrpc: '2.0',
+      id: idx + 1,
+      method: 'ping',
+    }));
+    const rejected = await server.handle(context(), hugeBatch);
+    expect(rejected.status).toBe(400);
+
+    // logCall 异常不影响已成功的 tools/call 结果
+    const brokenLogDb = {
+      insert: () => ({
+        values: async () => {
+          throw new Error('log write failed');
+        },
+      }),
+    } as unknown as Database;
+    const resilientServer = new McpServerService(service, brokenLogDb);
+    const okRes = await resilientServer.handle(context(), {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'echo', arguments: { text: 'safe' } },
+    });
+    expect((okRes.body as { result: { isError: boolean } }).result.isError).toBe(false);
+  });
 });

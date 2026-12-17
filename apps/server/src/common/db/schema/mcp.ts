@@ -1,5 +1,6 @@
 import {
   boolean,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -43,7 +44,7 @@ export const mcpApiKeys = pgTable(
     createdAt: createdAtColumn(),
   },
   (table) => ({
-    tenantKeyUnique: uniqueIndex('mcp_api_keys_tenant_key_unique').on(table.tenantId, table.keyId),
+    tenantStatusIdx: index('ix_mcp_api_keys_tenant').on(table.tenantId, table.status),
   }),
 );
 
@@ -76,37 +77,53 @@ export const mcpServers = pgTable(
 );
 
 /** MCP 写工具草稿：外部客户端先生成草稿，再由显式确认工具在 15 分钟内落库。 */
-export const mcpRecordDrafts = pgTable('mcp_record_drafts', {
-  id: idColumn(),
-  tenantId: uuid('tenant_id')
-    .notNull()
-    .references(() => tenants.id),
-  userId: uuid('user_id')
-    .notNull()
-    .references(() => users.id),
-  apiKeyId: uuid('api_key_id'),
-  objectCode: text('object_code').notNull(),
-  payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().notNull(),
-  status: text('status').notNull().default('pending'),
-  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
-  usedAt: timestamp('used_at', { withTimezone: true }),
-  createdAt: createdAtColumn(),
-});
+export const mcpRecordDrafts = pgTable(
+  'mcp_record_drafts',
+  {
+    id: idColumn(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    apiKeyId: uuid('api_key_id'),
+    objectCode: text('object_code').notNull(),
+    payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().notNull(),
+    status: text('status').notNull().default('pending'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: createdAtColumn(),
+  },
+  (table) => ({
+    tenantUserIdx: index('ix_mcp_record_drafts_tenant_user').on(
+      table.tenantId,
+      table.userId,
+      table.createdAt,
+    ),
+  }),
+);
 
 /** MCP 入站/出站调用追踪（调用审计与限流统计依据）。 */
-export const mcpCallLogs = pgTable('mcp_call_logs', {
-  id: idColumn(),
-  tenantId: uuid('tenant_id')
-    .notNull()
-    .references(() => tenants.id),
-  direction: text('direction').notNull(),
-  toolName: text('tool_name').notNull(),
-  serverCode: text('server_code'),
-  userId: uuid('user_id'),
-  apiKeyId: uuid('api_key_id'),
-  ok: boolean('ok').notNull().default(true),
-  durationMs: integer('duration_ms').notNull().default(0),
-  errorCode: text('error_code'),
-  traceId: text('trace_id'),
-  createdAt: createdAtColumn(),
-});
+export const mcpCallLogs = pgTable(
+  'mcp_call_logs',
+  {
+    id: idColumn(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    direction: text('direction').notNull(),
+    toolName: text('tool_name').notNull(),
+    serverCode: text('server_code'),
+    userId: uuid('user_id'),
+    apiKeyId: uuid('api_key_id'),
+    ok: boolean('ok').notNull().default(true),
+    durationMs: integer('duration_ms').notNull().default(0),
+    errorCode: text('error_code'),
+    traceId: text('trace_id'),
+    createdAt: createdAtColumn(),
+  },
+  (table) => ({
+    tenantCreatedIdx: index('ix_mcp_call_logs_tenant_created').on(table.tenantId, table.createdAt),
+  }),
+);

@@ -11,6 +11,8 @@ import { mcpRpcEnvelopeSchema } from './mcp.schemas';
 export const MCP_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'] as const;
 export const MCP_DEFAULT_PROTOCOL_VERSION = '2025-03-26';
 export const MCP_SERVER_INFO = { name: 'atlas-mcp', version: '1.0.0' } as const;
+/** 单次 JSON-RPC 批量请求允许的最大消息条数，防止借批处理绕过速率限制。 */
+export const MCP_MAX_BATCH_SIZE = 20;
 
 export const MCP_ERROR_CODES = {
   PARSE_ERROR: -32700,
@@ -142,6 +144,16 @@ export class McpServerService {
           ),
         };
       }
+      if (body.length > MCP_MAX_BATCH_SIZE) {
+        return {
+          status: 400,
+          body: errorResponse(
+            null,
+            MCP_ERROR_CODES.INVALID_REQUEST,
+            `Invalid Request: batch size exceeds limit (${MCP_MAX_BATCH_SIZE})`,
+          ),
+        };
+      }
       const responses: JsonRpcResponse[] = [];
       for (const item of body) {
         const response = await this.handleSingle(context, item);
@@ -224,8 +236,14 @@ export class McpServerService {
       case 'notifications/cancelled':
       case 'ping':
         return {};
-      case 'tools/list':
-        return { tools: this.tools.describe().map(toMcpToolDescriptor) };
+      case 'tools/list': {
+        const allow = context.apiKey.allowedTools;
+        const visibleTools =
+          allow.length > 0
+            ? this.tools.describe().filter((tool) => allow.includes(tool.name))
+            : this.tools.describe();
+        return { tools: visibleTools.map(toMcpToolDescriptor) };
+      }
       case 'tools/call':
         return this.toolsCall(context, data);
       case 'resources/list':
@@ -256,19 +274,47 @@ export class McpServerService {
     if (!toolName) {
       throw new JsonRpcError(MCP_ERROR_CODES.INVALID_PARAMS, `Unknown resource uri: ${uri}`);
     }
+    if (context.apiKey.allowedTools.length > 0 && !context.apiKey.allowedTools.includes(toolName)) {
+      await this.logCall(
+        context,
+        `resource:${toolName}`,
+        false,
+        0,
+        ERROR_CODES.MCP_TOOL_FORBIDDEN,
+        null,
+      );
+      throw new JsonRpcError(MCP_ERROR_CODES.INVALID_PARAMS, `密钥未授权读取资源：${uri}`, {
+        code: ERROR_CODES.MCP_TOOL_FORBIDDEN,
+      });
+    }
     const tool = this.tools.get(toolName);
     if (!tool) throw new JsonRpcError(MCP_ERROR_CODES.INTERNAL_ERROR, 'Tool registry missing');
-    const result = await tool.handler(
-      {
-        auth: context.auth,
-        apiKey: context.apiKey as McpToolContext['apiKey'],
-        traceId: context.traceId,
-      },
-      tool.parse({}),
-    );
-    return {
-      contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(result) }],
-    };
+    const startedAt = Date.now();
+    try {
+      const result = await tool.handler(
+        {
+          auth: context.auth,
+          apiKey: context.apiKey,
+          traceId: context.traceId,
+        },
+        tool.parse({}),
+      );
+      await this.logCall(context, `resource:${toolName}`, true, Date.now() - startedAt, null, null);
+      return {
+        contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(result) }],
+      };
+    } catch (error) {
+      const code = error instanceof AppException ? error.code : ERROR_CODES.INTERNAL_ERROR;
+      await this.logCall(
+        context,
+        `resource:${toolName}`,
+        false,
+        Date.now() - startedAt,
+        code,
+        null,
+      );
+      throw error;
+    }
   }
 
   private async toolsCall(context: McpSessionContext, params: Record<string, unknown>) {
@@ -297,7 +343,7 @@ export class McpServerService {
     const startedAt = Date.now();
     const toolContext: McpToolContext = {
       auth: context.auth,
-      apiKey: context.apiKey as McpToolContext['apiKey'],
+      apiKey: context.apiKey,
       traceId: context.traceId,
     };
     let parsedArgs: unknown;
@@ -349,18 +395,22 @@ export class McpServerService {
     errorCode: string | null,
     serverCode: string | null,
   ): Promise<void> {
-    await this.db.insert(mcpCallLogs).values({
-      tenantId: context.auth.tenant.id,
-      direction: 'inbound',
-      toolName,
-      serverCode,
-      userId: context.auth.currentUser.id,
-      apiKeyId: context.apiKey.id,
-      ok,
-      durationMs,
-      errorCode,
-      traceId: context.traceId,
-    });
+    try {
+      await this.db.insert(mcpCallLogs).values({
+        tenantId: context.auth.tenant.id,
+        direction: 'inbound',
+        toolName,
+        serverCode,
+        userId: context.auth.currentUser.id,
+        apiKeyId: context.apiKey.id,
+        ok,
+        durationMs,
+        errorCode,
+        traceId: context.traceId,
+      });
+    } catch {
+      // 调用追踪为尽最大努力写入，不让已提交的业务结果因日志异常转成 500
+    }
   }
 
   status() {

@@ -10,11 +10,12 @@ import {
 } from '../src/modules/mcp/mcp-client.service';
 import { McpRateLimiterService } from '../src/modules/mcp/mcp-rate-limiter.service';
 
-function authStub(): AuthContext {
+function authStub(permissions: string[] = ['mcp:server:read']): AuthContext {
   return {
     tenant: { id: 'tenant-1' },
-    currentUser: { id: 'user-1' },
+    currentUser: { id: 'user-1', permissions, isConfigAdmin: false },
     session: { ip: '127.0.0.1' },
+    via: 'bearer',
   } as unknown as AuthContext;
 }
 
@@ -243,5 +244,60 @@ describe('WP-28 外部 MCP 客户端', () => {
     });
     const sseDiscovered = await second.service.discoverTools(localServer as never);
     expect(sseDiscovered[0]?.name).toBe('sse_tool');
+  });
+
+  it('无 mcp:server:read 权限调用 loadTools / invokeTool 返回 403', async () => {
+    const inserted: unknown[] = [];
+    const rows = [serverRow({ toolsJson: toolList(1) })];
+    const { service } = createService(rows, inserted);
+    await expect(service.loadTools(authStub([]), 'order')).rejects.toMatchObject({
+      code: 'IAM_FORBIDDEN',
+      httpStatus: 403,
+    });
+    await expect(
+      service.invokeTool(authStub([]), {
+        serverCode: 'crm',
+        toolName: 'order_search_0',
+        arguments: {},
+      }),
+    ).rejects.toMatchObject({ code: 'IAM_FORBIDDEN', httpStatus: 403 });
+  });
+
+  it('生效 toolPrefix、已发现的空工具服务不反复触发懒发现、超限响应体被拒绝', async () => {
+    const inserted: unknown[] = [];
+    const fetchImpl = vi.fn(async () => new Response('x'.repeat(2 * 1024 * 1024 + 10)));
+    const rows = [
+      serverRow({
+        code: 'crm',
+        url: 'http://127.0.0.1:9000/mcp',
+        toolPrefix: 'ext_crm',
+        toolsJson: toolList(1),
+        lastDiscoveredAt: new Date(),
+      }),
+      serverRow({
+        id: 'server-row-2',
+        code: 'empty_srv',
+        url: 'http://127.0.0.1:9001/mcp',
+        toolsJson: [],
+        lastDiscoveredAt: new Date(),
+      }),
+    ];
+    const { service } = createService(rows, inserted, {
+      allowHosts: ['127.0.0.1'],
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const loaded = await service.loadTools(authStub(), 'order');
+    expect(loaded.tools[0]?.qualifiedName).toBe('ext_crm__order_search_0');
+    // empty_srv 的 lastDiscoveredAt 非空，不应触发出站懒发现
+    expect(fetchImpl).not.toHaveBeenCalled();
+
+    await expect(
+      service.invokeTool(authStub(), {
+        serverCode: 'crm',
+        toolName: 'ext_crm__order_search_0',
+        arguments: {},
+      }),
+    ).rejects.toMatchObject({ httpStatus: 502 });
   });
 });

@@ -43,6 +43,8 @@ export interface McpApiKeySummary {
   name: string;
   keyId: string;
   userId: string;
+  userName?: string;
+  username?: string;
   allowedTools: string[];
   rateLimitRpm: number;
   status: string;
@@ -50,6 +52,8 @@ export interface McpApiKeySummary {
   expiresAt: Date | null;
   createdAt: Date;
 }
+
+const LAST_USED_UPDATE_INTERVAL_MS = 60_000;
 
 export interface McpKeyAuthResult {
   auth: AuthContext;
@@ -71,12 +75,27 @@ export class McpKeyService {
 
   async list(auth: AuthContext): Promise<{ items: McpApiKeySummary[] }> {
     assertPermission(auth.currentUser, 'mcp:key:read');
+    const condition = auth.currentUser.isConfigAdmin
+      ? eq(mcpApiKeys.tenantId, auth.tenant.id)
+      : and(eq(mcpApiKeys.tenantId, auth.tenant.id), eq(mcpApiKeys.userId, auth.currentUser.id));
     const rows = await this.db
-      .select()
+      .select({
+        key: mcpApiKeys,
+        userName: users.name,
+        username: users.username,
+      })
       .from(mcpApiKeys)
-      .where(eq(mcpApiKeys.tenantId, auth.tenant.id))
+      .leftJoin(users, eq(mcpApiKeys.userId, users.id))
+      .where(condition)
       .orderBy(desc(mcpApiKeys.createdAt));
-    return { items: rows.map((row) => this.toSummary(row)) };
+    return {
+      items: rows.map((row) =>
+        this.toSummary(row.key, {
+          userName: row.userName ?? undefined,
+          username: row.username ?? undefined,
+        }),
+      ),
+    };
   }
 
   async create(auth: AuthContext, input: McpKeyCreateDto) {
@@ -136,11 +155,33 @@ export class McpKeyService {
       result: 'ok',
       ip: auth.session.ip,
     });
-    return { key: this.toSummary(created), token };
+    return {
+      key: this.toSummary(created, {
+        userName: boundUser.name,
+        username: boundUser.username,
+      }),
+      token,
+    };
   }
 
   async revoke(auth: AuthContext, id: string): Promise<{ key: McpApiKeySummary }> {
     assertPermission(auth.currentUser, 'mcp:key:write');
+    const existingRows = await this.db
+      .select()
+      .from(mcpApiKeys)
+      .where(and(eq(mcpApiKeys.tenantId, auth.tenant.id), eq(mcpApiKeys.id, id)))
+      .limit(1);
+    const existing = existingRows[0];
+    if (!existing) {
+      throw new AppException(ERROR_CODES.NOT_FOUND, 'MCP 密钥不存在', 404);
+    }
+    if (existing.userId !== auth.currentUser.id && !auth.currentUser.isConfigAdmin) {
+      throw new AppException(
+        ERROR_CODES.IAM_FORBIDDEN,
+        '仅配置管理员可吊销其他用户的 MCP 密钥',
+        403,
+      );
+    }
     const rows = await this.db
       .update(mcpApiKeys)
       .set({ status: 'revoked' })
@@ -193,15 +234,26 @@ export class McpKeyService {
     }
 
     const context = await this.authRepository.getUserContext(key.tenantId, key.userId);
-    if (!context || context.user.status !== 'active' || context.tenant.status !== 'active') {
+    if (
+      !context ||
+      context.user.status !== 'active' ||
+      context.user.isServiceAccount ||
+      context.tenant.status !== 'active'
+    ) {
       throw new AppException(ERROR_CODES.AUTH_FORBIDDEN, '绑定用户或企业已停用', 403);
     }
-    await this.db
-      .update(mcpApiKeys)
-      .set({ lastUsedAt: new Date() })
-      .where(eq(mcpApiKeys.id, key.id));
-
     const now = new Date();
+    if (
+      !key.lastUsedAt ||
+      now.getTime() - key.lastUsedAt.getTime() >= LAST_USED_UPDATE_INTERVAL_MS
+    ) {
+      try {
+        await this.db.update(mcpApiKeys).set({ lastUsedAt: now }).where(eq(mcpApiKeys.id, key.id));
+      } catch {
+        // 最近使用时间仅用于观测展示，不阻断认证热路径
+      }
+    }
+
     const syntheticSession: SessionRow = {
       id: key.id,
       tenantId: key.tenantId,
@@ -225,12 +277,17 @@ export class McpKeyService {
     return { auth, key };
   }
 
-  private toSummary(row: typeof mcpApiKeys.$inferSelect): McpApiKeySummary {
+  private toSummary(
+    row: typeof mcpApiKeys.$inferSelect,
+    userMeta?: { userName?: string; username?: string },
+  ): McpApiKeySummary {
     return {
       id: row.id,
       name: row.name,
       keyId: row.keyId,
       userId: row.userId,
+      ...(userMeta?.userName ? { userName: userMeta.userName } : {}),
+      ...(userMeta?.username ? { username: userMeta.username } : {}),
       allowedTools: row.allowedTools,
       rateLimitRpm: row.rateLimitRpm,
       status: row.status,
