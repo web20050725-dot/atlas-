@@ -158,6 +158,13 @@ export const MODULES: readonly ModuleConfig[] = [
         icon: 'Headphones',
         permission: 'ai:agent:read',
       },
+      {
+        path: '/agent/kb-eval',
+        name: 'agent-kb-eval',
+        label: '知识库评测',
+        icon: 'FlaskConical',
+        permission: 'kb:manage',
+      },
     ],
   },
   {
@@ -220,6 +227,7 @@ export const IMPLEMENTED_PAGES: Record<string, () => Promise<PageModule>> = {
   'studio-chat': () => import('@/features/agent/pages/StudioChatPage'),
   'agent-runs': () => import('@/features/agent/pages/AgentOpsPage'),
   'agent-guest-support': () => import('@/features/agent/pages/GuestSupportPage'),
+  'agent-kb-eval': () => import('@/features/agent/pages/KbEvalPage'),
   system: () => import('@/features/system/pages/SettingsPage'),
   'system-ops': () => import('@/features/system/pages/SystemOpsPage'),
   'system-changesets': () => import('@/features/system/pages/ChangesetPage'),

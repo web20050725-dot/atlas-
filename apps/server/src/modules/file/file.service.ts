@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { extname } from 'node:path';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import sharp, { type Metadata } from 'sharp';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
@@ -94,6 +95,41 @@ export class FileService {
       mimeType: record.mimeType,
       sha256: record.sha256,
     };
+  }
+
+  /** WP-30：知识库 OCR 等内部任务将解析出的图片落盘为租户文件，返回可访问 URL。 */
+  async storeForTenant(input: {
+    tenantId: string;
+    userId: string;
+    filename: string;
+    buffer: Buffer;
+    mimeType: string;
+  }): Promise<{ fileId: string; url: string }> {
+    const extension =
+      extname(input.filename).toLowerCase() ||
+      {
+        'image/png': '.png',
+        'image/jpeg': '.jpg',
+        'image/webp': '.webp',
+        'image/gif': '.gif',
+      }[input.mimeType.toLowerCase()] ||
+      '.bin';
+    const sha256 = createHash('sha256').update(input.buffer).digest('hex');
+    const objectKey = this.buildObjectKey(input.tenantId, extension);
+    const bucket = env.S3_BUCKET;
+    const filename = input.filename.replace(/[\\/]/g, '_').slice(0, 200) || `image${extension}`;
+    await this.storage.put(bucket, objectKey, input.buffer, input.mimeType);
+    const record = await this.repository.create({
+      tenantId: input.tenantId,
+      bucket,
+      objectKey,
+      filename,
+      mimeType: input.mimeType,
+      sizeBytes: input.buffer.length,
+      sha256,
+      uploadedBy: input.userId,
+    });
+    return { fileId: record.id, url: `/api/v1/files/${record.id}` };
   }
 
   /** 下载入口：租户隔离后从对象存储读取；业务记录级权限由 WP-09 记录服务继续校验。 */

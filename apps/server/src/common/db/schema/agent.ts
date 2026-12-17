@@ -123,6 +123,11 @@ export const kbDocuments = pgTable('kb_documents', {
   chunkCount: integer('chunk_count').notNull().default(0),
   parseStatus: text('parse_status').notNull().default('pending'),
   parseError: text('parse_error'),
+  ocrStatus: text('ocr_status').notNull().default('none'),
+  metadataJson: jsonb('metadata_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default(emptyJsonObject),
   status: text('status').notNull().default('active'),
   uploadedBy: uuid('uploaded_by')
     .notNull()
@@ -141,6 +146,11 @@ export const kbChunks = pgTable('kb_chunks', {
   seq: integer('seq').notNull(),
   sectionTitle: text('section_title').notNull().default(''),
   content: text('content').notNull(),
+  kind: text('kind').notNull().default('text'),
+  metadataJson: jsonb('metadata_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default(emptyJsonObject),
   tsv: tsvector('tsv'),
   embeddingDim: integer('embedding_dim'),
   embedding: vector('embedding'),
@@ -157,6 +167,37 @@ export const kbMissedQueries = pgTable('kb_missed_queries', {
   question: text('question').notNull(),
   channel: text('channel').notNull(),
   resolved: boolean('resolved').notNull().default(false),
+  createdAt: createdAtColumn(),
+});
+
+export const kbEvalCases = pgTable('kb_eval_cases', {
+  id: idColumn(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  question: text('question').notNull(),
+  expectedDocIds: text('expected_doc_ids').array().notNull().default(emptyTextArray),
+  expectedKeywords: text('expected_keywords').array().notNull().default(emptyTextArray),
+  topK: integer('top_k').notNull().default(6),
+  createdBy: uuid('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: createdAtColumn(),
+});
+
+export const kbEvalRuns = pgTable('kb_eval_runs', {
+  id: idColumn(),
+  tenantId: uuid('tenant_id')
+    .notNull()
+    .references(() => tenants.id),
+  status: text('status').notNull().default('succeeded'),
+  totalCases: integer('total_cases').notNull().default(0),
+  hitCount: integer('hit_count').notNull().default(0),
+  recallAtK: text('recall_at_k').notNull().default('0'),
+  citationComplianceRate: text('citation_compliance_rate').notNull().default('0'),
+  avgLatencyMs: integer('avg_latency_ms').notNull().default(0),
+  reportJson: jsonb('report_json').$type<unknown>().notNull().default(emptyJsonObject),
+  createdBy: uuid('created_by').references(() => users.id),
   createdAt: createdAtColumn(),
 });
 

@@ -28,3 +28,40 @@ export const kbMissedQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 export type KbMissedQueryDto = z.infer<typeof kbMissedQuerySchema>;
+
+/** WP-30：知识库检索增强 / OCR 策略配置。 */
+export const kbRetrievalSettingsSchema = z.object({
+  ocrPolicy: z.enum(['auto', 'caption_only', 'full']).optional(),
+  screenshotScoreFactor: z.number().min(0.1).max(1).optional(),
+  queryRewriteEnabled: z.boolean().optional(),
+  rerankEnabled: z.boolean().optional(),
+  visionEnabled: z.boolean().optional(),
+  ocrTimeoutMs: z.number().int().min(500).max(30_000).optional(),
+});
+export type KbRetrievalSettingsDto = z.infer<typeof kbRetrievalSettingsSchema>;
+
+export const kbEvalCaseCreateSchema = z.object({
+  question: z.string().trim().min(1).max(500),
+  expectedDocIds: z.array(z.string().uuid()).max(20).optional(),
+  expectedKeywords: z.array(z.string().trim().min(1).max(100)).max(20).optional(),
+  topK: z.number().int().min(1).max(20).optional(),
+});
+export type KbEvalCaseCreateDto = z.infer<typeof kbEvalCaseCreateSchema>;
+
+export const kbEvalCaseListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type KbEvalCaseListQueryDto = z.infer<typeof kbEvalCaseListQuerySchema>;
+
+export const kbEvalRunCreateSchema = z.object({
+  caseIds: z.array(z.string().uuid()).max(200).optional(),
+  topK: z.number().int().min(1).max(20).optional(),
+});
+export type KbEvalRunCreateDto = z.infer<typeof kbEvalRunCreateSchema>;
+
+export const kbEvalRunListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type KbEvalRunListQueryDto = z.infer<typeof kbEvalRunListQuerySchema>;

@@ -29,6 +29,7 @@ export interface AgentChatResult {
   messageId: string;
   answer: string;
   citations: Array<{ title: string; section?: string }>;
+  images?: Array<{ url: string; title: string; sectionTitle?: string; alt?: string }>;
   usage: null | {
     promptTokens: number;
     completionTokens: number;
@@ -209,13 +210,85 @@ export interface GuestPublicCitation {
   title: string;
   category: 'public_external';
   sectionTitle: string;
+  imageUrl?: string;
+}
+
+export interface GuestPublicImage {
+  url: string;
+  docId: string;
+  title: string;
+  sectionTitle: string;
+  alt?: string;
 }
 
 export interface GuestPublicAnswer {
   answer: string;
   citations: GuestPublicCitation[];
+  images?: GuestPublicImage[];
   hitCount: number;
   degraded: boolean;
+}
+
+export interface KbRetrievalSettings {
+  ocrPolicy: 'auto' | 'caption_only' | 'full';
+  screenshotScoreFactor: number;
+  queryRewriteEnabled: boolean;
+  rerankEnabled: boolean;
+  visionEnabled: boolean;
+  ocrTimeoutMs: number;
+}
+
+export interface KbEvalCase {
+  id: string;
+  question: string;
+  expectedDocIds: string[];
+  expectedKeywords: string[];
+  topK: number;
+  createdAt: string;
+}
+
+export interface KbEvalCaseResult {
+  caseId: string;
+  question: string;
+  hit: boolean;
+  recallAtK: number;
+  citationCompliant: boolean;
+  latencyMs: number;
+  expectedDocIds: string[];
+  expectedKeywords: string[];
+  hits: Array<{ docId: string; title: string; sectionTitle: string; score: number; kind?: string }>;
+  error?: string;
+}
+
+export interface KbEvalRunMetrics {
+  hitRate: number;
+  recallAtK: number;
+  citationComplianceRate: number;
+  avgLatencyMs: number;
+}
+
+export interface KbEvalComparison {
+  previousRunId: string | null;
+  previousCreatedAt: string | null;
+  previous: KbEvalRunMetrics | null;
+  delta: KbEvalRunMetrics | null;
+}
+
+export interface KbEvalRunSummary {
+  id: string;
+  status: string;
+  totalCases: number;
+  hitCount: number;
+  hitRate: number;
+  recallAtK: number;
+  citationComplianceRate: number;
+  avgLatencyMs: number;
+  createdAt: string;
+}
+
+export interface KbEvalRunDetail extends KbEvalRunSummary {
+  report: { metrics: KbEvalRunMetrics; cases: KbEvalCaseResult[] };
+  comparison: KbEvalComparison;
 }
 
 export const guestPublicApi = {
@@ -323,5 +396,40 @@ export const agentApi = {
   },
   updateFloatingBall(input: FloatingBallConfig): Promise<FloatingBallConfig> {
     return http.put<FloatingBallConfig>('/agent/floating-ball', input);
+  },
+  retrievalSettings(): Promise<KbRetrievalSettings> {
+    return http.get<KbRetrievalSettings>('/kb/retrieval-settings');
+  },
+  updateRetrievalSettings(input: Partial<KbRetrievalSettings>): Promise<KbRetrievalSettings> {
+    return http.put<KbRetrievalSettings>('/kb/retrieval-settings', input);
+  },
+  evalCases(params: { page?: number; pageSize?: number } = {}): Promise<{
+    items: KbEvalCase[];
+    total: number;
+  }> {
+    return http.get<{ items: KbEvalCase[]; total: number }>('/kb/eval/cases', { params });
+  },
+  createEvalCase(input: {
+    question: string;
+    expectedDocIds?: string[];
+    expectedKeywords?: string[];
+    topK?: number;
+  }): Promise<KbEvalCase> {
+    return http.post<KbEvalCase>('/kb/eval/cases', input);
+  },
+  deleteEvalCase(id: string): Promise<{ deleted: true }> {
+    return http.delete<{ deleted: true }>(`/kb/eval/cases/${id}`);
+  },
+  evalRuns(params: { page?: number; pageSize?: number } = {}): Promise<{
+    items: KbEvalRunSummary[];
+    total: number;
+  }> {
+    return http.get<{ items: KbEvalRunSummary[]; total: number }>('/kb/eval/runs', { params });
+  },
+  runEval(input: { caseIds?: string[]; topK?: number } = {}): Promise<KbEvalRunDetail> {
+    return http.post<KbEvalRunDetail>('/kb/eval/runs', input);
+  },
+  evalRun(id: string): Promise<KbEvalRunDetail> {
+    return http.get<KbEvalRunDetail>(`/kb/eval/runs/${id}`);
   },
 };

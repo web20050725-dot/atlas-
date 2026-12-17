@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Delete,
   Get,
@@ -7,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
 } from '@nestjs/common';
@@ -17,13 +19,24 @@ import { CurrentAuth } from '../../common/auth/current-auth.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import type { AuthContext } from '../auth/auth.types';
 import { DOCUMENT_MAX_BYTES } from '../file/file.security';
+import { KbEvalService } from './kb-eval.service';
 import { KbService } from './kb.service';
 import {
+  kbEvalCaseCreateSchema,
+  kbEvalCaseListQuerySchema,
+  kbEvalRunCreateSchema,
+  kbEvalRunListQuerySchema,
   kbListQuerySchema,
   kbMissedQuerySchema,
+  kbRetrievalSettingsSchema,
   kbUploadQuerySchema,
+  type KbEvalCaseCreateDto,
+  type KbEvalCaseListQueryDto,
+  type KbEvalRunCreateDto,
+  type KbEvalRunListQueryDto,
   type KbListQueryDto,
   type KbMissedQueryDto,
+  type KbRetrievalSettingsDto,
   type KbUploadQueryDto,
 } from './kb.schemas';
 
@@ -37,7 +50,10 @@ function isMultipartLimitError(error: unknown): boolean {
 
 @Controller('kb')
 export class KbController {
-  constructor(@Inject(KbService) private readonly kb: KbService) {}
+  constructor(
+    @Inject(KbService) private readonly kb: KbService,
+    @Inject(KbEvalService) private readonly evalService: KbEvalService,
+  ) {}
 
   @Get('documents')
   async documents(
@@ -108,5 +124,65 @@ export class KbController {
   @Patch('missed-queries/:id')
   async resolveMissed(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
     return this.kb.resolveMissed(auth, id);
+  }
+
+  // ---------- WP-30：检索增强配置与 RAG 评测闭环 ----------
+
+  @Get('retrieval-settings')
+  async retrievalSettings(@CurrentAuth() auth: AuthContext) {
+    return this.kb.getRetrievalSettings(auth.tenant.id);
+  }
+
+  @Put('retrieval-settings')
+  async updateRetrievalSettings(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(kbRetrievalSettingsSchema)) body: KbRetrievalSettingsDto,
+  ) {
+    return this.kb.updateRetrievalSettings(auth, body);
+  }
+
+  @Get('eval/cases')
+  async evalCases(
+    @CurrentAuth() auth: AuthContext,
+    @Query(new ZodValidationPipe(kbEvalCaseListQuerySchema)) query: KbEvalCaseListQueryDto,
+  ) {
+    return this.evalService.listCases(auth, query.page, query.pageSize);
+  }
+
+  @Post('eval/cases')
+  @HttpCode(201)
+  async createEvalCase(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(kbEvalCaseCreateSchema)) body: KbEvalCaseCreateDto,
+  ) {
+    return this.evalService.createCase(auth, body);
+  }
+
+  @Delete('eval/cases/:id')
+  @HttpCode(200)
+  async deleteEvalCase(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+    return this.evalService.deleteCase(auth, id);
+  }
+
+  @Get('eval/runs')
+  async evalRuns(
+    @CurrentAuth() auth: AuthContext,
+    @Query(new ZodValidationPipe(kbEvalRunListQuerySchema)) query: KbEvalRunListQueryDto,
+  ) {
+    return this.evalService.listRuns(auth, query.page, query.pageSize);
+  }
+
+  @Post('eval/runs')
+  @HttpCode(201)
+  async runEval(
+    @CurrentAuth() auth: AuthContext,
+    @Body(new ZodValidationPipe(kbEvalRunCreateSchema)) body: KbEvalRunCreateDto,
+  ) {
+    return this.evalService.run(auth, body);
+  }
+
+  @Get('eval/runs/:id')
+  async evalRunDetail(@CurrentAuth() auth: AuthContext, @Param('id') id: string) {
+    return this.evalService.getRun(auth, id);
   }
 }

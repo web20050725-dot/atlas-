@@ -3,6 +3,7 @@ import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import type { AuthContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
 import { KbService } from '../kb/kb.service';
+import { collectImages, type RetrievedImage } from '../kb/kb.retrieval';
 import { McpRateLimiterService } from '../mcp/mcp-rate-limiter.service';
 import { AgentRunService } from './agent-run.service';
 import { assertConfigAdmin } from './config.guard';
@@ -19,6 +20,7 @@ export interface GuestCitation {
   title: string;
   category: 'public_external';
   sectionTitle: string;
+  imageUrl?: string;
 }
 
 @Injectable()
@@ -204,24 +206,27 @@ export class GuestSupportService {
           return {
             answer: NO_HIT_ANSWER,
             citations: [] as GuestCitation[],
+            images: [] as RetrievedImage[],
             hitCount: 0,
             degraded: false,
           };
         }
 
         const topHits = hits.slice(0, 3);
+        const images = collectImages(hits);
         const citations: GuestCitation[] = topHits.map((hit, index) => ({
           index: index + 1,
           docId: hit.docId,
           title: hit.title,
           category: 'public_external' as const,
           sectionTitle: hit.sectionTitle,
+          ...(hit.imageUrl ? { imageUrl: hit.imageUrl } : {}),
         }));
         const context = topHits
-          .map(
-            (hit, index) =>
-              `[${index + 1}] ${hit.title}${hit.sectionTitle ? ` / ${hit.sectionTitle}` : ''}\n${hit.content.slice(0, 600)}`,
-          )
+          .map((hit, index) => {
+            const ocr = hit.ocrText ? `\n${hit.ocrText.slice(0, 400)}` : '';
+            return `[${index + 1}] ${hit.title}${hit.sectionTitle ? ` / ${hit.sectionTitle}` : ''}\n${hit.content.slice(0, 600)}${ocr}`;
+          })
           .join('\n\n');
 
         let answer: string;
@@ -259,7 +264,7 @@ export class GuestSupportService {
           blockReason: null,
           hitCount: hits.length,
         });
-        return { answer, citations, hitCount: hits.length, degraded };
+        return { answer, citations, images, hitCount: hits.length, degraded };
       },
     );
   }

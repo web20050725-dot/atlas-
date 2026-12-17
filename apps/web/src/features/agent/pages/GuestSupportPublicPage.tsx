@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { BookOpen, Headphones, Loader2, Send, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { guestPublicApi, type GuestPublicCitation } from '@/features/agent/api';
+import { guestPublicApi, type GuestPublicCitation, type GuestPublicImage } from '@/features/agent/api';
 import { getGuestVisitorId } from '@/stores/agent';
 import { cn } from '@/lib/utils';
 
@@ -12,6 +12,7 @@ interface PublicMessage {
   role: 'user' | 'assistant';
   content: string;
   citations?: GuestPublicCitation[];
+  images?: GuestPublicImage[];
   error?: boolean;
 }
 
@@ -40,6 +41,7 @@ export default function GuestSupportPublicPage() {
           role: 'assistant',
           content: result.answer,
           citations: result.citations,
+          images: result.images ?? [],
         },
       ]);
       window.setTimeout(() => {
@@ -129,6 +131,30 @@ export default function GuestSupportPublicPage() {
                 )}
               >
                 <p className="whitespace-pre-wrap break-words">{message.content}</p>
+                {message.images && message.images.length > 0 && (
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {message.images.map((image, index) => (
+                      <a
+                        key={`${image.url}-${index}`}
+                        href={image.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="overflow-hidden rounded-control border border-line/70 bg-surface"
+                      >
+                        <img
+                          src={image.url}
+                          alt={image.alt ?? image.title}
+                          className="max-h-36 w-full object-contain"
+                          loading="lazy"
+                        />
+                        <span className="block truncate px-2 py-1 text-[10px] text-ink-3">
+                          {image.title}
+                          {image.sectionTitle ? ` · ${image.sectionTitle}` : ''}
+                        </span>
+                      </a>
+                    ))}
+                  </div>
+                )}
                 {message.citations && message.citations.length > 0 && (
                   <div className="mt-2 space-y-1 border-t border-line/70 pt-1.5">
                     {message.citations.map((citation) => (

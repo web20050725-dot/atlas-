@@ -45,6 +45,10 @@ export const queryKeys = {
     run: (id: string) => ['agent', 'run', id] as const,
     guestConfig: ['agent', 'guest-support', 'config'] as const,
     guestStats: ['agent', 'guest-support', 'stats'] as const,
+    retrievalSettings: ['kb', 'retrieval-settings'] as const,
+    evalCases: (params: Record<string, unknown> = {}) => ['kb', 'eval', 'cases', params] as const,
+    evalRuns: (params: Record<string, unknown> = {}) => ['kb', 'eval', 'runs', params] as const,
+    evalRun: (id: string) => ['kb', 'eval', 'run', id] as const,
   },
   system: {
     settings: ['system', 'settings'] as const,

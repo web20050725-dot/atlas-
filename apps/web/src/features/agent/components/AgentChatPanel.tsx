@@ -25,6 +25,7 @@ type AgentUiMessage = {
   content: string;
   card?: AgentCard | null;
   citations?: Array<{ title: string; section?: string }>;
+  images?: Array<{ url: string; title: string; sectionTitle?: string; alt?: string }>;
   degraded?: boolean;
 };
 
@@ -501,6 +502,7 @@ export function AgentChatPanel({
           content: result.answer,
           card: result.card ?? null,
           citations: result.citations,
+          images: result.images ?? [],
           degraded: result.degraded,
         },
       ]);
@@ -632,6 +634,30 @@ export function AgentChatPanel({
                       {citation.title}
                       {citation.section ? ` · ${citation.section}` : ''}
                     </p>
+                  ))}
+                </div>
+              )}
+              {message.images && message.images.length > 0 && (
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {message.images.map((image, index) => (
+                    <a
+                      key={`${image.url}-${index}`}
+                      href={image.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="group overflow-hidden rounded-md border border-line/70 bg-surface"
+                    >
+                      <img
+                        src={image.url}
+                        alt={image.alt ?? image.title}
+                        className="max-h-40 w-full object-contain"
+                        loading="lazy"
+                      />
+                      <span className="block truncate px-2 py-1 text-[11px] text-ink-3">
+                        {image.title}
+                        {image.sectionTitle ? ` · ${image.sectionTitle}` : ''}
+                      </span>
+                    </a>
                   ))}
                 </div>
               )}

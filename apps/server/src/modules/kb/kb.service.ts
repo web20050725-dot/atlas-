@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { extname } from 'node:path';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import { assertPermission } from '../../common/auth/permissions';
@@ -6,9 +7,27 @@ import { AuditService } from '../audit/audit.service';
 import type { AuthContext } from '../auth/auth.types';
 import { FileService } from '../file/file.service';
 import { ModelService } from '../agent/model.service';
+import { AgentRuntimeRepository } from '../agent/agent-runtime.repository';
 import { chunkDocument } from './kb.chunker';
 import { parseDocument } from './kb.parser';
-import { KbQueue, type KbJob } from './kb.queue';
+import {
+  KB_OCR_RUNNER,
+  KB_SETTINGS_CATEGORY,
+  KB_SETTINGS_KEY,
+  buildImageChunk,
+  detectScannedPdfPages,
+  extractMarkdownImages,
+  isScreenshotImage,
+  parseImageDataUri,
+  sanitizeKbRetrievalSettings,
+  stripMarkdownImages,
+  type KbOcrRunner,
+  type KbRetrievalSettings,
+  type OcrImageResult,
+  type OcrPdfPageResult,
+} from './kb.ocr';
+import { KbOcrQueue, KbQueue, type KbJob, type KbOcrJob } from './kb.queue';
+import { rerankHits } from './kb.retrieval';
 import {
   KbRepository,
   type KbDocumentRow,
@@ -45,7 +64,8 @@ export function rrfMerge(lists: RetrievedChunk[][], limit = CONTEXT_TOP): Retrie
   for (const list of lists) {
     list.forEach((hit, index) => {
       const existing = merged.get(hit.chunkId);
-      const score = 1 / (RRF_K + index + 1);
+      // WP-30：截图/图片分片按折减系数降低 RRF 贡献，避免演示数字压过正文。
+      const score = (1 / (RRF_K + index + 1)) * (hit.scoreFactor ?? 1);
       if (existing) {
         existing.score += score;
       } else {
@@ -62,12 +82,16 @@ export function rrfMerge(lists: RetrievedChunk[][], limit = CONTEXT_TOP): Retrie
 export class KbService {
   private readonly logger = new Logger(KbService.name);
   private readonly reembedding = new Set<string>();
+  private readonly ocrTasks = new Map<string, Promise<void>>();
 
   constructor(
     @Inject(KbRepository) private readonly repository: KbRepository,
     @Inject(ModelService) private readonly model: ModelService,
     @Inject(FileService) private readonly files: FileService,
     @Inject(KbQueue) private readonly queue: KbQueue,
+    @Inject(KbOcrQueue) private readonly ocrQueue: KbOcrQueue,
+    @Inject(KB_OCR_RUNNER) private readonly ocrRunner: KbOcrRunner,
+    @Inject(AgentRuntimeRepository) private readonly runtimeRepo: AgentRuntimeRepository,
     @Inject(AuditService) private readonly audit: AuditService,
   ) {}
 
@@ -169,6 +193,44 @@ export class KbService {
     await this.reembedTenant(job.tenantId, job.docId);
   }
 
+  /** WP-30：OCR 独立队列消费者（`kb-ocr`）。 */
+  async processOcrJob(job: KbOcrJob): Promise<void> {
+    await this.processOcrDocument(job.tenantId, job.docId);
+  }
+
+  async requestOcr(tenantId: string, docId: string): Promise<void> {
+    const queued = await this.ocrQueue.enqueue({ type: 'ocr', tenantId, docId });
+    if (!queued) {
+      const key = `${tenantId}:${docId}`;
+      const task = this.processOcrDocument(tenantId, docId)
+        .catch(async (error: unknown) => {
+          this.logger.warn(
+            { docId, error: error instanceof Error ? error.message : String(error) },
+            '知识库 OCR 内联执行失败，已跳过图片 OCR 且不标文档失败',
+          );
+          await this.repository
+            .updateOcrState({
+              tenantId,
+              id: docId,
+              ocrStatus: 'skipped',
+              metadataPatch: {
+                ocr_error: error instanceof Error ? error.message.slice(0, 200) : 'ocr failed',
+              },
+            })
+            .catch(() => undefined);
+        })
+        .finally(() => {
+          if (this.ocrTasks.get(key) === task) this.ocrTasks.delete(key);
+        });
+      this.ocrTasks.set(key, task);
+    }
+  }
+
+  async waitForOcr(tenantId: string, docId: string): Promise<void> {
+    const task = this.ocrTasks.get(`${tenantId}:${docId}`);
+    if (task) await task;
+  }
+
   /** 解析 → 切块 → 尽量写入向量；嵌入失败不拖垮文档入库，检索自动退化全文。 */
   async processDocument(tenantId: string, docId: string): Promise<void> {
     const document = await this.repository.findDocument(tenantId, docId);
@@ -177,9 +239,19 @@ export class KbService {
     try {
       const file = await this.files.downloadForTenant(tenantId, document.fileId);
       const parsed = await parseDocument(file.filename, file.buffer);
-      const chunks = chunkDocument(parsed.text);
+      const extension = extname(file.filename).toLowerCase();
+      const markdownLike = extension === '.md' || extension === '.txt';
+      const images = markdownLike ? extractMarkdownImages(parsed.text) : [];
+      const scanPages =
+        extension === '.pdf' ? detectScannedPdfPages(parsed.sectionCount, parsed.text) : [];
+      const bodyText = markdownLike ? stripMarkdownImages(parsed.text) : parsed.text;
+      let chunks = chunkDocument(bodyText);
       if (chunks.length === 0) {
-        throw new AppException(ERROR_CODES.KB_PARSE_FAILED, '文档切块结果为空', 400);
+        if (images.length > 0 || scanPages.length > 0) {
+          chunks = [{ seq: 0, sectionTitle: '', content: document.title }];
+        } else {
+          throw new AppException(ERROR_CODES.KB_PARSE_FAILED, '文档切块结果为空', 400);
+        }
       }
       const vectors = await this.embedTexts(
         tenantId,
@@ -191,13 +263,30 @@ export class KbService {
         docId,
         chunks: chunks.map((chunk, index) => ({
           ...chunk,
+          kind: 'text',
+          metadata: {},
           ...(vectors?.[index] ? { embedding: vectors[index] } : {}),
         })),
       });
-      await this.repository.markParseResult({ tenantId, id: docId, chunkCount: chunks.length });
+      const hasOcrCandidates = images.length > 0 || scanPages.length > 0;
+      await this.repository.markParseResult({
+        tenantId,
+        id: docId,
+        chunkCount: chunks.length,
+        ocrStatus: hasOcrCandidates ? 'pending' : 'none',
+        metadataJson: {
+          imageCount: images.length,
+          scannedPageCount: scanPages.length,
+          ...(hasOcrCandidates ? { ocrQueuedAt: new Date().toISOString() } : {}),
+        },
+      });
       if (vectors?.[0]) {
         await this.ensureIndex(vectors[0].length);
         await this.activateIfMissing(tenantId, vectors[0].length);
+      }
+      // 主正文已 ready，再异步投递独立 OCR 队列；OCR 耗时/失败不阻塞入库。
+      if (hasOcrCandidates) {
+        await this.requestOcr(tenantId, docId);
       }
     } catch (error) {
       await this.repository.markParseResult({
@@ -209,6 +298,215 @@ export class KbService {
     }
   }
 
+  /**
+   * OCR 异步回填：按 auto / caption_only / full 策略处理截图与扫描页。
+   * 未安装 tesseract/pdftoppm、单图超时或源不可读只跳过，不让文档解析失败。
+   */
+  async processOcrDocument(tenantId: string, docId: string): Promise<void> {
+    const document = await this.repository.findDocument(tenantId, docId);
+    if (!document || document.status === 'archived') return;
+    const settings = await this.getRetrievalSettings(tenantId);
+    const file = await this.files.downloadForTenant(tenantId, document.fileId);
+    const parsed = await parseDocument(file.filename, file.buffer);
+    const extension = extname(file.filename).toLowerCase();
+    const markdownLike = extension === '.md' || extension === '.txt';
+    const images = markdownLike ? extractMarkdownImages(parsed.text) : [];
+    const scanPages =
+      extension === '.pdf' ? detectScannedPdfPages(parsed.sectionCount, parsed.text) : [];
+    if (images.length === 0 && scanPages.length === 0) {
+      await this.repository.updateOcrState({
+        tenantId,
+        id: docId,
+        ocrStatus: 'none',
+        metadataPatch: { ocrProcessedAt: new Date().toISOString() },
+      });
+      return;
+    }
+
+    const drafts: Array<{
+      sectionTitle: string;
+      content: string;
+      kind: string;
+      metadata: Record<string, unknown>;
+      embedContent: boolean;
+    }> = [];
+    let skippedCount = 0;
+    let doneCount = 0;
+
+    for (const image of images.slice(0, 20)) {
+      const isScreenshot = isScreenshotImage(image.alt, image.src);
+      let buffer: Buffer | null = null;
+      let imageUrl: string | undefined;
+      const dataUri = parseImageDataUri(image.src);
+      if (dataUri) {
+        buffer = dataUri.buffer;
+        const stored = await this.files
+          .storeForTenant({
+            tenantId,
+            userId: document.uploadedBy,
+            filename: `ocr-image-${docId}-${image.index}${dataUri.extension}`,
+            buffer: dataUri.buffer,
+            mimeType: dataUri.mimeType,
+          })
+          .catch(() => null);
+        imageUrl = stored?.url;
+      } else {
+        const fileRef = /^\/api\/v1\/files\/([0-9a-f-]{36})$/i.exec(image.src);
+        if (fileRef?.[1]) {
+          imageUrl = image.src;
+          try {
+            const storedFile = await this.files.downloadForTenant(tenantId, fileRef[1]);
+            buffer = storedFile.buffer;
+          } catch {
+            buffer = null;
+          }
+        } else if (/^https?:\/\//i.test(image.src)) {
+          imageUrl = image.src;
+        }
+      }
+
+      let ocrText = '';
+      let ocrStatus = 'done';
+      if (settings.ocrPolicy === 'caption_only') {
+        ocrStatus = 'policy_caption_only';
+        skippedCount += 1;
+      } else if (buffer) {
+        const result: OcrImageResult = await this.ocrRunner.ocrImage(buffer, {
+          timeoutMs: settings.ocrTimeoutMs,
+        });
+        if (result.skipped) {
+          ocrStatus = result.skipped;
+          skippedCount += 1;
+        } else {
+          ocrText = result.text;
+          doneCount += 1;
+        }
+      } else {
+        ocrStatus = 'unsupported_src';
+        skippedCount += 1;
+      }
+      const draft = buildImageChunk({
+        title: document.title,
+        alt: image.alt,
+        ...(imageUrl ? { imageUrl } : {}),
+        isScreenshot,
+        ocrText,
+        ocrStatus,
+        policy: settings.ocrPolicy,
+      });
+      drafts.push(draft);
+    }
+
+    if (extension === '.pdf' && scanPages.length > 0) {
+      if (settings.ocrPolicy === 'caption_only') {
+        skippedCount += scanPages.length;
+      } else {
+        const results: OcrPdfPageResult[] = await this.ocrRunner.ocrPdfPages(
+          file.buffer,
+          scanPages,
+          { timeoutMs: settings.ocrTimeoutMs },
+        );
+        for (const result of results) {
+          if (result.skipped || !result.text.trim()) {
+            skippedCount += 1;
+            continue;
+          }
+          doneCount += 1;
+          drafts.push({
+            sectionTitle: `扫描页 ${result.page}`,
+            content: result.text.trim(),
+            kind: 'ocr',
+            metadata: {
+              kind: 'ocr',
+              page: result.page,
+              is_screenshot: false,
+              ocr_policy: settings.ocrPolicy,
+            },
+            embedContent: true,
+          });
+        }
+      }
+    }
+
+    const embedIndexes: number[] = [];
+    for (let index = 0; index < drafts.length; index += 1) {
+      if (drafts[index]?.embedContent) embedIndexes.push(index);
+    }
+    const vectors =
+      embedIndexes.length > 0
+        ? await this.embedTexts(
+            tenantId,
+            document.uploadedBy,
+            embedIndexes.map((index) => drafts[index]?.content ?? ''),
+          )
+        : null;
+    const chunksWithEmbedding = drafts.map((draft, index) => {
+      const embedIndex = embedIndexes.indexOf(index);
+      const vector = embedIndex >= 0 ? vectors?.[embedIndex] : undefined;
+      return {
+        sectionTitle: draft.sectionTitle,
+        content: draft.content,
+        kind: draft.kind,
+        metadata: draft.metadata,
+        ...(vector ? { embedding: vector } : {}),
+      };
+    });
+    await this.repository.appendChunks({ tenantId, docId, chunks: chunksWithEmbedding });
+    if (vectors?.[0]) {
+      await this.ensureIndex(vectors[0].length);
+      await this.activateIfMissing(tenantId, vectors[0].length);
+    }
+    const finalStatus = doneCount > 0 ? 'done' : 'skipped';
+    await this.repository.updateOcrState({
+      tenantId,
+      id: docId,
+      ocrStatus: finalStatus,
+      metadataPatch: {
+        ocrPolicy: settings.ocrPolicy,
+        ocrDoneCount: doneCount,
+        ocrSkippedCount: skippedCount,
+        ocrProcessedAt: new Date().toISOString(),
+      },
+    });
+  }
+
+  async getRetrievalSettings(tenantId: string): Promise<KbRetrievalSettings> {
+    const stored = await this.runtimeRepo.getSetting(
+      tenantId,
+      KB_SETTINGS_CATEGORY,
+      KB_SETTINGS_KEY,
+    );
+    return sanitizeKbRetrievalSettings(stored);
+  }
+
+  async updateRetrievalSettings(
+    auth: AuthContext,
+    input: Partial<KbRetrievalSettings>,
+  ): Promise<KbRetrievalSettings> {
+    assertPermission(auth.currentUser, 'kb:manage');
+    const current = await this.getRetrievalSettings(auth.tenant.id);
+    const next = sanitizeKbRetrievalSettings({ ...current, ...input });
+    await this.runtimeRepo.upsertSetting(
+      auth.tenant.id,
+      KB_SETTINGS_CATEGORY,
+      KB_SETTINGS_KEY,
+      { ...next },
+      auth.user.id,
+    );
+    await this.audit.record({
+      tenantId: auth.tenant.id,
+      userId: auth.user.id,
+      channel: auth.via,
+      action: 'kb.retrieval_settings.update',
+      targetType: 'kb_settings',
+      targetId: 'kb:retrieval',
+      detail: { ...next },
+      result: 'ok',
+      ip: auth.session.ip,
+    });
+    return next;
+  }
+
   /** 全量重嵌入；全部成功后才切换 activeEmbeddingDim，失败保持全文检索。 */
   async reembedTenant(tenantId: string, docId?: string): Promise<number> {
     if (this.reembedding.has(tenantId)) return 0;
@@ -216,7 +514,9 @@ export class KbService {
     try {
       const config = await this.model.getConfig(tenantId);
       if (!config?.embeddingModel || !config.embeddingDim) return 0;
-      const chunks = await this.repository.listChunksForReembed(tenantId, docId);
+      const chunks = (await this.repository.listChunksForReembed(tenantId, docId)).filter(
+        (chunk) => !(chunk.kind === 'image' && chunk.content.startsWith('[图片]')),
+      );
       if (chunks.length === 0) {
         if (!docId) await this.model.activateEmbeddingDim(tenantId, config.embeddingDim);
         return 0;
@@ -254,6 +554,13 @@ export class KbService {
     if (!normalized) {
       throw new AppException(ERROR_CODES.VALIDATION_FAILED, '问题不能为空', 400);
     }
+    const settings = await this.getRetrievalSettings(auth.tenant.id);
+    const searchQuestion = await this.maybeRewriteQuestion(
+      auth.tenant.id,
+      auth.user.id,
+      normalized,
+      settings,
+    );
     const rawAllowed = allowedKbCategories(auth.currentUser);
     // WP-29：对内问答与对外访客客服严格隔离，内部检索永不命中 public_external 空间。
     const allowed = rawAllowed === 'all' ? 'all' : rawAllowed.filter((category) => category !== 'public_external');
@@ -263,9 +570,10 @@ export class KbService {
     if (allowed === 'all' || allowed.length > 0) {
       const fulltext = await this.repository.fulltextSearch({
         tenantId: auth.tenant.id,
-        question: normalized,
+        question: searchQuestion,
         categories: allowed,
         limit: FULLTEXT_LIMIT,
+        screenshotScoreFactor: settings.screenshotScoreFactor,
       });
       lists.push(fulltext);
       keywordHitCount = fulltext.length;
@@ -276,7 +584,7 @@ export class KbService {
       const activeDim = config?.activeEmbeddingDim;
       if (config?.embeddingModel && activeDim) {
         try {
-          const embedded = await this.model.embed(auth.tenant.id, auth.user.id, [normalized]);
+          const embedded = await this.model.embed(auth.tenant.id, auth.user.id, [searchQuestion]);
           if (embedded.dim === activeDim) {
             lists.push(
               await this.vectorSearch(
@@ -284,6 +592,7 @@ export class KbService {
                 allowed,
                 embedded.vectors[0] ?? [],
                 activeDim,
+                settings.screenshotScoreFactor,
               ),
             );
           }
@@ -293,7 +602,10 @@ export class KbService {
       }
     }
 
-    const hits = rrfMerge(lists);
+    let hits = rrfMerge(lists);
+    if (settings.rerankEnabled) {
+      hits = rerankHits(searchQuestion, hits);
+    }
     const restricted =
       allowed === 'all'
         ? []
@@ -311,6 +623,36 @@ export class KbService {
     };
   }
 
+  private async maybeRewriteQuestion(
+    tenantId: string,
+    userId: string | null,
+    question: string,
+    settings: KbRetrievalSettings,
+  ): Promise<string> {
+    if (!settings.queryRewriteEnabled) return question;
+    try {
+      const result = await this.model.chat(
+        tenantId,
+        userId,
+        'kb_rewrite',
+        [
+          {
+            role: 'system',
+            content:
+              '你是企业知识库检索查询改写器。把用户问题改写成简洁、关键词明确的检索查询，保留专有名词与数字，只输出一行查询文本，不要解释，不超过 120 字。',
+          },
+          { role: 'user', content: question },
+        ],
+        { temperature: 0, maxTokens: 120 },
+      );
+      const rewritten = result.content.replace(/[\r\n]+/g, ' ').trim().slice(0, 200);
+      return rewritten || question;
+    } catch {
+      // Query Rewrite 可选增强，失败时回退原始问题，不影响检索可用性。
+      return question;
+    }
+  }
+
   /**
    * WP-29：对外访客客服专用检索。
    * 仅检索 category = 'public_external' 的文档，不返回受限命中与内部标题，不做 restrictedMatches。
@@ -322,20 +664,23 @@ export class KbService {
   ): Promise<RetrievedChunk[]> {
     const normalized = question.trim().slice(0, 1_000);
     if (!normalized) return [];
+    const settings = await this.getRetrievalSettings(tenantId);
+    const searchQuestion = await this.maybeRewriteQuestion(tenantId, userId, normalized, settings);
     const lists: RetrievedChunk[][] = [];
     lists.push(
       await this.repository.fulltextSearch({
         tenantId,
-        question: normalized,
+        question: searchQuestion,
         categories: ['public_external'],
         limit: FULLTEXT_LIMIT,
+        screenshotScoreFactor: settings.screenshotScoreFactor,
       }),
     );
     const config = await this.model.getConfig(tenantId).catch(() => null);
     const activeDim = config?.activeEmbeddingDim;
     if (config?.embeddingModel && activeDim) {
       try {
-        const embedded = await this.model.embed(tenantId, userId, [normalized]);
+        const embedded = await this.model.embed(tenantId, userId, [searchQuestion]);
         if (embedded.dim === activeDim) {
           lists.push(
             await this.vectorSearch(
@@ -343,6 +688,7 @@ export class KbService {
               ['public_external'],
               embedded.vectors[0] ?? [],
               activeDim,
+              settings.screenshotScoreFactor,
             ),
           );
         }
@@ -350,7 +696,11 @@ export class KbService {
         // 向量不可用时退化为纯全文检索。
       }
     }
-    return rrfMerge(lists);
+    let hits = rrfMerge(lists);
+    if (settings.rerankEnabled) {
+      hits = rerankHits(searchQuestion, hits);
+    }
+    return hits;
   }
 
   async listDocuments(
@@ -411,6 +761,7 @@ export class KbService {
     categories: string[] | 'all',
     embedding: number[],
     dim: number,
+    screenshotScoreFactor = 1,
   ): Promise<RetrievedChunk[]> {
     try {
       return await this.repository.vectorSearch({
@@ -419,6 +770,7 @@ export class KbService {
         embedding,
         dim,
         limit: VECTOR_LIMIT,
+        screenshotScoreFactor,
       });
     } catch (error) {
       this.logger.warn(
@@ -431,6 +783,7 @@ export class KbService {
         embedding,
         dim,
         limit: VECTOR_LIMIT,
+        screenshotScoreFactor,
       });
     }
   }

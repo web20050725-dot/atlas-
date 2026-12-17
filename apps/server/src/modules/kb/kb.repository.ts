@@ -27,6 +27,55 @@ export interface RetrievedChunk {
   sectionTitle: string;
   content: string;
   score: number;
+  kind?: string;
+  metadata?: Record<string, unknown>;
+  imageUrl?: string;
+  imageAlt?: string;
+  ocrText?: string;
+  isScreenshot?: boolean;
+  scoreFactor?: number;
+}
+
+function mapRetrievedRow(
+  row: {
+    chunk_id: string;
+    doc_id: string;
+    title: string;
+    category: string;
+    section_title: string;
+    content: string;
+    score: number;
+    kind?: string | null;
+    metadata_json?: unknown;
+  },
+  screenshotScoreFactor = 1,
+): RetrievedChunk {
+  const metadata =
+    row.metadata_json && typeof row.metadata_json === 'object' && !Array.isArray(row.metadata_json)
+      ? (row.metadata_json as Record<string, unknown>)
+      : {};
+  const isScreenshot = metadata.is_screenshot === true;
+  const factor = isScreenshot ? Math.min(1, Math.max(0.1, screenshotScoreFactor)) : 1;
+  return {
+    chunkId: row.chunk_id,
+    docId: row.doc_id,
+    title: row.title,
+    category: row.category,
+    sectionTitle: row.section_title,
+    content: row.content,
+    score: Number(row.score ?? 0) * factor,
+    kind: row.kind ?? 'text',
+    metadata,
+    ...(typeof metadata.image_url === 'string' && metadata.image_url
+      ? { imageUrl: metadata.image_url }
+      : {}),
+    ...(typeof metadata.alt === 'string' && metadata.alt ? { imageAlt: metadata.alt } : {}),
+    ...(typeof metadata.ocr_text === 'string' && metadata.ocr_text
+      ? { ocrText: metadata.ocr_text }
+      : {}),
+    isScreenshot,
+    scoreFactor: factor,
+  };
 }
 
 @Injectable()
@@ -94,6 +143,8 @@ export class KbRepository {
     id: string;
     chunkCount: number;
     error?: string;
+    ocrStatus?: string;
+    metadataJson?: Record<string, unknown>;
   }): Promise<void> {
     await this.db
       .update(kbDocuments)
@@ -101,6 +152,24 @@ export class KbRepository {
         parseStatus: input.error ? 'failed' : 'ready',
         parseError: input.error?.slice(0, 500) ?? null,
         chunkCount: input.chunkCount,
+        ...(input.ocrStatus ? { ocrStatus: input.ocrStatus } : {}),
+        ...(input.metadataJson ? { metadataJson: input.metadataJson } : {}),
+      })
+      .where(and(eq(kbDocuments.tenantId, input.tenantId), eq(kbDocuments.id, input.id)));
+  }
+
+  async updateOcrState(input: {
+    tenantId: string;
+    id: string;
+    ocrStatus: string;
+    metadataPatch?: Record<string, unknown>;
+  }): Promise<void> {
+    const patch = JSON.stringify(input.metadataPatch ?? {});
+    await this.db
+      .update(kbDocuments)
+      .set({
+        ocrStatus: input.ocrStatus,
+        metadataJson: sql`${kbDocuments.metadataJson} || ${patch}::jsonb`,
       })
       .where(and(eq(kbDocuments.tenantId, input.tenantId), eq(kbDocuments.id, input.id)));
   }
@@ -108,7 +177,14 @@ export class KbRepository {
   async replaceChunks(input: {
     tenantId: string;
     docId: string;
-    chunks: Array<{ seq: number; sectionTitle: string; content: string; embedding?: number[] }>;
+    chunks: Array<{
+      seq: number;
+      sectionTitle: string;
+      content: string;
+      kind?: string;
+      metadata?: Record<string, unknown>;
+      embedding?: number[];
+    }>;
   }): Promise<void> {
     await this.db.transaction(async (tx) => {
       await tx
@@ -123,6 +199,8 @@ export class KbRepository {
             seq: chunk.seq,
             sectionTitle: chunk.sectionTitle,
             content: chunk.content,
+            kind: chunk.kind ?? 'text',
+            metadataJson: chunk.metadata ?? {},
             ...(chunk.embedding
               ? { embeddingDim: chunk.embedding.length, embedding: chunk.embedding }
               : {}),
@@ -136,14 +214,63 @@ export class KbRepository {
     });
   }
 
+  /** WP-30：OCR 异步回填图片/扫描页分片，不删除已入库的主正文分片。 */
+  async appendChunks(input: {
+    tenantId: string;
+    docId: string;
+    chunks: Array<{
+      sectionTitle: string;
+      content: string;
+      kind: string;
+      metadata: Record<string, unknown>;
+      embedding?: number[];
+    }>;
+  }): Promise<number> {
+    if (input.chunks.length === 0) return 0;
+    const maxRows = await this.db
+      .select({ value: sql<number>`coalesce(max(${kbChunks.seq}), -1)` })
+      .from(kbChunks)
+      .where(and(eq(kbChunks.tenantId, input.tenantId), eq(kbChunks.docId, input.docId)));
+    let seq = Number(maxRows[0]?.value ?? -1) + 1;
+    await this.db.transaction(async (tx) => {
+      for (let offset = 0; offset < input.chunks.length; offset += 100) {
+        const batch = input.chunks.slice(offset, offset + 100);
+        await tx.insert(kbChunks).values(
+          batch.map((chunk) => ({
+            tenantId: input.tenantId,
+            docId: input.docId,
+            seq: seq++,
+            sectionTitle: chunk.sectionTitle,
+            content: chunk.content,
+            kind: chunk.kind,
+            metadataJson: chunk.metadata,
+            ...(chunk.embedding
+              ? { embeddingDim: chunk.embedding.length, embedding: chunk.embedding }
+              : {}),
+          })),
+        );
+      }
+      await tx.execute(
+        sql`update kb_chunks set tsv = to_tsvector('simple', content)
+            where tenant_id = ${input.tenantId} and doc_id = ${input.docId}`,
+      );
+    });
+    return input.chunks.length;
+  }
+
   async listChunksForReembed(
     tenantId: string,
     docId?: string,
-  ): Promise<Array<{ id: string; docId: string; content: string }>> {
+  ): Promise<Array<{ id: string; docId: string; content: string; kind: string }>> {
     const conditions: SQL[] = [eq(kbChunks.tenantId, tenantId)];
     if (docId) conditions.push(eq(kbChunks.docId, docId));
     return this.db
-      .select({ id: kbChunks.id, docId: kbChunks.docId, content: kbChunks.content })
+      .select({
+        id: kbChunks.id,
+        docId: kbChunks.docId,
+        content: kbChunks.content,
+        kind: kbChunks.kind,
+      })
       .from(kbChunks)
       .where(and(...conditions))
       .orderBy(asc(kbChunks.docId), asc(kbChunks.seq));
@@ -165,6 +292,7 @@ export class KbRepository {
     question: string;
     categories: string[] | 'all';
     limit: number;
+    screenshotScoreFactor?: number;
   }): Promise<RetrievedChunk[]> {
     const terms = searchTerms(input.question);
     if (terms.length === 0) return [];
@@ -175,8 +303,12 @@ export class KbRepository {
             input.categories.map((category) => sql`${category}`),
             sql`, `,
           )})`;
-    const matches = terms.map(
-      (term) => sql`case when c.content ilike ${'%' + term + '%'} then 1 else 0 end`,
+    // WP-30：auto 防污染策略下 OCR 文本只在 metadata.ocr_text，全文检索仍可命中但按折减系数降权。
+    const termMatches = terms.map(
+      (term) => sql`(c.content ilike ${'%' + term + '%'} or coalesce(c.metadata_json->>'ocr_text', '') ilike ${'%' + term + '%'})`,
+    );
+    const matches = termMatches.map(
+      (match) => sql`case when ${match} then 1 else 0 end`,
     );
     const matchWhere = sql.join(matches, sql` + `);
     const rows = await this.db.execute<{
@@ -187,30 +319,24 @@ export class KbRepository {
       section_title: string;
       content: string;
       score: number;
+      kind: string;
+      metadata_json: unknown;
     }>(sql`
       select c.id as chunk_id, c.doc_id, d.title, d.category, c.section_title, c.content,
+             c.kind, c.metadata_json,
              (${matchWhere})::float8 / ${terms.length} as score
       from kb_chunks c
       join kb_documents d on d.id = c.doc_id
       where c.tenant_id = ${input.tenantId}
         and d.status = 'active'
-        and (${sql.join(
-          terms.map((term) => sql`c.content ilike ${'%' + term + '%'}`),
-          sql` or `,
-        )})
+        and (${sql.join(termMatches, sql` or `)})
         ${categoryFilter}
       order by score desc, c.seq asc
       limit ${input.limit}
     `);
-    return rows.rows.map((row) => ({
-      chunkId: row.chunk_id,
-      docId: row.doc_id,
-      title: row.title,
-      category: row.category,
-      sectionTitle: row.section_title,
-      content: row.content,
-      score: Number(row.score ?? 0),
-    }));
+    return rows.rows
+      .map((row) => mapRetrievedRow(row, input.screenshotScoreFactor ?? 1))
+      .sort((left, right) => right.score - left.score || left.chunkId.localeCompare(right.chunkId));
   }
 
   async vectorSearch(input: {
@@ -219,6 +345,7 @@ export class KbRepository {
     embedding: number[];
     dim: number;
     limit: number;
+    screenshotScoreFactor?: number;
   }): Promise<RetrievedChunk[]> {
     const dim = Math.trunc(input.dim);
     if (dim < 1 || dim > 4_000) return [];
@@ -239,8 +366,11 @@ export class KbRepository {
       section_title: string;
       content: string;
       score: number;
+      kind: string;
+      metadata_json: unknown;
     }>(sql`
       select c.id as chunk_id, c.doc_id, d.title, d.category, c.section_title, c.content,
+             c.kind, c.metadata_json,
              (1 - ((c.embedding::${cast}) <=> (${vector}::${cast})))::float8 as score
       from kb_chunks c
       join kb_documents d on d.id = c.doc_id
@@ -252,15 +382,9 @@ export class KbRepository {
       order by (c.embedding::${cast}) <=> (${vector}::${cast}) asc
       limit ${input.limit}
     `);
-    return rows.rows.map((row) => ({
-      chunkId: row.chunk_id,
-      docId: row.doc_id,
-      title: row.title,
-      category: row.category,
-      sectionTitle: row.section_title,
-      content: row.content,
-      score: Number(row.score ?? 0),
-    }));
+    return rows.rows
+      .map((row) => mapRetrievedRow(row, input.screenshotScoreFactor ?? 1))
+      .sort((left, right) => right.score - left.score || left.chunkId.localeCompare(right.chunkId));
   }
 
   /** 无 pgvector 操作符时的降级路径：读取当前租户向量在应用层计算余弦相似度。 */
@@ -270,6 +394,7 @@ export class KbRepository {
     embedding: number[];
     dim: number;
     limit: number;
+    screenshotScoreFactor?: number;
   }): Promise<RetrievedChunk[]> {
     const conditions: SQL[] = [
       eq(kbChunks.tenantId, input.tenantId),
@@ -290,6 +415,8 @@ export class KbRepository {
         category: kbDocuments.category,
         sectionTitle: kbChunks.sectionTitle,
         content: kbChunks.content,
+        kind: kbChunks.kind,
+        metadataJson: kbChunks.metadataJson,
         embeddingText: sql<string>`${kbChunks.embedding}::text`,
       })
       .from(kbChunks)
@@ -314,18 +441,23 @@ export class KbRepository {
         );
         const norm = Math.sqrt(vector.reduce((sum, value) => sum + value * value, 0));
         const score = norm === 0 ? 0 : dot / (norm * queryNorm);
-        return {
-          chunkId: row.chunkId,
-          docId: row.docId,
-          title: row.title,
-          category: row.category,
-          sectionTitle: row.sectionTitle,
-          content: row.content,
-          score,
-        };
+        return mapRetrievedRow(
+          {
+            chunk_id: row.chunkId,
+            doc_id: row.docId,
+            title: row.title,
+            category: row.category,
+            section_title: row.sectionTitle,
+            content: row.content,
+            score,
+            kind: row.kind,
+            metadata_json: row.metadataJson,
+          },
+          input.screenshotScoreFactor ?? 1,
+        );
       })
       .filter((row): row is RetrievedChunk => row !== null)
-      .sort((left, right) => right.score - left.score)
+      .sort((left, right) => right.score - left.score || left.chunkId.localeCompare(right.chunkId))
       .slice(0, input.limit);
   }
 

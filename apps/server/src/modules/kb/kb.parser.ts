@@ -67,6 +67,10 @@ export async function parseDocument(filename: string, buffer: Buffer): Promise<P
 
   const normalized = text.replaceAll('\u0000', '').trim();
   if (!normalized) {
+    // WP-30：纯扫描 PDF 允许主正文为空，后续由 kb-ocr 队列异步回填 OCR 分片。
+    if (extension === '.pdf') {
+      return { text: '', sectionCount: Math.max(sectionCount, 1) };
+    }
     throw new AppException(ERROR_CODES.KB_PARSE_FAILED, '文档未解析出可用文本', 400);
   }
   return { text: normalized, sectionCount };

@@ -38,9 +38,10 @@ export interface ConfigAgentCard {
 export interface ConfigChatResult {
   messageId: string;
   answer: string;
-  citations: [];
+  citations: Array<{ index: number; docId: string; title: string; sectionTitle: string }>;
+  images?: Array<{ url: string; docId: string; title: string; sectionTitle: string; alt?: string }>;
   usage: ModelUsage | null;
-  degraded: false;
+  degraded: boolean;
   guardHits: { invalidCitations: number[]; redactedTitles: string[] };
   card?: ConfigAgentCard;
 }
