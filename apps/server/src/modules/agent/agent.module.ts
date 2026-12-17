@@ -4,6 +4,7 @@ import { ConfigModule } from '../config/config.module';
 import { FlowModule } from '../flow/flow.module';
 import { IamModule } from '../iam/iam.module';
 import { KbModule } from '../kb/kb.module';
+import { McpModule } from '../mcp/mcp.module';
 import { MetaModule } from '../meta/meta.module';
 import { RecordModule } from '../record/record.module';
 import { ReportModule } from '../report/report.module';
@@ -26,6 +27,7 @@ import { QaService } from './qa.service';
     FlowModule,
     IamModule,
     KbModule,
+    McpModule,
     MetaModule,
     ModelModule,
     RecordModule,

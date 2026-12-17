@@ -136,6 +136,85 @@ export interface UpgradeJob {
   updatedAt: string;
 }
 
+export interface McpToolDescriptor {
+  name: string;
+  title: string;
+  description: string;
+  write: boolean;
+  inputSchema: Record<string, unknown>;
+}
+
+export interface McpStatus {
+  endpoint: string;
+  transport: string;
+  stateless: boolean;
+  protocolVersions: string[];
+  defaultProtocolVersion: string;
+  serverInfo: { name: string; version?: string };
+  tools: McpToolDescriptor[];
+}
+
+export interface McpApiKey {
+  id: string;
+  name: string;
+  keyId: string;
+  userId: string;
+  allowedTools: string[];
+  rateLimitRpm: number;
+  status: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface McpExternalServer {
+  code: string;
+  name: string;
+  url: string;
+  transport: string;
+  authType: string;
+  authHeaderName: string | null;
+  hasAuthToken: boolean;
+  enabled: boolean;
+  timeoutMs: number;
+  toolPrefix: string | null;
+  toolCount: number;
+  tools: Array<{ name: string; description: string }>;
+  lastDiscoveredAt: string | null;
+  updatedAt: string;
+}
+
+export const mcpApi = {
+  status(): Promise<McpStatus> {
+    return http.get<McpStatus>('/mcp/status');
+  },
+  keys(): Promise<{ items: McpApiKey[] }> {
+    return http.get<{ items: McpApiKey[] }>('/mcp/keys');
+  },
+  createKey(input: {
+    name: string;
+    allowedTools?: string[];
+    rateLimitRpm?: number;
+    expiresAt?: string;
+  }): Promise<{ key: McpApiKey; token: string }> {
+    return http.post<{ key: McpApiKey; token: string }>('/mcp/keys', input);
+  },
+  revokeKey(id: string): Promise<{ key: McpApiKey }> {
+    return http.post<{ key: McpApiKey }>(`/mcp/keys/${id}/revoke`, {});
+  },
+  servers(): Promise<{ items: McpExternalServer[] }> {
+    return http.get<{ items: McpExternalServer[] }>('/mcp/servers');
+  },
+  discoverServer(
+    code: string,
+  ): Promise<{ code: string; tools: Array<{ name: string; description: string }> }> {
+    return http.post<{ code: string; tools: Array<{ name: string; description: string }> }>(
+      '/mcp/servers/discover',
+      { code },
+    );
+  },
+};
+
 export const operationsApi = {
   license(): Promise<LicenseStatus> {
     return http.get<LicenseStatus>('/system/license');

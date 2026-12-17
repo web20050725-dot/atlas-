@@ -338,6 +338,29 @@ const atomicOpSchemas = [
     templateCode: codeSchema,
     params: z.record(z.unknown()),
   }),
+  z.object({
+    op: z.literal('mcp.server.upsert'),
+    code: codeSchema,
+    name: z.string().trim().min(1).max(100),
+    url: z
+      .string()
+      .trim()
+      .url()
+      .max(500)
+      .refine((value) => /^https?:\/\//i.test(value), '仅支持 http/https 地址'),
+    transport: z.literal('streamable_http').optional(),
+    authType: z.enum(['none', 'bearer', 'header']).optional(),
+    /** 仅写入时传入；落库前由服务端 AES-256-GCM 加密，列表与快照不回显。 */
+    authToken: z.string().min(1).max(2000).optional(),
+    authHeaderName: z.string().trim().min(1).max(100).optional(),
+    enabled: z.boolean().optional(),
+    timeoutMs: z.number().int().min(1000).max(60000).optional(),
+    toolPrefix: z.string().trim().max(64).optional(),
+  }),
+  z.object({
+    op: z.literal('mcp.server.remove'),
+    code: codeSchema,
+  }),
 ] as const;
 
 export const atomicOpSchema = z.union(atomicOpSchemas);

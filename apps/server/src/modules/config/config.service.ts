@@ -22,6 +22,7 @@ import { installedTemplates } from '../../common/db/schema/report';
 import { AuditService } from '../audit/audit.service';
 import { assertPermission } from '../../common/auth/permissions';
 import { PermissionCacheService } from '../../common/security/permission-cache.service';
+import { assertOutboundUrlAllowed } from '../../common/security/outbound-url.guard';
 import type { AuthContext } from '../auth/auth.types';
 import { ConfigBroadcastService } from './config.broadcast';
 import { ConfigExecutor } from './config.executor';
@@ -394,6 +395,13 @@ export class ConfigService {
   }
 
   private async validate(ops: AtomicOp[], tenantId: string) {
+    for (const op of ops) {
+      if (op.op === 'mcp.server.upsert') {
+        // T03：外部 MCP 地址在变更集创建阶段即做 SSRF 出站守卫，直接返回 400 MCP_OUTBOUND_BLOCKED；
+        // 此处先校验协议/主机名/字面量 IP，DNS 解析结果在应用与每次调用时再校验。
+        await assertOutboundUrlAllowed(op.url, { skipDns: true });
+      }
+    }
     const context = await this.repository.getContext(tenantId);
     const result = validateChangeset({ ops }, context);
     const issues: IssueWithDetails[] = [...result.issues];
@@ -592,6 +600,10 @@ export class ConfigService {
         return `归档业务对象 ${op.code}`;
       case 'flow.upsert':
         return `发布流程 ${op.code}`;
+      case 'mcp.server.upsert':
+        return `注册或更新外部 MCP 服务 ${op.code}`;
+      case 'mcp.server.remove':
+        return `移除外部 MCP 服务 ${op.code}`;
       default:
         return op.op;
     }

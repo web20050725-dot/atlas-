@@ -8,6 +8,7 @@ import { roles } from '../../common/db/schema/iam';
 import { flowDefs } from '../../common/db/schema/flow';
 import { orgUnits } from '../../common/db/schema/org';
 import { tenants } from '../../common/db/schema/system';
+import { mcpServers } from '../../common/db/schema/mcp';
 import type { ChangesetListQueryInput } from './config.schemas';
 
 @Injectable()
@@ -145,14 +146,32 @@ export class ConfigRepository {
   }
 
   async getSnapshot(tenantId: string) {
-    const [tenant, objectRows, roleRows, flowRows, orgRows, versions] = await Promise.all([
-      this.getTenant(tenantId),
-      this.db.select().from(objectDefs).where(eq(objectDefs.tenantId, tenantId)),
-      this.db.select().from(roles).where(eq(roles.tenantId, tenantId)),
-      this.db.select().from(flowDefs).where(eq(flowDefs.tenantId, tenantId)),
-      this.db.select().from(orgUnits).where(eq(orgUnits.tenantId, tenantId)),
-      this.listVersions(tenantId),
-    ]);
+    const [tenant, objectRows, roleRows, flowRows, orgRows, versions, mcpServerRows] =
+      await Promise.all([
+        this.getTenant(tenantId),
+        this.db.select().from(objectDefs).where(eq(objectDefs.tenantId, tenantId)),
+        this.db.select().from(roles).where(eq(roles.tenantId, tenantId)),
+        this.db.select().from(flowDefs).where(eq(flowDefs.tenantId, tenantId)),
+        this.db.select().from(orgUnits).where(eq(orgUnits.tenantId, tenantId)),
+        this.listVersions(tenantId),
+        this.db
+          .select({
+            id: mcpServers.id,
+            code: mcpServers.code,
+            name: mcpServers.name,
+            url: mcpServers.url,
+            transport: mcpServers.transport,
+            authType: mcpServers.authType,
+            authHeaderName: mcpServers.authHeaderName,
+            enabled: mcpServers.enabled,
+            timeoutMs: mcpServers.timeoutMs,
+            toolPrefix: mcpServers.toolPrefix,
+            toolsJson: mcpServers.toolsJson,
+            lastDiscoveredAt: mcpServers.lastDiscoveredAt,
+          })
+          .from(mcpServers)
+          .where(eq(mcpServers.tenantId, tenantId)),
+      ]);
     return {
       tenant,
       objects: objectRows,
@@ -160,6 +179,7 @@ export class ConfigRepository {
       flows: flowRows,
       orgUnits: orgRows,
       versions,
+      mcpServers: mcpServerRows,
     };
   }
 

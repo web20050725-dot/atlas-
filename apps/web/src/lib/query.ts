@@ -49,6 +49,9 @@ export const queryKeys = {
     backups: ['system', 'backups'] as const,
     version: ['system', 'version'] as const,
     upgradeJob: (id: string) => ['system', 'upgrade-job', id] as const,
+    mcpStatus: ['system', 'mcp', 'status'] as const,
+    mcpKeys: ['system', 'mcp', 'keys'] as const,
+    mcpServers: ['system', 'mcp', 'servers'] as const,
   },
   h5: (token: string) => ['h5', token] as const,
 } as const;

@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { AtomicOp } from '@atlas/changeset';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import type { Database } from '../../common/db/db';
+import { AesGcmService } from '../../common/security/aes-gcm.service';
+import { assertOutboundUrlAllowed } from '../../common/security/outbound-url.guard';
 import {
   orgUnitTypes,
   orgUnits,
@@ -23,6 +26,7 @@ import { flowDefs } from '../../common/db/schema/flow';
 import { automations } from '../../common/db/schema/automation';
 import { dashboards } from '../../common/db/schema/report';
 import { systemSettings } from '../../common/db/schema/system';
+import { mcpServers } from '../../common/db/schema/mcp';
 import { buildOrgPath, isDescendantPath, orgPathSegment } from '../org/org.domain';
 
 export type ConfigTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -164,7 +168,10 @@ function requireNode(def: JsonObject, nodeId: string): JsonObject {
 }
 
 /** 变更集原子操作执行器；所有写操作在租户事务内完成，并生成可再次提交的反向操作。 */
+@Injectable()
 export class ConfigExecutor {
+  constructor(private readonly aes: AesGcmService) {}
+
   async apply(
     tx: ConfigTransaction,
     input: { tenantId: string; actorId: string; ops: readonly AtomicOp[]; version: number },
@@ -1386,6 +1393,103 @@ export class ConfigExecutor {
       case 'template.install':
         fail('template.install 需由模板服务展开为具体原子操作后提交');
         return [];
+
+      case 'mcp.server.upsert': {
+        // 保存与执行双重校验：配置阶段即拦截回环/私网/元数据地址。
+        await assertOutboundUrlAllowed(op.url);
+        const rows = await tx
+          .select()
+          .from(mcpServers)
+          .where(and(eq(mcpServers.tenantId, tenantId), eq(mcpServers.code, op.code)))
+          .for('update')
+          .limit(1);
+        const old = rows[0];
+        const authType = op.authType ?? old?.authType ?? 'none';
+        if (authType === 'bearer' && !op.authToken && !old?.authTokenEnc) {
+          fail('Bearer 认证必须提供 authToken');
+        }
+        if (authType === 'header' && !op.authHeaderName && !old?.authHeaderName) {
+          fail('Header 认证必须提供 authHeaderName');
+        }
+        const authTokenEnc = op.authToken
+          ? this.aes.encrypt(op.authToken)
+          : (old?.authTokenEnc ?? null);
+        const authHeaderName =
+          authType === 'header' ? (op.authHeaderName ?? old?.authHeaderName ?? null) : null;
+        if (old) {
+          await tx
+            .update(mcpServers)
+            .set({
+              name: op.name,
+              url: op.url,
+              transport: op.transport ?? old.transport,
+              authType,
+              authTokenEnc,
+              authHeaderName,
+              enabled: op.enabled ?? old.enabled,
+              timeoutMs: op.timeoutMs ?? old.timeoutMs,
+              toolPrefix: op.toolPrefix ?? old.toolPrefix,
+              updatedAt: new Date(),
+            })
+            .where(and(eq(mcpServers.tenantId, tenantId), eq(mcpServers.id, old.id)));
+          return [
+            {
+              op: 'mcp.server.upsert',
+              code: old.code,
+              name: old.name,
+              url: old.url,
+              transport: 'streamable_http',
+              authType: old.authType as 'none' | 'bearer' | 'header',
+              ...(old.authHeaderName ? { authHeaderName: old.authHeaderName } : {}),
+              enabled: old.enabled,
+              timeoutMs: old.timeoutMs,
+              ...(old.toolPrefix ? { toolPrefix: old.toolPrefix } : {}),
+            },
+          ];
+        }
+        await tx.insert(mcpServers).values({
+          tenantId,
+          code: op.code,
+          name: op.name,
+          url: op.url,
+          transport: op.transport ?? 'streamable_http',
+          authType,
+          authTokenEnc,
+          authHeaderName,
+          enabled: op.enabled ?? true,
+          timeoutMs: op.timeoutMs ?? 15000,
+          toolPrefix: op.toolPrefix ?? null,
+        });
+        return [{ op: 'mcp.server.remove', code: op.code }];
+      }
+
+      case 'mcp.server.remove': {
+        const rows = await tx
+          .select()
+          .from(mcpServers)
+          .where(and(eq(mcpServers.tenantId, tenantId), eq(mcpServers.code, op.code)))
+          .for('update')
+          .limit(1);
+        const old = rows[0];
+        if (!old) return [];
+        await tx
+          .delete(mcpServers)
+          .where(and(eq(mcpServers.tenantId, tenantId), eq(mcpServers.id, old.id)));
+        return [
+          {
+            op: 'mcp.server.upsert',
+            code: old.code,
+            name: old.name,
+            url: old.url,
+            transport: 'streamable_http',
+            authType: old.authType as 'none' | 'bearer' | 'header',
+            ...(old.authHeaderName ? { authHeaderName: old.authHeaderName } : {}),
+            enabled: old.enabled,
+            timeoutMs: old.timeoutMs,
+            ...(old.toolPrefix ? { toolPrefix: old.toolPrefix } : {}),
+          },
+        ];
+      }
     }
   }
 }

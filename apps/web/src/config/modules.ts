@@ -179,6 +179,13 @@ export const MODULES: readonly ModuleConfig[] = [
         icon: 'QrCode',
         permission: 'system:channel:read',
       },
+      {
+        path: '/system/mcp',
+        name: 'system-mcp',
+        label: 'MCP 网关',
+        icon: 'Plug',
+        permission: 'mcp:key:read',
+      },
     ],
   },
 ];
@@ -201,6 +208,7 @@ export const IMPLEMENTED_PAGES: Record<string, () => Promise<PageModule>> = {
   'system-ops': () => import('@/features/system/pages/SystemOpsPage'),
   'system-changesets': () => import('@/features/system/pages/ChangesetPage'),
   'system-channels': () => import('@/features/system/pages/ChannelsPage'),
+  'system-mcp': () => import('@/features/system/pages/McpGatewayPage'),
 };
 
 export function getAllNavItems(): readonly NavItemConfig[] {

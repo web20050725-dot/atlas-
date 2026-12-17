@@ -251,6 +251,8 @@ export function validateChangeset(
       case 'automation.remove':
       case 'dashboard.upsert':
       case 'template.install':
+      case 'mcp.server.upsert':
+      case 'mcp.server.remove':
         break;
       default:
         break;
@@ -316,6 +318,9 @@ export function isHighRiskChangeset(ops: readonly AtomicOp[]): HighRiskResult {
         break;
       case 'plugin.disable':
         reasons.push(`停用插件：${op.code}`);
+        break;
+      case 'mcp.server.upsert':
+        reasons.push(`注册或变更外部 MCP 服务（外部数据出口）：${op.code}`);
         break;
       default:
         break;

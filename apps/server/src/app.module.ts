@@ -14,6 +14,7 @@ import { FlowModule } from './modules/flow/flow.module';
 import { HealthModule } from './modules/health/health.module';
 import { IamModule } from './modules/iam/iam.module';
 import { MetaModule } from './modules/meta/meta.module';
+import { McpModule } from './modules/mcp/mcp.module';
 import { NotificationModule } from './modules/notify/notification.module';
 import { PluginModule } from './modules/plugin/plugin.module';
 import { LicenseModule } from './modules/system/license.module';
@@ -93,6 +94,7 @@ import { SystemModule } from './modules/system/system.module';
     LicenseModule,
     SystemModule,
     OpenApiModule,
+    McpModule,
     HealthModule,
   ],
 })

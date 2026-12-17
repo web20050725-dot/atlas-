@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import type { FormSchema } from '@atlas/form-core';
+import { PermissionCacheService } from '../../common/security/permission-cache.service';
+import { McpClientService } from '../mcp/mcp-client.service';
 import { AuditService } from '../audit/audit.service';
 import type { AuthContext } from '../auth/auth.types';
 import { FlowService } from '../flow/flow.service';
@@ -21,7 +23,8 @@ import { aliasForObject, routeAction, type ActionRoute } from './agent.action.ro
 import { AgentRepository } from './agent.repository';
 
 export interface ActionCard {
-  type: 'action_draft' | 'record_choices' | 'task_result';
+  type:
+    'action_draft' | 'record_choices' | 'task_result' | 'external_tools' | 'external_tool_result';
   [key: string]: unknown;
 }
 
@@ -69,6 +72,8 @@ export class ActionService {
     @Inject(ReportService) private readonly reports: ReportService,
     @Inject(IamService) private readonly iam: IamService,
     @Inject(AuditService) private readonly audit: AuditService,
+    @Inject(McpClientService) private readonly mcpClient: McpClientService,
+    @Inject(PermissionCacheService) private readonly cache: PermissionCacheService,
   ) {}
 
   async chat(
@@ -92,6 +97,10 @@ export class ActionService {
 
     const content = input.content.trim();
     await this.repository.appendMessage({ conversationId, role: 'user', content });
+
+    // WP-28：外部 MCP 工具按需加载与调用（load_tools / call_tool 指令）。
+    const externalResult = await this.tryExternalToolCommand(auth, conversationId, content);
+    if (externalResult) return externalResult;
 
     if (/^(确认|确认提交|提交|好的|可以|没问题|就这样)[。！!]?$/.test(content)) {
       const pending = await this.drafts.latestPending(auth.tenant.id, auth.user.id, conversationId);
@@ -594,6 +603,92 @@ export class ActionService {
     if (/工单/.test(content)) return ['mfg_work_order'];
     if (/报销/.test(content)) return ['office_expense'];
     return [];
+  }
+
+  /**
+   * 外部 MCP 工具接入（WP-28 T04）：
+   * - `load_tools <关键词>`：按需加载相关工具子集（单轮上限 8 个），并记录会话已加载清单；
+   * - `call_tool <serverCode> <toolName> [JSON 参数]`：仅允许调用当前会话已按需加载的工具。
+   */
+  private async tryExternalToolCommand(
+    auth: AuthContext,
+    conversationId: string,
+    content: string,
+  ): Promise<ActionChatResult | null> {
+    const loadMatch = /^(?:load_tools|\/load_tools|加载(?:外部)?工具)\s*([\s\S]*)$/i.exec(content);
+    if (loadMatch) {
+      const query = (loadMatch[1] ?? '').trim();
+      const result = await this.mcpClient.loadTools(auth, query);
+      await this.cache.set(
+        `mcp:loaded:${conversationId}`,
+        result.tools.map((tool) => tool.qualifiedName),
+        600,
+      );
+      const answer =
+        result.tools.length === 0
+          ? `未找到与「${query || '全部'}」匹配的外部工具（候选 ${result.totalCandidates} 个，单轮上限 ${result.limit} 个）。`
+          : [
+              `已按需加载 ${result.tools.length} 个外部工具（候选 ${result.totalCandidates} 个，单轮上限 ${result.limit} 个）：`,
+              ...result.tools.map(
+                (tool) =>
+                  `- ${tool.serverCode}/${tool.name}（${tool.qualifiedName}）：${tool.description || '无描述'}`,
+              ),
+              '如需调用，请发送：call_tool <serverCode> <toolName> <JSON 参数>。',
+            ].join('\n');
+      return this.reply(conversationId, answer, {
+        type: 'external_tools',
+        tools: result.tools,
+        totalCandidates: result.totalCandidates,
+        limit: result.limit,
+        rateLimitCount: result.rateLimitCount,
+      });
+    }
+
+    const callMatch =
+      /^(?:call_tool|\/call_tool|调用外部工具)\s+([a-z][a-z0-9_]*)\s+([A-Za-z0-9_.:-]+)(?:\s+([\s\S]+))?$/i.exec(
+        content,
+      );
+    if (callMatch) {
+      const serverCode = callMatch[1] ?? '';
+      const toolName = callMatch[2] ?? '';
+      const rawArgs = (callMatch[3] ?? '').trim();
+      const loaded = (await this.cache.get<string[]>(`mcp:loaded:${conversationId}`)) ?? [];
+      const qualifiedName = `${serverCode}__${toolName}`;
+      if (!loaded.includes(qualifiedName) && !loaded.includes(toolName)) {
+        return this.reply(
+          conversationId,
+          `工具 ${serverCode}/${toolName} 尚未加载：请先发送「load_tools <关键词>」按需加载后再调用。`,
+        );
+      }
+      let args: Record<string, unknown> = {};
+      if (rawArgs) {
+        try {
+          const parsed: unknown = JSON.parse(rawArgs);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('arguments must be an object');
+          }
+          args = parsed as Record<string, unknown>;
+        } catch {
+          throw new AppException(
+            ERROR_CODES.VALIDATION_FAILED,
+            '调用外部工具的 JSON 参数格式不合法',
+            400,
+          );
+        }
+      }
+      const invoked = await this.mcpClient.invokeTool(auth, {
+        serverCode,
+        toolName,
+        arguments: args,
+      });
+      return this.reply(conversationId, `已调用外部工具 ${serverCode}/${toolName} 并返回结果。`, {
+        type: 'external_tool_result',
+        serverCode,
+        toolName,
+        result: invoked.result,
+      });
+    }
+    return null;
   }
 
   private async handleHelp(conversationId: string): Promise<ActionChatResult> {

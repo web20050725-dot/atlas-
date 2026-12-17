@@ -71,6 +71,10 @@ const BUILTIN_PERMISSIONS = [
   'sys:license:write',
   'sys:backup:write',
   'sys:audit:read',
+  'mcp:key:read',
+  'mcp:key:write',
+  'mcp:server:read',
+  'mcp:server:write',
 ];
 
 const SCOPE_RANK: Record<DataScopeType, number> = {
