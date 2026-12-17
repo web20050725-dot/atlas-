@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { AtomicOp } from '@atlas/changeset';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
@@ -170,7 +170,7 @@ function requireNode(def: JsonObject, nodeId: string): JsonObject {
 /** 变更集原子操作执行器；所有写操作在租户事务内完成，并生成可再次提交的反向操作。 */
 @Injectable()
 export class ConfigExecutor {
-  constructor(private readonly aes: AesGcmService) {}
+  constructor(@Inject(AesGcmService) private readonly aes: AesGcmService) {}
 
   async apply(
     tx: ConfigTransaction,

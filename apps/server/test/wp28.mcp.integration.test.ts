@@ -500,7 +500,7 @@ describeWithDatabase('WP-28 双向 MCP 协议网关', () => {
       `/api/v1/config/changesets/${validData.changeset.id}/apply`,
       { cookie: adminCookie, csrf: adminCsrf, payload: { confirmHighRisk: false } },
     );
-    expect(applyWithoutConfirm.statusCode).toBe(400);
+    expect(applyWithoutConfirm.statusCode).toBe(409);
     expect(applyWithoutConfirm.json<{ error: { code: string } }>().error.code).toBe(
       'CFG_HIGH_RISK_CONFIRM_REQUIRED',
     );
