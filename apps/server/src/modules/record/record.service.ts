@@ -17,10 +17,12 @@ import type { Database } from '../../common/db/db';
 import { appendDomainEvent } from '../../common/events/domain-event-bus';
 import { withTenantTransaction, type TenantTx } from '../../common/db/tenant-context';
 import { recordLines, records } from '../../common/db/schema/meta';
+import { automations } from '../../common/db/schema/automation';
 import { flowInstances, flowTasks } from '../../common/db/schema/flow';
 import { assertPermission, hasPermission } from '../../common/auth/permissions';
 import type { AuthContext } from '../auth/auth.types';
 import { AuditService } from '../audit/audit.service';
+import { sanitizeRecordData } from '../iam/iam.data-scope';
 import { IamService } from '../iam/iam.service';
 import { MetaRepository } from '../meta/meta.repository';
 import { PermissionCacheService } from '../../common/security/permission-cache.service';
@@ -177,6 +179,13 @@ export class RecordService {
     await withTenantTransaction(
       { tenantId: auth.tenant.id, userId: auth.currentUser.id },
       async (tx) => {
+        await this.runPreWriteValidations(
+          tx,
+          auth,
+          objectCode,
+          ['record.before_create', 'record.created'],
+          { ...prepared.data, status: schema.stateMachine?.initial ?? 'draft' },
+        );
         serialNo = schema.serialRule
           ? formatSerial(
               schema.serialRule,
@@ -297,6 +306,13 @@ export class RecordService {
     const updated = await withTenantTransaction(
       { tenantId: auth.tenant.id, userId: auth.currentUser.id },
       async (tx) => {
+        await this.runPreWriteValidations(
+          tx,
+          auth,
+          objectCode,
+          ['record.before_update', 'record.updated'],
+          { ...prepared.data, status: row.status },
+        );
         const [next] = await tx
           .update(records)
           .set({
@@ -376,6 +392,69 @@ export class RecordService {
       version: updated.version,
     });
     return this.getDetail(auth, objectCode, id);
+  }
+
+  /** 写入前同步执行 data.validate 规则：条件命中且校验失败时抛 422，事务回滚不落库。 */
+  private async runPreWriteValidations(
+    tx: TenantTx,
+    auth: AuthContext,
+    objectCode: string,
+    triggerTypes: string[],
+    data: Record<string, unknown>,
+  ): Promise<void> {
+    const rows = await tx
+      .select()
+      .from(automations)
+      .where(
+        and(
+          eq(automations.tenantId, auth.tenant.id),
+          eq(automations.enabled, true),
+          inArray(automations.triggerType, triggerTypes),
+        ),
+      );
+    const now = new Date();
+    const context = {
+      now: now.toISOString(),
+      today: now.toISOString().slice(0, 10),
+      currentUser: { id: auth.currentUser.id, name: auth.currentUser.name },
+    };
+    for (const automation of rows) {
+      const triggerConfig = (automation.triggerConfig ?? {}) as Record<string, unknown>;
+      if (triggerConfig.objectCode !== objectCode) continue;
+      const condition = automation.conditionAst as Record<string, unknown> | null;
+      if (condition && Object.keys(condition).length > 0) {
+        let matched = false;
+        try {
+          matched = evaluateCondition(condition as never, data, context);
+        } catch {
+          matched = false;
+        }
+        if (!matched) continue;
+      }
+      const actions = Array.isArray(automation.actionsJson)
+        ? (automation.actionsJson as Array<Record<string, unknown>>)
+        : [];
+      for (const action of actions) {
+        if (!action || action.type !== 'data.validate') continue;
+        if (action.when !== undefined && action.when !== null) {
+          let allowed = true;
+          try {
+            allowed = evaluateCondition(action.when as never, data, context);
+          } catch {
+            allowed = true;
+          }
+          if (!allowed) continue;
+        }
+        const message =
+          typeof action.message === 'string' && action.message.trim()
+            ? action.message.trim()
+            : `数据校验未通过：${automation.name}`;
+        throw new AppException(ERROR_CODES.META_VALIDATION_FAILED, message, 422, {
+          automationCode: automation.code,
+          ...(typeof action.field === 'string' ? { field: action.field } : {}),
+        });
+      }
+    }
   }
 
   async remove(auth: AuthContext, objectCode: string, id: string) {
@@ -1365,8 +1444,9 @@ export class RecordService {
       eq(records.objectCode, object.code),
       isNull(records.deletedAt),
     ];
-    const filters: SQL[] = [];
+    let filters: SQL[] = [];
     let sorts = input.sorts;
+    let keyword = input.q;
     if (input.viewCode) {
       const view = await this.metaRepository.findView(auth.tenant.id, object.code, input.viewCode);
       if (!view || (!view.isPublic && view.ownerUserId !== auth.currentUser.id)) {
@@ -1379,13 +1459,16 @@ export class RecordService {
       if (!sorts && Array.isArray(config.sorts)) {
         sorts = config.sorts as Array<{ field: string; direction: 'asc' | 'desc' }>;
       }
+      if (!keyword && typeof config.q === 'string' && config.q.trim()) {
+        keyword = config.q.trim();
+      }
     }
     if (input.filterAst !== undefined) {
       filters.push(compileRecordFilter(input.filterAst, context));
     }
     if (filters.length > 0) conditions.push(and(...filters) as SQL);
-    if (input.q) {
-      const pattern = `%${input.q.replace(/[%_]/g, '\\$&')}%`;
+    if (keyword) {
+      const pattern = `%${keyword.replace(/[%_]/g, '\\$&')}%`;
       conditions.push(
         sql`(${records.title} ILIKE ${pattern} OR ${records.serialNo} ILIKE ${pattern})`,
       );
@@ -1511,11 +1594,8 @@ export class RecordService {
         output[key] = value;
         continue;
       }
-      output[key] = Object.fromEntries(
-        Object.entries(value as Record<string, unknown>).filter(
-          ([field]) => fieldAccess.get(field) !== 'hidden',
-        ),
-      );
+      output[key] = sanitizeRecordData(value as Record<string, unknown>, fieldAccess);
+        continue;
     }
     for (const [key, value] of Object.entries(diff)) {
       if (key !== 'before' && key !== 'after') output[key] = value;

@@ -1,8 +1,15 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 
-export type DataScopeType = 'self' | 'dept' | 'dept_sub' | 'orgs' | 'all' | 'custom';
-export type FieldAccess = 'hidden' | 'read' | 'write';
+export type DataScopeType =
+  | 'self'
+  | 'dept'
+  | 'dept_sub'
+  | 'direct_subordinate'
+  | 'orgs'
+  | 'all'
+  | 'custom';
+export type FieldAccess = 'hidden' | 'masked' | 'read' | 'write';
 
 export interface RoleDataScopeConfig {
   roleId: string;
@@ -13,6 +20,7 @@ export interface RoleDataScopeConfig {
 }
 
 export interface DataScopeInput {
+  tenantId?: string;
   userId: string;
   userOrgIds: string[];
   userOrgPaths: string[];
@@ -166,6 +174,38 @@ export function buildDataScopeSql(input: DataScopeInput, alias = 'r'): DataScope
           )`);
         }
         break;
+      case 'direct_subordinate':
+        if (input.tenantId) {
+          conditions.push(sql`(
+            ${sql.raw(`${alias}.owner_user_id`)} IN (
+              SELECT e.user_id FROM employments e
+              WHERE e.tenant_id = ${input.tenantId}
+                AND (
+                  e.manager_id = ${input.userId}
+                  OR e.org_unit_id IN (
+                    SELECT o.id FROM org_units o
+                    WHERE o.tenant_id = ${input.tenantId}
+                      AND o.leader_id = ${input.userId}
+                  )
+                )
+                AND e.end_at IS NULL
+            )
+            OR ${sql.raw(`${alias}.created_by`)} IN (
+              SELECT e.user_id FROM employments e
+              WHERE e.tenant_id = ${input.tenantId}
+                AND (
+                  e.manager_id = ${input.userId}
+                  OR e.org_unit_id IN (
+                    SELECT o.id FROM org_units o
+                    WHERE o.tenant_id = ${input.tenantId}
+                      AND o.leader_id = ${input.userId}
+                  )
+                )
+                AND e.end_at IS NULL
+            )
+          )`);
+        }
+        break;
       case 'orgs':
         if (scope.orgUnitPaths.length > 0) {
           conditions.push(sql`EXISTS (
@@ -195,9 +235,9 @@ export function buildDataScopeSql(input: DataScopeInput, alias = 'r'): DataScope
   };
 }
 
-/** 合并字段权限：多角色取最宽松级别。 */
+/** 合并字段权限：多角色取最宽松级别（write > read > masked > hidden）。 */
 export function mergeFieldAccess(current: FieldAccess, next: FieldAccess): FieldAccess {
-  const rank: Record<FieldAccess, number> = { hidden: 0, read: 1, write: 2 };
+  const rank: Record<FieldAccess, number> = { hidden: 0, masked: 1, read: 2, write: 3 };
   return rank[next] > rank[current] ? next : current;
 }
 
@@ -211,7 +251,36 @@ export function defaultFieldAccess(input: {
   return 'hidden';
 }
 
-/** 按字段权限图裁剪响应数据；hidden 字段键值彻底移除，不以占位值下发。 */
+/** 角色级敏感字段掩码：手机保留前 3 后 4、身份证保留前 4 后 4，其余数字/通用文本脱敏。 */
+export function maskSensitiveValue(value: unknown): unknown {
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(value)) return value.map((item) => maskSensitiveValue(item));
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return '****';
+  }
+  if (typeof value === 'object') return '****';
+  const text = String(value);
+  const trimmed = text.trim();
+  if (!trimmed) return text;
+  if (/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(trimmed)) {
+    const [local = '', domain = ''] = trimmed.split('@');
+    return `${local.slice(0, 1)}***@${domain}`;
+  }
+  if (/^1\d{10}$/.test(trimmed)) {
+    return `${trimmed.slice(0, 3)}****${trimmed.slice(-4)}`;
+  }
+  if (/^\d{17}[\dXx]$/.test(trimmed)) {
+    return `${trimmed.slice(0, 4)}**********${trimmed.slice(-4)}`;
+  }
+  if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
+    return '******';
+  }
+  if (trimmed.length <= 1) return '****';
+  if (trimmed.length === 2) return `${trimmed.slice(0, 1)}*`;
+  return `${trimmed.slice(0, 1)}****${trimmed.slice(-1)}`;
+}
+
+/** 按字段权限图裁剪响应数据；hidden 键值彻底移除，masked 字段以掩码值返回。 */
 export function sanitizeRecordData(
   data: Record<string, unknown>,
   accessByField: ReadonlyMap<string, FieldAccess>,
@@ -220,7 +289,7 @@ export function sanitizeRecordData(
   for (const [key, value] of Object.entries(data)) {
     const access = accessByField.get(key) ?? 'read';
     if (access === 'hidden') continue;
-    output[key] = value;
+    output[key] = access === 'masked' ? maskSensitiveValue(value) : value;
   }
   return output;
 }

@@ -150,6 +150,7 @@ export class IamService {
     const scopes = await this.resolveScopes(auth.tenant.id, access.roleIds, input.objectCode);
     const plan = buildDataScopeSql(
       {
+        tenantId: auth.tenant.id,
         userId: access.userId,
         userOrgIds: access.orgIds,
         userOrgPaths: access.orgPaths,
@@ -285,6 +286,7 @@ export class IamService {
       access,
       ...buildDataScopeSql(
         {
+          tenantId,
           userId,
           userOrgIds: access.orgIds,
           userOrgPaths: access.orgPaths,
@@ -330,7 +332,7 @@ export class IamService {
   ): void {
     const readonly = Object.keys(data).filter((field) => {
       const access = accessByField.get(field);
-      return access === 'hidden' || access === 'read';
+      return access === 'hidden' || access === 'read' || access === 'masked';
     });
     if (readonly.length > 0) {
       throw new AppException(ERROR_CODES.IAM_FIELD_READONLY, '提交字段包含只读或隐藏字段', 403, {

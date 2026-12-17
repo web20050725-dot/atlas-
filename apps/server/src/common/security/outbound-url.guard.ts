@@ -199,16 +199,25 @@ export async function assertOutboundUrlAllowed(
  * 先调用 assertOutboundUrlAllowed 解析并校验所有目标 IP，再通过自定义 lookup 强制底层 socket
  * 仅连接已校验 IP；若远端返回 3xx 重定向则直接拦截。
  */
-export async function pinnedOutboundPost(
+export interface PinnedOutboundRequestInit {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  timeoutMs: number;
+  maxBytes?: number;
+}
+
+export async function pinnedOutboundRequest(
   rawUrl: string,
-  init: {
-    headers: Record<string, string>;
-    body: string;
-    timeoutMs: number;
-    maxBytes?: number;
-  },
+  init: PinnedOutboundRequestInit,
   options: OutboundGuardOptions = {},
 ): Promise<PinnedHttpResponse> {
+  const method = (init.method ?? 'POST').toUpperCase();
+  const headers: Record<string, string> = { ...(init.headers ?? {}) };
+  const body = init.body;
+  if (body !== undefined) {
+    headers['Content-Length'] = String(Buffer.byteLength(body, 'utf8'));
+  }
   const { url, addresses } = await assertOutboundUrlAllowed(rawUrl, options);
   const pinnedIp = addresses[0];
   if (!pinnedIp) blocked('缺少可用目标地址', rawUrl);
@@ -227,11 +236,8 @@ export async function pinnedOutboundPost(
     const req = transport.request(
       url,
       {
-        method: 'POST',
-        headers: {
-          ...init.headers,
-          'Content-Length': String(Buffer.byteLength(init.body, 'utf8')),
-        },
+        method,
+        headers,
         timeout: init.timeoutMs,
         ...(pinnedFamily !== 0
           ? {
@@ -354,7 +360,21 @@ export async function pinnedOutboundPost(
         ),
       );
     });
-    req.write(init.body);
+    if (body !== undefined) req.write(body);
     req.end();
   });
+}
+
+/** 兼容既有调用方的 POST 封装。 */
+export function pinnedOutboundPost(
+  rawUrl: string,
+  init: {
+    headers: Record<string, string>;
+    body: string;
+    timeoutMs: number;
+    maxBytes?: number;
+  },
+  options: OutboundGuardOptions = {},
+): Promise<PinnedHttpResponse> {
+  return pinnedOutboundRequest(rawUrl, { method: 'POST', ...init }, options);
 }

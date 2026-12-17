@@ -129,7 +129,7 @@ const atomicOpSchemas = [
       op: z.literal('role.data_scope.set'),
       roleCode: codeSchema,
       objectCode: codeSchema,
-      scopeType: z.enum(['self', 'dept', 'dept_sub', 'orgs', 'all', 'custom']),
+      scopeType: z.enum(['self', 'dept', 'dept_sub', 'direct_subordinate', 'orgs', 'all', 'custom']),
       orgUnitCodes: z.array(codeSchema).optional(),
       conditionAst: z.record(z.unknown()).optional(),
     })
@@ -154,7 +154,7 @@ const atomicOpSchemas = [
     roleCode: codeSchema,
     objectCode: codeSchema,
     fieldCode: z.string().min(1).max(64),
-    access: z.enum(['hidden', 'read', 'write']),
+    access: z.enum(['hidden', 'masked', 'read', 'write']),
   }),
   z.object({
     op: z.literal('object.create'),
@@ -361,6 +361,29 @@ const atomicOpSchemas = [
   }),
   z.object({
     op: z.literal('mcp.server.remove'),
+    code: codeSchema,
+  }),
+  z.object({
+    op: z.literal('public_form.upsert'),
+    code: codeSchema,
+    name: z.string().trim().min(1).max(100),
+    objectCode: codeSchema,
+    fields: z.array(z.string().min(1).max(64)).min(1).max(200),
+    enabled: z.boolean().optional(),
+    description: z.string().max(1000).optional(),
+    expiresAt: z.string().trim().min(1).max(64).nullable().optional(),
+    maxSubmissions: z.number().int().min(1).max(1_000_000).nullable().optional(),
+    rateLimitPerMinute: z.number().int().min(1).max(1000).optional(),
+    submitMessage: z.string().max(500).optional(),
+    submitFlow: z.boolean().optional(),
+    /** 仅写入时传入明文密码，落库前由服务端 argon2id 哈希为 passwordHash。 */
+    password: z.string().min(4).max(100).nullable().optional(),
+    /** 仅服务端内部落库与回滚使用；外部提交会被服务端校验拒绝。 */
+    passwordHash: z.string().min(1).max(500).nullable().optional(),
+    shareKey: z.string().trim().min(16).max(64).optional(),
+  }),
+  z.object({
+    op: z.literal('public_form.remove'),
     code: codeSchema,
   }),
 ] as const;

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import { DATABASE } from '../../common/db/database.module';
 import type { Database } from '../../common/db/db';
 import { objectDefs, objectViews } from '../../common/db/schema/meta';
@@ -130,6 +130,75 @@ export class MetaRepository {
       })
       .returning();
     return { view: created, created: true, conflict: false as const };
+  }
+
+  async listSearchSchemes(tenantId: string, objectCode: string, userId: string) {
+    return this.db
+      .select()
+      .from(objectViews)
+      .where(
+        and(
+          eq(objectViews.tenantId, tenantId),
+          eq(objectViews.objectCode, objectCode),
+          sql`${objectViews.configJson} ->> 'searchScheme' = 'true'`,
+          or(
+            eq(objectViews.isPublic, true),
+            and(eq(objectViews.isPublic, false), eq(objectViews.ownerUserId, userId)),
+          ),
+        ),
+      )
+      .orderBy(asc(objectViews.sort), asc(objectViews.name));
+  }
+
+  async saveSearchScheme(
+    auth: AuthContext,
+    objectCode: string,
+    input: { code: string; name: string; shared: boolean; config: Record<string, unknown> },
+  ) {
+    const existing = await this.findView(auth.tenant.id, objectCode, input.code);
+    if (existing) {
+      const [updated] = await this.db
+        .update(objectViews)
+        .set({
+          name: input.name,
+          isPublic: input.shared,
+          configJson: input.config,
+        })
+        .where(and(eq(objectViews.tenantId, auth.tenant.id), eq(objectViews.id, existing.id)))
+        .returning();
+      return updated ?? existing;
+    }
+    const maxSort = await this.db
+      .select({ sort: objectViews.sort })
+      .from(objectViews)
+      .where(
+        and(
+          eq(objectViews.tenantId, auth.tenant.id),
+          eq(objectViews.objectCode, objectCode),
+          eq(objectViews.ownerUserId, auth.currentUser.id),
+        ),
+      );
+    const nextSort = maxSort.reduce((max, row) => Math.max(max, row.sort), 0) + 1;
+    const [created] = await this.db
+      .insert(objectViews)
+      .values({
+        tenantId: auth.tenant.id,
+        objectCode,
+        code: input.code,
+        name: input.name,
+        isPublic: input.shared,
+        ownerUserId: auth.currentUser.id,
+        configJson: input.config,
+        sort: nextSort,
+      })
+      .returning();
+    return created;
+  }
+
+  async deleteView(tenantId: string, id: string): Promise<void> {
+    await this.db
+      .delete(objectViews)
+      .where(and(eq(objectViews.tenantId, tenantId), eq(objectViews.id, id)));
   }
 
   async countPublicViews(tenantId: string, objectCode: string): Promise<number> {

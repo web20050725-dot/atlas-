@@ -3,7 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE } from '../../common/db/database.module';
 import type { Database } from '../../common/db/db';
 import { configChangesets, configVersions } from '../../common/db/schema/config';
-import { objectDefs } from '../../common/db/schema/meta';
+import { objectDefs, publicForms } from '../../common/db/schema/meta';
 import { roles } from '../../common/db/schema/iam';
 import { flowDefs } from '../../common/db/schema/flow';
 import { orgUnits } from '../../common/db/schema/org';
@@ -146,7 +146,7 @@ export class ConfigRepository {
   }
 
   async getSnapshot(tenantId: string) {
-    const [tenant, objectRows, roleRows, flowRows, orgRows, versions, mcpServerRows] =
+    const [tenant, objectRows, roleRows, flowRows, orgRows, versions, mcpServerRows, formRows] =
       await Promise.all([
         this.getTenant(tenantId),
         this.db.select().from(objectDefs).where(eq(objectDefs.tenantId, tenantId)),
@@ -171,6 +171,22 @@ export class ConfigRepository {
           })
           .from(mcpServers)
           .where(eq(mcpServers.tenantId, tenantId)),
+        this.db
+          .select({
+            id: publicForms.id,
+            code: publicForms.code,
+            name: publicForms.name,
+            objectCode: publicForms.objectCode,
+            shareKey: publicForms.shareKey,
+            enabled: publicForms.enabled,
+            fieldsJson: publicForms.fieldsJson,
+            configJson: publicForms.configJson,
+            expiresAt: publicForms.expiresAt,
+            maxSubmissions: publicForms.maxSubmissions,
+            submittedCount: publicForms.submittedCount,
+          })
+          .from(publicForms)
+          .where(eq(publicForms.tenantId, tenantId)),
       ]);
     return {
       tenant,
@@ -178,6 +194,7 @@ export class ConfigRepository {
       roles: roleRows,
       flows: flowRows,
       orgUnits: orgRows,
+      publicForms: formRows,
       versions,
       mcpServers: mcpServerRows,
     };

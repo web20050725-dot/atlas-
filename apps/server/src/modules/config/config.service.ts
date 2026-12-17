@@ -1,3 +1,4 @@
+import { hash as argonHash } from 'argon2';
 import { and, count, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { Inject, Injectable } from '@nestjs/common';
 import {
@@ -22,6 +23,7 @@ import { installedTemplates } from '../../common/db/schema/report';
 import { AuditService } from '../audit/audit.service';
 import { assertPermission } from '../../common/auth/permissions';
 import { AesGcmService } from '../../common/security/aes-gcm.service';
+import { ARGON2_OPTIONS } from '../../common/security/password.service';
 import { PermissionCacheService } from '../../common/security/permission-cache.service';
 import {
   assertOutboundUrlAllowed,
@@ -112,7 +114,7 @@ export class ConfigService {
         .filter((item) => item.startsWith('HIGH_RISK:'))
         .map((item) => item.slice(9)),
     ];
-    const storedOps = this.encryptSensitiveOps(input.ops);
+    const storedOps = await this.encryptSensitiveOps(input.ops);
     const changeset = await this.repository.createChangeset({
       tenantId: auth.tenant.id,
       title: input.title,
@@ -435,6 +437,13 @@ export class ConfigService {
         // 此处先校验协议/主机名/字面量 IP，DNS 解析结果在应用与每次调用时再校验。
         await assertOutboundUrlAllowed(op.url, { skipDns: true, allowHosts });
       }
+      if (op.op === 'public_form.upsert' && source !== 'rollback' && op.passwordHash !== undefined) {
+        throw new AppException(
+          ERROR_CODES.CFG_VALIDATION_FAILED,
+          '不允许直接提交密码哈希字段 passwordHash',
+          400,
+        );
+      }
     }
     const context = await this.repository.getContext(tenantId);
     const result = validateChangeset({ ops }, context);
@@ -443,28 +452,46 @@ export class ConfigService {
     return { ...result, valid: result.valid && issues.length === 0, issues };
   }
 
-  /** 落库前将 mcp.server.upsert 明文 authToken 转为 AES-256-GCM 密文，避免密钥明文进入 config_changesets。 */
-  private encryptSensitiveOps(ops: readonly AtomicOp[]): AtomicOp[] {
-    return ops.map((op) => {
-      if (op.op !== 'mcp.server.upsert' || !op.authToken) return op;
-      const { authToken, ...rest } = op;
-      return {
-        ...rest,
-        authTokenEnc: this.aes.encrypt(authToken),
-      };
-    });
+  /** 落库前将 mcp.server.upsert 明文 authToken 转为 AES-256-GCM 密文，将公开表单明文密码转为 argon2id 哈希。 */
+  private async encryptSensitiveOps(ops: readonly AtomicOp[]): Promise<AtomicOp[]> {
+    const output: AtomicOp[] = [];
+    for (const op of ops) {
+      if (op.op === 'mcp.server.upsert' && op.authToken) {
+        const { authToken, ...rest } = op;
+        output.push({ ...rest, authTokenEnc: this.aes.encrypt(authToken) });
+        continue;
+      }
+      if (op.op === 'public_form.upsert' && op.password !== undefined) {
+        const { password, ...rest } = op;
+        output.push({
+          ...rest,
+          passwordHash:
+            password === null || password === '' ? null : await argonHash(password, ARGON2_OPTIONS),
+        });
+        continue;
+      }
+      output.push(op);
+    }
+    return output;
   }
 
-  /** 对外返回变更集时剔除敏感凭据（明文 authToken 与密文 authTokenEnc），仅保留 hasAuthToken 标识。 */
+  /** 对外返回变更集时剔除敏感凭据（明文/密文令牌与表单密码哈希），仅保留 has* 标识。 */
   private scrubSensitiveOps(rawOps: unknown): unknown {
     if (!Array.isArray(rawOps)) return rawOps;
     return rawOps.map((item) => {
       if (!item || typeof item !== 'object') return item;
       const record = item as Record<string, unknown>;
-      if (record.op !== 'mcp.server.upsert') return item;
-      const hasAuthToken = Boolean(record.authToken || record.authTokenEnc);
-      const { authToken: _plain, authTokenEnc: _enc, ...rest } = record;
-      return hasAuthToken ? { ...rest, hasAuthToken: true } : rest;
+      if (record.op === 'mcp.server.upsert') {
+        const hasAuthToken = Boolean(record.authToken || record.authTokenEnc);
+        const { authToken: _plain, authTokenEnc: _enc, ...rest } = record;
+        return hasAuthToken ? { ...rest, hasAuthToken: true } : rest;
+      }
+      if (record.op === 'public_form.upsert') {
+        const hasPassword = Boolean(record.password || record.passwordHash);
+        const { password: _plain, passwordHash: _hash, ...rest } = record;
+        return hasPassword ? { ...rest, hasPassword: true } : rest;
+      }
+      return item;
     });
   }
 

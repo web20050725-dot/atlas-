@@ -80,6 +80,7 @@ const BUILTIN_PERMISSIONS = [
 const SCOPE_RANK: Record<DataScopeType, number> = {
   self: 0,
   dept: 1,
+  direct_subordinate: 2,
   dept_sub: 2,
   orgs: 3,
   custom: 2,

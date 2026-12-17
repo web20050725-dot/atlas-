@@ -252,7 +252,16 @@ export function validateChangeset(
       case 'dashboard.upsert':
       case 'template.install':
       case 'mcp.server.upsert':
+        break;
       case 'mcp.server.remove':
+        break;
+      case 'public_form.upsert':
+        requireObject(op.objectCode, index, 'objectCode');
+        for (const field of op.fields) {
+          requireField(op.objectCode, field, index, 'fields');
+        }
+        break;
+      case 'public_form.remove':
         break;
       default:
         break;

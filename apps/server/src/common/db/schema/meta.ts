@@ -160,4 +160,34 @@ export const recordHistories = pgTable('record_histories', {
   createdAt: createdAtColumn(),
 });
 
+export const publicForms = pgTable(
+  'public_forms',
+  {
+    id: idColumn(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id),
+    code: text('code').notNull(),
+    name: text('name').notNull(),
+    objectCode: text('object_code').notNull(),
+    shareKey: text('share_key').notNull(),
+    enabled: boolean('enabled').notNull().default(true),
+    fieldsJson: jsonb('fields_json').$type<string[]>().notNull().default(emptyJsonArray),
+    configJson: jsonb('config_json').$type<Record<string, unknown>>().notNull().default(emptyJsonObject),
+    passwordHash: text('password_hash'),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    maxSubmissions: integer('max_submissions'),
+    submittedCount: integer('submitted_count').notNull().default(0),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAtColumn(),
+    updatedAt: updatedAtColumn(),
+  },
+  (table) => ({
+    tenantCodeUnique: uniqueIndex('public_forms_tenant_code_unique').on(table.tenantId, table.code),
+    shareKeyUnique: uniqueIndex('public_forms_share_key_unique').on(table.shareKey),
+  }),
+);
+
 // 记录列表、GIN、唯一编号等索引统一在 0000_initial.sql 中维护。

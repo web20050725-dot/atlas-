@@ -4,8 +4,17 @@ import { parseExpression } from 'cron-parser';
 import Decimal from 'decimal.js';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import { evaluateCondition } from '@atlas/expr';
-import { runWithTenantContext } from '../../common/db/tenant-context';
+import { and, asc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { runWithTenantContext, withTenantTransaction, type TenantTx } from '../../common/db/tenant-context';
+import { formSchemaSchema } from '@atlas/form-core';
+import { appendDomainEvent } from '../../common/events/domain-event-bus';
+import { objectDefs, recordHistories, records } from '../../common/db/schema/meta';
+import {
+  parseOutboundAllowHosts,
+  pinnedOutboundRequest,
+} from '../../common/security/outbound-url.guard';
 import type { AuthContext } from '../auth/auth.types';
+import { compileRecordFilter } from '../record/record.query';
 import { FlowService } from '../flow/flow.service';
 import { NotificationService } from '../notify/notification.service';
 import { PluginService } from '../plugin/plugin.service';
@@ -15,6 +24,7 @@ import {
   type AutomationRow,
   type AutomationRunRow,
   type DomainEventRow,
+  type RecordRow,
 } from './automation.repository';
 
 const MAX_AUTOMATION_DEPTH = 5;
@@ -638,6 +648,20 @@ export class AutomationService {
         return { type, ...result };
       }
 
+      case 'data.validate': {
+        // data.validate 已在记录写入事务内同步执行，异步事件阶段仅记录幂等结果。
+        return { type, validated: true, skipped: true, reason: 'PRE_WRITE_VALIDATED' };
+      }
+
+      case 'record.aggregate':
+        return this.runRecordAggregate(auth, action);
+
+      case 'record.group_aggregate':
+        return this.runGroupAggregate(auth, action);
+
+      case 'webhook.fetch':
+        return this.runWebhookFetch(auth, action);
+
       case 'plugin.invoke': {
         const pluginCode = this.requiredString(action.plugin, 'plugin.invoke.plugin');
         const actionCode = this.requiredString(action.action, 'plugin.invoke.action');
@@ -649,6 +673,555 @@ export class AutomationService {
       default:
         throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, `未知自动化动作：${type}`, 400);
     }
+  }
+
+  private aggregateValue(
+    agg: string,
+    rows: Array<{ data: unknown }>,
+    field: string | null,
+  ): string | null {
+    const allowed = ['sum', 'count', 'avg', 'min', 'max'];
+    if (!allowed.includes(agg)) {
+      throw new AppException(
+        ERROR_CODES.AUTO_ACTION_FAILED,
+        `不支持的聚合方式：${agg}`,
+        400,
+      );
+    }
+    if (agg === 'count') return String(rows.length);
+    if (!field) {
+      throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, `聚合 ${agg} 需要 field`, 400);
+    }
+    const values: Decimal[] = [];
+    for (const row of rows) {
+      const raw = asObject(row.data)?.[field];
+      if (raw === null || raw === undefined || raw === '') continue;
+      try {
+        const decimal = new Decimal(String(raw));
+        if (decimal.isFinite()) values.push(decimal);
+      } catch {
+        // 忽略非数字脏数据
+      }
+    }
+    if (agg === 'sum') {
+      return values.reduce((sum, item) => sum.plus(item), new Decimal(0)).toString();
+    }
+    if (values.length === 0) return null;
+    if (agg === 'avg') {
+      const total = values.reduce((sum, item) => sum.plus(item), new Decimal(0));
+      return total.div(values.length).toDecimalPlaces(4, Decimal.ROUND_HALF_UP).toString();
+    }
+    const sorted = [...values].sort((a, b) => a.comparedTo(b));
+    return (agg === 'min' ? sorted[0] : sorted[sorted.length - 1])?.toString() ?? null;
+  }
+
+  private async sourceRowsInTx(
+    tx: TenantTx,
+    auth: AuthContext,
+    sourceObject: string,
+    action: JsonObject,
+  ): Promise<Array<{ data: unknown }>> {
+    const conditions: SQL[] = [
+      eq(records.tenantId, auth.tenant.id),
+      eq(records.objectCode, sourceObject),
+      isNull(records.deletedAt),
+    ];
+    const filter = asObject(action.filter);
+    if (filter) {
+      for (const [field, value] of Object.entries(filter)) {
+        if (value === undefined) continue;
+        if (value === null) {
+          conditions.push(sql`${records.data} -> ${field} IS NULL`);
+        } else if (Array.isArray(value)) {
+          if (value.length === 0) {
+            conditions.push(sql`false`);
+          } else {
+            const options = value.map(
+              (item) =>
+                sql`${records.data} ->> ${field} = ${typeof item === 'string' ? item : JSON.stringify(item)}`,
+            );
+            conditions.push(sql`(${sql.join(options, sql` OR `)})`);
+          }
+        } else {
+          const text = typeof value === 'string' ? value : JSON.stringify(value);
+          conditions.push(sql`${records.data} ->> ${field} = ${text}`);
+        }
+      }
+    }
+    if (action.filterAst !== undefined && action.filterAst !== null) {
+      const [object] = await tx
+        .select({ schemaJson: objectDefs.schemaJson })
+        .from(objectDefs)
+        .where(
+          and(
+            eq(objectDefs.tenantId, auth.tenant.id),
+            eq(objectDefs.code, sourceObject),
+          ),
+        )
+        .limit(1);
+      if (!object) {
+        throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, '来源业务对象不存在', 404);
+      }
+      const parsed = formSchemaSchema.safeParse(object.schemaJson);
+      if (!parsed.success) {
+        throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, '来源业务对象 Schema 非法', 500);
+      }
+      const fields = new Map(parsed.data.fields.map((field) => [field.code, field]));
+      conditions.push(
+        compileRecordFilter(action.filterAst, {
+          fields,
+          alias: 'records',
+          tenantId: auth.tenant.id,
+        }),
+      );
+    }
+    return tx
+      .select({ data: records.data })
+      .from(records)
+      .where(and(...conditions))
+      .orderBy(asc(records.createdAt));
+  }
+
+  private async lockTargetInTx(
+    tx: TenantTx,
+    auth: AuthContext,
+    targetObject: string,
+    action: JsonObject,
+  ): Promise<RecordRow> {
+    const conditions: SQL[] = [
+      eq(records.tenantId, auth.tenant.id),
+      eq(records.objectCode, targetObject),
+      isNull(records.deletedAt),
+    ];
+    if (typeof action.recordId === 'string' && action.recordId) {
+      conditions.push(eq(records.id, action.recordId));
+    } else {
+      const match = asObject(action.match);
+      if (!match || typeof match.field !== 'string') {
+        throw new AppException(
+          ERROR_CODES.AUTO_ACTION_FAILED,
+          'record.aggregate 需要 recordId 或 match',
+          400,
+        );
+      }
+      const text =
+        typeof match.value === 'string' ? match.value : JSON.stringify(match.value ?? '');
+      if (match.field === 'id') {
+        conditions.push(eq(records.id, text));
+      } else {
+        conditions.push(sql`${records.data} ->> ${match.field} = ${text}`);
+      }
+    }
+    const rows = await tx
+      .select()
+      .from(records)
+      .where(and(...conditions))
+      .limit(1)
+      .for('update');
+    const row = rows[0];
+    if (!row) {
+      throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, '聚合目标记录不存在', 404);
+    }
+    return row;
+  }
+
+  private async updateAggregateTargetInTx(
+    tx: TenantTx,
+    auth: AuthContext,
+    target: RecordRow,
+    targetObject: string,
+    updates: JsonObject,
+    action: string,
+    eventType: 'record.updated' | 'record.created' = 'record.updated',
+  ): Promise<RecordRow> {
+    const before = target.data as JsonObject;
+    const data = { ...before, ...updates };
+    const now = new Date();
+    const [next] = await tx
+      .update(records)
+      .set({
+        data,
+        version: target.version + 1,
+        updatedBy: auth.currentUser.id,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(records.tenantId, auth.tenant.id),
+          eq(records.id, target.id),
+          eq(records.version, target.version),
+        ),
+      )
+      .returning();
+    if (!next) {
+      throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, '聚合目标记录并发更新冲突', 409);
+    }
+    const beforeDiff: JsonObject = {};
+    const afterDiff: JsonObject = {};
+    for (const key of Object.keys(updates)) {
+      beforeDiff[key] = before[key] ?? null;
+      afterDiff[key] = data[key] ?? null;
+    }
+    await tx.insert(recordHistories).values({
+      tenantId: auth.tenant.id,
+      recordId: target.id,
+      actorId: auth.currentUser.id,
+      action,
+      diffJson: { before: beforeDiff, after: afterDiff },
+    });
+    await appendDomainEvent(tx, {
+      tenantId: auth.tenant.id,
+      eventType,
+      aggregateType: 'record',
+      aggregateId: target.id,
+      payload: {
+        objectCode: targetObject,
+        recordId: target.id,
+        title: target.title,
+        before: beforeDiff,
+        after: afterDiff,
+        data,
+      },
+    });
+    return next;
+  }
+
+  private async runRecordAggregate(auth: AuthContext, action: JsonObject): Promise<JsonObject> {
+    const sourceObject = this.requiredString(action.sourceObject, 'record.aggregate.sourceObject');
+    const targetObject =
+      typeof action.targetObject === 'string' && action.targetObject
+        ? action.targetObject
+        : sourceObject;
+    const targetField = this.requiredString(action.targetField, 'record.aggregate.targetField');
+    const agg = typeof action.agg === 'string' ? action.agg : 'sum';
+    const field = typeof action.field === 'string' ? action.field : null;
+    return withTenantTransaction(
+      { tenantId: auth.tenant.id, userId: auth.currentUser.id },
+      async (tx) => {
+        const target = await this.lockTargetInTx(tx, auth, targetObject, action);
+        const sourceRows = await this.sourceRowsInTx(tx, auth, sourceObject, action);
+        const value = this.aggregateValue(agg, sourceRows, field);
+        const updated = await this.updateAggregateTargetInTx(
+          tx,
+          auth,
+          target,
+          targetObject,
+          { [targetField]: value },
+          'aggregate',
+        );
+        return {
+          type: 'record.aggregate',
+          targetRecordId: target.id,
+          recordId: target.id,
+          field: targetField,
+          value,
+          agg,
+          count: sourceRows.length,
+          version: updated.version,
+        };
+      },
+    );
+  }
+
+  private keyMapFor(action: JsonObject, groupBy: string[]): Array<[string, string]> {
+    const raw = action.keyFields;
+    if (Array.isArray(raw)) {
+      const targetKeys = raw.filter((item): item is string => typeof item === 'string');
+      return groupBy.map((source, index) => [source, targetKeys[index] ?? source]);
+    }
+    const object = asObject(raw);
+    if (object) {
+      return groupBy.map((source) => [
+        source,
+        typeof object[source] === 'string' ? (object[source] as string) : source,
+      ]);
+    }
+    return groupBy.map((source) => [source, source]);
+  }
+
+  private async runGroupAggregate(auth: AuthContext, action: JsonObject): Promise<JsonObject> {
+    const sourceObject = this.requiredString(
+      action.sourceObject,
+      'record.group_aggregate.sourceObject',
+    );
+    const targetObject =
+      typeof action.targetObject === 'string' && action.targetObject
+        ? action.targetObject
+        : sourceObject;
+    const groupBy = Array.isArray(action.groupBy)
+      ? action.groupBy.filter((item): item is string => typeof item === 'string' && item.length > 0)
+      : [];
+    if (groupBy.length === 0) {
+      throw new AppException(
+        ERROR_CODES.AUTO_ACTION_FAILED,
+        'record.group_aggregate 需要 groupBy',
+        400,
+      );
+    }
+    const valueField =
+      typeof action.valueField === 'string' && action.valueField
+        ? action.valueField
+        : typeof action.targetField === 'string'
+          ? action.targetField
+          : '';
+    if (!valueField) {
+      throw new AppException(
+        ERROR_CODES.AUTO_ACTION_FAILED,
+        'record.group_aggregate 需要 valueField',
+        400,
+      );
+    }
+    const agg = typeof action.agg === 'string' ? action.agg : 'sum';
+    const field = typeof action.field === 'string' ? action.field : null;
+    const createIfMissing = action.createIfMissing !== false;
+    const pairs = this.keyMapFor(action, groupBy);
+    return withTenantTransaction(
+      { tenantId: auth.tenant.id, userId: auth.currentUser.id },
+      async (tx) => {
+        const sourceRows = await this.sourceRowsInTx(tx, auth, sourceObject, action);
+        const groups = new Map<string, { keys: Record<string, unknown>; rows: Array<{ data: unknown }> }>();
+        for (const row of sourceRows) {
+          const data = asObject(row.data) ?? {};
+          const keys: Record<string, unknown> = {};
+          for (const sourceKey of groupBy) {
+            const raw = data[sourceKey];
+            keys[sourceKey] = raw === undefined ? null : raw;
+          }
+          const keyId = JSON.stringify(groupBy.map((key) => keys[key] ?? null));
+          const existing = groups.get(keyId);
+          if (existing) existing.rows.push(row);
+          else groups.set(keyId, { keys, rows: [row] });
+        }
+        const sortedKeys = [...groups.keys()].sort();
+        const results: JsonObject[] = [];
+        for (const keyId of sortedKeys) {
+          const group = groups.get(keyId);
+          if (!group) continue;
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`aggregate:${auth.tenant.id}:${targetObject}:${keyId}`}))`);
+          const keyConditions: SQL[] = [
+            eq(records.tenantId, auth.tenant.id),
+            eq(records.objectCode, targetObject),
+            isNull(records.deletedAt),
+          ];
+          const targetKeys: JsonObject = {};
+          for (const [sourceKey, targetKey] of pairs) {
+            const raw = group.keys[sourceKey];
+            const text = raw === null || raw === undefined
+              ? ''
+              : typeof raw === 'string'
+                ? raw
+                : JSON.stringify(raw);
+            targetKeys[targetKey] = raw ?? null;
+            keyConditions.push(sql`COALESCE(${records.data} ->> ${targetKey}, '') = ${text}`);
+          }
+          const existingRows = await tx
+            .select()
+            .from(records)
+            .where(and(...keyConditions))
+            .orderBy(asc(records.createdAt))
+            .limit(1)
+            .for('update');
+          const value = this.aggregateValue(agg, group.rows, field);
+          let existing = existingRows[0];
+          if (!existing) {
+            if (!createIfMissing) {
+              results.push({ key: targetKeys, value, skipped: true });
+              continue;
+            }
+            const [object] = await tx
+              .select({
+                name: objectDefs.name,
+                version: objectDefs.version,
+                schemaJson: objectDefs.schemaJson,
+              })
+              .from(objectDefs)
+              .where(
+                and(
+                  eq(objectDefs.tenantId, auth.tenant.id),
+                  eq(objectDefs.code, targetObject),
+                ),
+              )
+              .limit(1);
+            if (!object) {
+              throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, '聚合目标对象不存在', 404);
+            }
+            const parsed = formSchemaSchema.safeParse(object.schemaJson);
+            const initialStatus =
+              (parsed.success ? parsed.data.stateMachine?.initial : undefined) ?? 'draft';
+            const newData: JsonObject = { ...targetKeys, [valueField]: value };
+            const id = randomUUID();
+            const title = `${object.name} ${groupBy.map((key) => String(group.keys[key] ?? '')).join(' ')}`.trim();
+            const [created] = await tx
+              .insert(records)
+              .values({
+                id,
+                tenantId: auth.tenant.id,
+                objectCode: targetObject,
+                serialNo: null,
+                title,
+                data: newData,
+                status: initialStatus,
+                ownerUserId: auth.currentUser.id,
+                ownerOrgId: null,
+                schemaVersion: object.version,
+                version: 1,
+                createdBy: auth.currentUser.id,
+                updatedBy: auth.currentUser.id,
+              })
+              .returning();
+            if (!created) throw new AppException(ERROR_CODES.AUTO_ACTION_FAILED, '聚合目标记录创建失败', 500);
+            await tx.insert(recordHistories).values({
+              tenantId: auth.tenant.id,
+              recordId: id,
+              actorId: auth.currentUser.id,
+              action: 'create',
+              diffJson: { after: newData },
+            });
+            await appendDomainEvent(tx, {
+              tenantId: auth.tenant.id,
+              eventType: 'record.created',
+              aggregateType: 'record',
+              aggregateId: id,
+              payload: {
+                objectCode: targetObject,
+                recordId: id,
+                title,
+                data: newData,
+                ownerUserId: auth.currentUser.id,
+                ownerOrgId: null,
+              },
+            });
+            results.push({ key: targetKeys, recordId: id, value, created: true });
+            continue;
+          }
+          const updated = await this.updateAggregateTargetInTx(
+            tx,
+            auth,
+            existing,
+            targetObject,
+            { [valueField]: value },
+            'aggregate',
+          );
+          results.push({
+            key: targetKeys,
+            recordId: existing.id,
+            value,
+            created: false,
+            version: updated.version,
+          });
+        }
+        return {
+          type: 'record.group_aggregate',
+          groups: results,
+          count: results.length,
+        };
+      },
+    );
+  }
+
+  private async runWebhookFetch(auth: AuthContext, action: JsonObject): Promise<JsonObject> {
+    const url = this.requiredString(action.url, 'webhook.fetch.url');
+    const method = (typeof action.method === 'string' ? action.method : 'GET').toUpperCase();
+    if (!['GET', 'POST', 'PUT', 'PATCH'].includes(method)) {
+      throw new AppException(
+        ERROR_CODES.AUTO_ACTION_FAILED,
+        `webhook.fetch 不支持的方法：${method}`,
+        400,
+      );
+    }
+    const rawHeaders = asObject(action.headers) ?? {};
+    const headers: Record<string, string> = {};
+    for (const [key, value] of Object.entries(rawHeaders)) {
+      if (typeof value === 'string') headers[key] = value;
+      else if (typeof value === 'number' || typeof value === 'boolean') headers[key] = String(value);
+    }
+    let body: string | undefined;
+    if (method !== 'GET' && action.body !== undefined) {
+      body = typeof action.body === 'string' ? action.body : JSON.stringify(action.body);
+      const hasContentType = Object.keys(headers).some(
+        (key) => key.toLowerCase() === 'content-type',
+      );
+      if (!hasContentType) headers['content-type'] = 'application/json';
+    }
+    const timeoutMs = Math.min(
+      Math.max(Number.isFinite(Number(action.timeoutMs)) ? Number(action.timeoutMs) : 10_000, 100),
+      30_000,
+    );
+    const response = await pinnedOutboundRequest(
+      url,
+      { method, headers, ...(body !== undefined ? { body } : {}), timeoutMs },
+      { allowHosts: parseOutboundAllowHosts() },
+    );
+    if (!response.ok) {
+      throw new AppException(
+        ERROR_CODES.AUTO_ACTION_FAILED,
+        `webhook.fetch 返回 HTTP ${response.status}`,
+        502,
+        { status: response.status },
+      );
+    }
+    let parsed: unknown = response.text;
+    try {
+      parsed = response.text ? JSON.parse(response.text) : null;
+    } catch {
+      parsed = response.text;
+    }
+    const responsePath = typeof action.responsePath === 'string' ? action.responsePath : '';
+    const root = responsePath ? readPath(parsed, responsePath) : parsed;
+    const updates: JsonObject = {};
+    const mapping = action.mapping;
+    if (Array.isArray(mapping)) {
+      for (const item of mapping) {
+        const entry = asObject(item);
+        if (!entry || typeof entry.targetField !== 'string') continue;
+        if (typeof entry.sourcePath !== 'string') continue;
+        updates[entry.targetField] = readPath(root, entry.sourcePath) ?? null;
+      }
+    } else {
+      const mapObject = asObject(mapping);
+      if (mapObject) {
+        for (const [targetField, sourcePath] of Object.entries(mapObject)) {
+          if (typeof sourcePath !== 'string') continue;
+          updates[targetField] = readPath(root, sourcePath) ?? null;
+        }
+      }
+    }
+    if (typeof action.targetField === 'string' && action.targetField && Object.keys(updates).length === 0) {
+      updates[action.targetField] = root ?? null;
+    }
+    const targetObject =
+      typeof action.targetObject === 'string' && action.targetObject
+        ? action.targetObject
+        : typeof action.objectCode === 'string'
+          ? action.objectCode
+          : undefined;
+    let targetRecordId: string | null = null;
+    let version: number | null = null;
+    if (Object.keys(updates).length > 0) {
+      if (!targetObject) {
+        throw new AppException(
+          ERROR_CODES.AUTO_ACTION_FAILED,
+          'webhook.fetch 写回需要 targetObject',
+          400,
+        );
+      }
+      const selector: JsonObject = { objectCode: targetObject };
+      if (typeof action.recordId === 'string') selector.recordId = action.recordId;
+      if (action.match !== undefined) selector.match = action.match;
+      const target = await this.resolveTargetRecord(auth, selector);
+      const updated = await this.updateWithRetry(auth, targetObject, target.id, updates);
+      targetRecordId = target.id;
+      version = updated.version;
+    }
+    return {
+      type: 'webhook.fetch',
+      status: response.status,
+      targetRecordId,
+      mapped: Object.keys(updates),
+      updated: targetRecordId !== null,
+      version,
+      response: response.text.slice(0, 2000),
+    };
   }
 
   private async updateWithRetry(

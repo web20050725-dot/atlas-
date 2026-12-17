@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { AtomicOp } from '@atlas/changeset';
@@ -23,7 +23,7 @@ import {
   roleFieldPerms,
   rolePermissions,
 } from '../../common/db/schema/iam';
-import { objectDefs, objectViews } from '../../common/db/schema/meta';
+import { objectDefs, objectViews, publicForms } from '../../common/db/schema/meta';
 import { tenantPlugins } from '../../common/db/schema/inventory';
 import { flowDefs } from '../../common/db/schema/flow';
 import { automations } from '../../common/db/schema/automation';
@@ -181,7 +181,7 @@ export class ConfigExecutor {
   ): Promise<{ inverseOps: AtomicOp[] }> {
     const inverseOps: AtomicOp[] = [];
     for (const op of input.ops) {
-      const inverses = await this.execute(tx, input.tenantId, op);
+      const inverses = await this.execute(tx, input.tenantId, op, input.actorId);
       inverseOps.push(...inverses);
     }
     return { inverseOps };
@@ -191,6 +191,7 @@ export class ConfigExecutor {
     tx: ConfigTransaction,
     tenantId: string,
     op: AtomicOp,
+    actorId: string,
   ): Promise<AtomicOp[]> {
     switch (op.op) {
       case 'org.type.upsert': {
@@ -1506,6 +1507,145 @@ export class ConfigExecutor {
             enabled: old.enabled,
             timeoutMs: old.timeoutMs,
             ...(old.toolPrefix ? { toolPrefix: old.toolPrefix } : {}),
+          },
+        ];
+      }
+
+      case 'public_form.upsert': {
+        const object = await findObjectByCode(tx, tenantId, op.objectCode);
+        if (!object) fail(`业务对象不存在：${op.objectCode}`);
+        const fieldCodes = new Set(
+          getFields(getObjectSchema(object))
+            .map((field) => field.code)
+            .filter((code): code is string => typeof code === 'string'),
+        );
+        for (const field of op.fields) {
+          if (!fieldCodes.has(field)) fail(`公开表单字段不存在：${op.objectCode}.${field}`);
+        }
+        const rows = await tx
+          .select()
+          .from(publicForms)
+          .where(and(eq(publicForms.tenantId, tenantId), eq(publicForms.code, op.code)))
+          .for('update')
+          .limit(1);
+        const old = rows[0];
+        const oldConfig = asObject(old?.configJson);
+        const configJson: JsonObject = {
+          ...oldConfig,
+          ...(op.description !== undefined ? { description: op.description } : {}),
+          ...(op.rateLimitPerMinute !== undefined
+            ? { rateLimitPerMinute: op.rateLimitPerMinute }
+            : {}),
+          ...(op.submitMessage !== undefined ? { submitMessage: op.submitMessage } : {}),
+          ...(op.submitFlow !== undefined ? { submitFlow: op.submitFlow } : {}),
+        };
+        if (configJson.rateLimitPerMinute === undefined) configJson.rateLimitPerMinute = 10;
+        let expiresAt: Date | null = old?.expiresAt ?? null;
+        if (op.expiresAt !== undefined) {
+          if (op.expiresAt === null) {
+            expiresAt = null;
+          } else {
+            const parsed = new Date(op.expiresAt);
+            if (Number.isNaN(parsed.getTime())) fail('公开表单有效期格式不合法');
+            expiresAt = parsed;
+          }
+        }
+        const maxSubmissions =
+          op.maxSubmissions === undefined ? (old?.maxSubmissions ?? null) : op.maxSubmissions;
+        const passwordHash =
+          op.passwordHash !== undefined ? op.passwordHash : (old?.passwordHash ?? null);
+        const shareKey = op.shareKey ?? old?.shareKey ?? randomBytes(18).toString('base64url');
+        const fieldsJson = [...new Set(op.fields)];
+        if (old) {
+          await tx
+            .update(publicForms)
+            .set({
+              name: op.name,
+              objectCode: op.objectCode,
+              shareKey,
+              enabled: op.enabled ?? old.enabled,
+              fieldsJson,
+              configJson,
+              passwordHash,
+              expiresAt,
+              maxSubmissions,
+              updatedAt: new Date(),
+            })
+            .where(and(eq(publicForms.tenantId, tenantId), eq(publicForms.id, old.id)));
+          return [
+            {
+              op: 'public_form.upsert',
+              code: old.code,
+              name: old.name,
+              objectCode: old.objectCode,
+              fields: old.fieldsJson,
+              enabled: old.enabled,
+              description:
+                typeof oldConfig.description === 'string' ? oldConfig.description : undefined,
+              expiresAt: old.expiresAt ? old.expiresAt.toISOString() : null,
+              maxSubmissions: old.maxSubmissions,
+              rateLimitPerMinute:
+                typeof oldConfig.rateLimitPerMinute === 'number'
+                  ? oldConfig.rateLimitPerMinute
+                  : undefined,
+              submitMessage:
+                typeof oldConfig.submitMessage === 'string' ? oldConfig.submitMessage : undefined,
+              submitFlow: oldConfig.submitFlow === true,
+              passwordHash: old.passwordHash,
+              shareKey: old.shareKey,
+            },
+          ];
+        }
+        await tx.insert(publicForms).values({
+          tenantId,
+          code: op.code,
+          name: op.name,
+          objectCode: op.objectCode,
+          shareKey,
+          enabled: op.enabled ?? true,
+          fieldsJson,
+          configJson,
+          passwordHash,
+          expiresAt,
+          maxSubmissions,
+          createdBy: actorId,
+        });
+        return [{ op: 'public_form.remove', code: op.code }];
+      }
+
+      case 'public_form.remove': {
+        const rows = await tx
+          .select()
+          .from(publicForms)
+          .where(and(eq(publicForms.tenantId, tenantId), eq(publicForms.code, op.code)))
+          .for('update')
+          .limit(1);
+        const old = rows[0];
+        if (!old) return [];
+        await tx
+          .delete(publicForms)
+          .where(and(eq(publicForms.tenantId, tenantId), eq(publicForms.id, old.id)));
+        const oldConfig = asObject(old.configJson);
+        return [
+          {
+            op: 'public_form.upsert',
+            code: old.code,
+            name: old.name,
+            objectCode: old.objectCode,
+            fields: old.fieldsJson,
+            enabled: old.enabled,
+            description: typeof oldConfig.description === 'string' ? oldConfig.description : undefined,
+            expiresAt: old.expiresAt ? old.expiresAt.toISOString() : null,
+            maxSubmissions: old.maxSubmissions,
+            rateLimitPerMinute:
+              typeof oldConfig.rateLimitPerMinute === 'number'
+                ? oldConfig.rateLimitPerMinute
+                : undefined,
+            submitMessage:
+              typeof oldConfig.submitMessage === 'string' ? oldConfig.submitMessage : undefined,
+            submitFlow: oldConfig.submitFlow === true,
+            passwordHash: old.passwordHash,
+            shareKey: old.shareKey,
           },
         ];
       }

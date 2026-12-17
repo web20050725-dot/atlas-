@@ -21,7 +21,104 @@ export interface FilterContext {
   fields: Map<string, FieldDefinition>;
   alias?: string;
   tenantId?: string;
+  /** 相对时间运算符的参考时间，默认当前时间；单测可注入固定时间。 */
+  now?: Date;
 }
+
+const RECORD_TIME_COLUMNS = new Set(['created_at', 'updated_at']);
+const DAY_MS = 86_400_000;
+
+function startOfUtcDay(date: Date): Date {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+}
+
+function endOfUtcDay(date: Date): Date {
+  return new Date(startOfUtcDay(date).getTime() + DAY_MS - 1);
+}
+
+function addUtcDays(date: Date, days: number): Date {
+  return new Date(date.getTime() + days * DAY_MS);
+}
+
+function parseRelativeDays(field: string, value: unknown): number {
+  const raw =
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? ((value as Record<string, unknown>).days ??
+        (value as Record<string, unknown>).n ??
+        (value as Record<string, unknown>).value)
+      : value;
+  const days = Number(raw);
+  if (!Number.isInteger(days) || days < 1 || days > 3660) {
+    throw new AppException(
+      ERROR_CODES.META_VALIDATION_FAILED,
+      `相对时间运算符 ${field} 需要 1-3660 的整数天数`,
+      400,
+    );
+  }
+  return days;
+}
+
+function resolveRelativeRange(
+  op: string,
+  field: string,
+  value: unknown,
+  now: Date,
+): { start: Date; end: Date } {
+  const today = startOfUtcDay(now);
+  switch (op) {
+    case 'last_n_days': {
+      const days = parseRelativeDays(field, value);
+      return { start: addUtcDays(today, -(days - 1)), end: endOfUtcDay(today) };
+    }
+    case 'next_n_days': {
+      const days = parseRelativeDays(field, value);
+      return { start: today, end: endOfUtcDay(addUtcDays(today, days - 1)) };
+    }
+    case 'this_week': {
+      const offset = (today.getUTCDay() + 6) % 7;
+      const start = addUtcDays(today, -offset);
+      return { start, end: endOfUtcDay(addUtcDays(start, 6)) };
+    }
+    case 'this_month': {
+      const year = today.getUTCFullYear();
+      const month = today.getUTCMonth();
+      return {
+        start: new Date(Date.UTC(year, month, 1)),
+        end: new Date(Date.UTC(year, month + 1, 0, 23, 59, 59, 999)),
+      };
+    }
+    case 'this_quarter': {
+      const year = today.getUTCFullYear();
+      const quarterStartMonth = Math.floor(today.getUTCMonth() / 3) * 3;
+      return {
+        start: new Date(Date.UTC(year, quarterStartMonth, 1)),
+        end: new Date(Date.UTC(year, quarterStartMonth + 3, 0, 23, 59, 59, 999)),
+      };
+    }
+    case 'this_year': {
+      const year = today.getUTCFullYear();
+      return {
+        start: new Date(Date.UTC(year, 0, 1)),
+        end: new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999)),
+      };
+    }
+    default:
+      throw new AppException(
+        ERROR_CODES.META_VALIDATION_FAILED,
+        `不支持的相对时间运算符：${op}`,
+        400,
+      );
+  }
+}
+
+const RELATIVE_TIME_OPS = new Set([
+  'last_n_days',
+  'next_n_days',
+  'this_week',
+  'this_month',
+  'this_quarter',
+  'this_year',
+]);
 
 function assertAlias(alias: string): void {
   if (!/^[a-z_][a-z0-9_]*$/.test(alias)) {
@@ -111,6 +208,26 @@ export function compileRecordFilter(ast: unknown, context: FilterContext, depth 
   const rawColumn = RECORD_COLUMN_FIELDS.has(field)
     ? column
     : sql.raw(`${context.alias ?? 'records'}.data->>'${field}'`);
+
+  if (RELATIVE_TIME_OPS.has(op)) {
+    const fieldDef = context.fields.get(field);
+    const range = resolveRelativeRange(op, field, node.value, context.now ?? new Date());
+    if (fieldDef?.type === 'date') {
+      const dateColumn = sql`(NULLIF(${rawColumn}, ''))::date`;
+      return sql`(${dateColumn} >= ${range.start.toISOString().slice(0, 10)}::date AND ${dateColumn} <= ${range.end.toISOString().slice(0, 10)}::date)`;
+    }
+    if (fieldDef?.type === 'datetime' || RECORD_TIME_COLUMNS.has(field)) {
+      const timestampColumn = RECORD_TIME_COLUMNS.has(field)
+        ? column
+        : sql`(NULLIF(${rawColumn}, ''))::timestamptz`;
+      return sql`(${timestampColumn} >= ${range.start.toISOString()}::timestamptz AND ${timestampColumn} <= ${range.end.toISOString()}::timestamptz)`;
+    }
+    throw new AppException(
+      ERROR_CODES.META_VALIDATION_FAILED,
+      `相对时间运算符仅支持日期/日期时间字段：${field}`,
+      400,
+    );
+  }
 
   switch (op) {
     case 'eq':

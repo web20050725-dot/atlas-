@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import { formSchemaSchema, type FieldDefinition, type FormSchema } from '@atlas/form-core';
@@ -5,7 +6,8 @@ import { assertPermission, hasPermission } from '../../common/auth/permissions';
 import type { AuthContext } from '../auth/auth.types';
 import { IamService } from '../iam/iam.service';
 import { MetaRepository } from './meta.repository';
-import type { SavePersonalViewInput } from './meta.schemas';
+import { compileRecordFilter, compileRecordSort } from '../record/record.query';
+import type { SavePersonalViewInput, SaveSearchSchemeInput } from './meta.schemas';
 
 type SchemaField = FieldDefinition & { status?: string };
 type SchemaSubtable = {
@@ -165,6 +167,107 @@ export class MetaService {
       throw new AppException(ERROR_CODES.CONFLICT, '该视图编码已被公共视图占用，请更换编码', 409);
     }
     return result.view;
+  }
+
+  async listSearchSchemes(auth: AuthContext, objectCode: string) {
+    const object = await this.requireObject(auth, objectCode);
+    assertPermission(auth.currentUser, `obj:${object.code}:read`);
+    const rows = await this.repository.listSearchSchemes(
+      auth.tenant.id,
+      object.code,
+      auth.currentUser.id,
+    );
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        code: row.code,
+        name: row.name,
+        shared: row.isPublic,
+        ownerUserId: row.ownerUserId,
+        config: row.configJson,
+        editable:
+          row.ownerUserId === auth.currentUser.id ||
+          auth.currentUser.isConfigAdmin ||
+          hasPermission(auth.currentUser, `obj:${object.code}:manage`),
+      })),
+    };
+  }
+
+  async saveSearchScheme(auth: AuthContext, objectCode: string, input: SaveSearchSchemeInput) {
+    const object = await this.requireObject(auth, objectCode);
+    assertPermission(auth.currentUser, `obj:${object.code}:read`);
+    const shared = input.shared === true;
+    if (
+      shared &&
+      !auth.currentUser.isConfigAdmin &&
+      !hasPermission(auth.currentUser, `obj:${object.code}:manage`)
+    ) {
+      throw new AppException(ERROR_CODES.IAM_FORBIDDEN, '共享搜索方案需要对象管理权限', 403);
+    }
+    const schema = this.parseObjectSchema(object.schemaJson);
+    const context = {
+      fields: new Map(schema.fields.map((field) => [field.code, field])),
+      alias: 'records',
+      tenantId: auth.tenant.id,
+    };
+    if (input.config.filterAst !== undefined) {
+      compileRecordFilter(input.config.filterAst, context);
+    }
+    if (input.config.sorts && input.config.sorts.length > 0) {
+      compileRecordSort(input.config.sorts, context);
+    }
+    let code = input.code ?? `scheme_${randomUUID().slice(0, 8)}`;
+    const existing = await this.repository.findView(auth.tenant.id, object.code, code);
+    if (existing) {
+      const canEdit =
+        existing.ownerUserId === auth.currentUser.id ||
+        auth.currentUser.isConfigAdmin ||
+        hasPermission(auth.currentUser, `obj:${object.code}:manage`);
+      if (!canEdit || existing.ownerUserId === null) {
+        throw new AppException(ERROR_CODES.CONFLICT, '搜索方案编码已被占用或无权修改', 409);
+      }
+    }
+    const configJson = { ...input.config, searchScheme: true };
+    const saved = await this.repository.saveSearchScheme(auth, object.code, {
+      code,
+      name: input.name,
+      shared,
+      config: configJson,
+    });
+    if (!saved) {
+      throw new AppException(ERROR_CODES.INTERNAL_ERROR, '搜索方案保存失败', 500);
+    }
+    return {
+      id: saved.id,
+      code: saved.code,
+      name: saved.name,
+      shared: saved.isPublic,
+      ownerUserId: saved.ownerUserId,
+      config: saved.configJson,
+    };
+  }
+
+  async deleteSearchScheme(auth: AuthContext, objectCode: string, schemeCode: string) {
+    const object = await this.requireObject(auth, objectCode);
+    assertPermission(auth.currentUser, `obj:${object.code}:read`);
+    const existing = await this.repository.findView(auth.tenant.id, object.code, schemeCode);
+    const isScheme = Boolean(
+      existing &&
+        existing.configJson &&
+        (existing.configJson as Record<string, unknown>).searchScheme === true,
+    );
+    if (!existing || !isScheme) {
+      throw new AppException(ERROR_CODES.NOT_FOUND, '搜索方案不存在', 404);
+    }
+    const canDelete =
+      existing.ownerUserId === auth.currentUser.id ||
+      auth.currentUser.isConfigAdmin ||
+      hasPermission(auth.currentUser, `obj:${object.code}:manage`);
+    if (!canDelete) {
+      throw new AppException(ERROR_CODES.IAM_FORBIDDEN, '无权删除该搜索方案', 403);
+    }
+    await this.repository.deleteView(auth.tenant.id, existing.id);
+    return { deleted: true };
   }
 
   private async requireObject(auth: AuthContext, code: string) {

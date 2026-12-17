@@ -7,6 +7,7 @@ import type {
   SerialRule,
   SubtableData,
 } from '@atlas/form-core';
+import { maskSensitiveValue } from '../iam/iam.data-scope';
 
 export interface RecordRuntimeContext {
   currentUser: { id: string; name?: string };
@@ -255,7 +256,12 @@ export function stripDataByFieldAccess(
   const visible = new Set(
     fields.filter((field) => fieldAccess.get(field.code) !== 'hidden').map((field) => field.code),
   );
-  return Object.fromEntries(Object.entries(data).filter(([key]) => visible.has(key)));
+  const output: FormData = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (!visible.has(key)) continue;
+    output[key] = fieldAccess.get(key) === 'masked' ? maskSensitiveValue(value) : value;
+  }
+  return output;
 }
 
 export function diffObjects(
