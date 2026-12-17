@@ -11,6 +11,7 @@ import officeTicket from '../packs/office_ticket.json';
 import officeTimesheet from '../packs/office_timesheet.json';
 import officeTravel from '../packs/office_travel.json';
 import factoryProduction from '../packs/factory_production.json';
+import inventoryLinkage from '../packs/inventory_linkage.json';
 import dashboardOffice from '../packs/dashboard_office_default.json';
 import dashboardFactory from '../packs/dashboard_factory_default.json';
 import presetSme from '../packs/preset_sme_general.json';
@@ -32,6 +33,7 @@ const packs = [
   officeTimesheet,
   officeTravel,
   factoryProduction,
+  inventoryLinkage,
   dashboardOffice,
   dashboardFactory,
   presetSme,

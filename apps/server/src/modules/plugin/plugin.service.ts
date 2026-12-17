@@ -69,20 +69,18 @@ export class PluginService {
         op: 'role.create',
         code: 'warehouse_keeper',
         name: '仓库管理员',
-        description: '库存插件默认仓库角色，可维护仓库、入库单、出库单和盘点单。',
-      });
-      ops.push({
-        op: 'role.perm.set',
-        roleCode: 'warehouse_keeper',
-        grant: plugin
-          .objects()
-          .flatMap((object) =>
-            (object.permissions ?? ['read', 'write']).map(
-              (action) => `obj:${object.code}:${action}`,
-            ),
-          ),
+        description: '库存插件默认仓库角色，可维护仓库、SKU、入库单、出库单、盘点单、调拨单与形态转换单。',
       });
     }
+    ops.push({
+      op: 'role.perm.set',
+      roleCode: 'warehouse_keeper',
+      grant: plugin
+        .objects()
+        .flatMap((object) =>
+          (object.permissions ?? ['read', 'write']).map((action) => `obj:${object.code}:${action}`),
+        ),
+    });
     ops.push({
       op: 'plugin.enable',
       code: plugin.code,
@@ -194,30 +192,61 @@ export class PluginService {
         400,
       );
     }
-    const warehouseId = this.requiredString(input, 'warehouseId');
     const materialId = this.requiredString(input, 'materialId');
     const common = {
-      warehouseId,
       materialId,
+      skuId: this.optionalString(input, 'skuId'),
+      quality: this.optionalString(input, 'quality'),
       sourceObjectCode: this.optionalString(input, 'sourceObjectCode'),
       sourceRecordId: this.optionalString(input, 'sourceRecordId'),
       note: this.optionalString(input, 'note'),
+      idempotencyKey: this.optionalString(input, 'idempotencyKey'),
     };
     if (actionCode === 'inventory.in') {
       return {
-        ...(await this.inventory.inbound(auth, { ...common, qty: this.required(input, 'qty') })),
+        ...(await this.inventory.inbound(auth, {
+          ...common,
+          warehouseId: this.requiredString(input, 'warehouseId'),
+          qty: this.required(input, 'qty'),
+        })),
       };
     }
     if (actionCode === 'inventory.out') {
       return {
-        ...(await this.inventory.outbound(auth, { ...common, qty: this.required(input, 'qty') })),
+        ...(await this.inventory.outbound(auth, {
+          ...common,
+          warehouseId: this.requiredString(input, 'warehouseId'),
+          qty: this.required(input, 'qty'),
+        })),
       };
     }
     if (actionCode === 'inventory.stocktake') {
       return {
         ...(await this.inventory.stocktake(auth, {
           ...common,
+          warehouseId: this.requiredString(input, 'warehouseId'),
           countedQty: this.required(input, 'countedQty'),
+        })),
+      };
+    }
+    if (actionCode === 'inventory.transfer') {
+      return {
+        ...(await this.inventory.transfer(auth, {
+          ...common,
+          fromWarehouseId: this.requiredString(input, 'fromWarehouseId'),
+          toWarehouseId: this.requiredString(input, 'toWarehouseId'),
+          qty: this.required(input, 'qty'),
+        })),
+      };
+    }
+    if (actionCode === 'inventory.convert') {
+      return {
+        ...(await this.inventory.convert(auth, {
+          ...common,
+          warehouseId: this.requiredString(input, 'warehouseId'),
+          fromQuality: this.optionalString(input, 'fromQuality'),
+          toQuality: this.optionalString(input, 'toQuality'),
+          qty: this.required(input, 'qty'),
         })),
       };
     }

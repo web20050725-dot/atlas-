@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  Warehouse,
   Workflow,
   Zap,
   type LucideIcon,
@@ -64,6 +65,7 @@ const iconMap: Record<string, LucideIcon> = {
   Package,
   Plug,
   QrCode,
+  Warehouse,
   Zap,
   Circle,
 };

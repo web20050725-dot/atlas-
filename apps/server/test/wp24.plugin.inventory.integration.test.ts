@@ -182,7 +182,7 @@ describeWithDatabase('WP-24 插件框架与库存台账插件', () => {
     const plugins = data<Array<{ code: string; enabled: boolean; version: string }>>(list);
     expect(plugins.find((item) => item.code === 'plugin_inventory')).toMatchObject({
       enabled: false,
-      version: '1.0.0',
+      version: '1.1.0',
     });
 
     const early = await inject('POST', '/api/v1/plugins/plugin_inventory/inbound', {
@@ -218,7 +218,15 @@ describeWithDatabase('WP-24 插件框架与库存台账插件', () => {
         .filter((row) => row.isPlugin)
         .map((row) => row.code)
         .sort(),
-    ).toEqual(['inv_inbound', 'inv_outbound', 'inv_stocktake', 'inv_warehouse']);
+    ).toEqual([
+      'inv_convert',
+      'inv_inbound',
+      'inv_outbound',
+      'inv_sku',
+      'inv_stocktake',
+      'inv_transfer',
+      'inv_warehouse',
+    ]);
     const afterApply = await database
       .select()
       .from(tenantPlugins)

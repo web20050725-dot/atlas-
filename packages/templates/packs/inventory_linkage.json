@@ -1,0 +1,108 @@
+{
+  "code": "inventory_linkage",
+  "name": "库存联动（采购/生产审批入库）",
+  "version": "1.0.0",
+  "category": "factory",
+  "description": "依赖采购订单与工厂生产模板，为采购订单审批通过、生产报工审批通过自动触发库存插件入库提供字段与自动化模板。",
+  "requires": ["office_purchase_order", "factory_production"],
+  "fieldAdditions": [
+    {
+      "objectCode": "office_purchase_order",
+      "fields": [
+        {
+          "code": "warehouse_id",
+          "name": "入库仓库",
+          "type": "relation",
+          "config": { "targetObject": "inv_warehouse", "displayField": "title" }
+        },
+        {
+          "code": "material_id",
+          "name": "入库物料",
+          "type": "relation",
+          "config": { "targetObject": "mfg_material", "displayField": "title" }
+        },
+        {
+          "code": "sku_id",
+          "name": "SKU 规格",
+          "type": "relation",
+          "config": { "targetObject": "inv_sku", "displayField": "title" }
+        },
+        {
+          "code": "qty",
+          "name": "入库数量",
+          "type": "number",
+          "config": { "precision": 4, "min": 0 }
+        }
+      ]
+    },
+    {
+      "objectCode": "mfg_production_report",
+      "fields": [
+        {
+          "code": "warehouse_id",
+          "name": "成品入库仓库",
+          "type": "relation",
+          "config": { "targetObject": "inv_warehouse", "displayField": "title" }
+        },
+        {
+          "code": "material_id",
+          "name": "成品物料",
+          "type": "relation",
+          "config": { "targetObject": "mfg_material", "displayField": "title" }
+        },
+        {
+          "code": "sku_id",
+          "name": "成品 SKU 规格",
+          "type": "relation",
+          "config": { "targetObject": "inv_sku", "displayField": "title" }
+        }
+      ]
+    }
+  ],
+  "automations": [
+    {
+      "code": "inv_purchase_order_in",
+      "name": "采购审批通过自动入库",
+      "triggerType": "flow.approved",
+      "triggerConfig": { "flowCode": "office_purchase_order_flow" },
+      "actions": [
+        {
+          "type": "plugin.invoke",
+          "plugin": "plugin_inventory",
+          "action": "inventory.in",
+          "input": {
+            "warehouseId": "{{trigger.data.warehouse_id}}",
+            "materialId": "{{trigger.data.material_id}}",
+            "skuId": "{{trigger.data.sku_id}}",
+            "qty": "{{trigger.data.qty}}",
+            "sourceObjectCode": "office_purchase_order",
+            "sourceRecordId": "{{trigger.recordId}}",
+            "note": "采购审批通过自动入库"
+          }
+        }
+      ]
+    },
+    {
+      "code": "inv_production_report_in",
+      "name": "生产报工审批通过自动入库",
+      "triggerType": "flow.approved",
+      "triggerConfig": { "flowCode": "mfg_report_flow" },
+      "actions": [
+        {
+          "type": "plugin.invoke",
+          "plugin": "plugin_inventory",
+          "action": "inventory.in",
+          "input": {
+            "warehouseId": "{{trigger.data.warehouse_id}}",
+            "materialId": "{{trigger.data.material_id}}",
+            "skuId": "{{trigger.data.sku_id}}",
+            "qty": "{{trigger.data.good_qty}}",
+            "sourceObjectCode": "mfg_production_report",
+            "sourceRecordId": "{{trigger.recordId}}",
+            "note": "生产报工审批通过自动入库"
+          }
+        }
+      ]
+    }
+  ]
+}

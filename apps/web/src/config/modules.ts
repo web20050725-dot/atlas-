@@ -168,6 +168,20 @@ export const MODULES: readonly ModuleConfig[] = [
     ],
   },
   {
+    key: 'inventory',
+    label: '库存管理',
+    icon: 'Warehouse',
+    children: [
+      {
+        path: '/inventory',
+        name: 'inventory',
+        label: '库存台账',
+        icon: 'Warehouse',
+        permission: 'obj:inv_warehouse:read',
+      },
+    ],
+  },
+  {
     key: 'system',
     label: '系统设置',
     icon: 'Settings',
@@ -228,6 +242,7 @@ export const IMPLEMENTED_PAGES: Record<string, () => Promise<PageModule>> = {
   'agent-runs': () => import('@/features/agent/pages/AgentOpsPage'),
   'agent-guest-support': () => import('@/features/agent/pages/GuestSupportPage'),
   'agent-kb-eval': () => import('@/features/agent/pages/KbEvalPage'),
+  inventory: () => import('@/features/inventory/pages/InventoryPage'),
   system: () => import('@/features/system/pages/SettingsPage'),
   'system-ops': () => import('@/features/system/pages/SystemOpsPage'),
   'system-changesets': () => import('@/features/system/pages/ChangesetPage'),
