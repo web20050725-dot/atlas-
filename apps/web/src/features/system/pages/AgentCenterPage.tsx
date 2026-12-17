@@ -17,7 +17,9 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
 import { agentApi } from '@/features/agent/api';
+import { FloatingBallConfigCard } from '@/features/system/components/FloatingBallConfigCard';
 import { queryKeys } from '@/lib/query';
+import { useSessionStore } from '@/stores/session';
 
 function number(value: number | undefined): string {
   return (value ?? 0).toLocaleString('zh-CN');
@@ -41,6 +43,8 @@ function industryText(value: unknown): string {
 export default function AgentCenterPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const user = useSessionStore((state) => state.user);
+  const canConfig = Boolean(user?.isConfigAdmin || user?.permissions.includes('*'));
   const profile = useQuery({ queryKey: queryKeys.agent.profile, queryFn: agentApi.profile });
   const guide = useQuery({ queryKey: queryKeys.agent.guide, queryFn: agentApi.guideMap });
   const usage = useQuery({ queryKey: queryKeys.agent.usage(), queryFn: () => agentApi.usage() });
@@ -68,9 +72,17 @@ export default function AgentCenterPage() {
         title="智能体中心"
         description="企业画像、完善度地图、知识库未命中与模型用量；所有配置改动仍然只生成变更集。"
         actions={
-          <Button onClick={() => navigate('/studio/chat')}>
-            <Wand2 className="h-4 w-4" /> 打开配置对话
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => navigate('/agent/runs')}>
+              <Activity className="h-4 w-4" /> 运行观测台
+            </Button>
+            <Button variant="outline" onClick={() => navigate('/agent/guest-support')}>
+              <MessageSquare className="h-4 w-4" /> 访客客服
+            </Button>
+            <Button onClick={() => navigate('/studio/chat')}>
+              <Wand2 className="h-4 w-4" /> 打开配置对话
+            </Button>
+          </div>
         }
       />
 
@@ -271,6 +283,8 @@ export default function AgentCenterPage() {
           </CardContent>
         </Card>
       </div>
+
+      {canConfig && <FloatingBallConfigCard />}
     </div>
   );
 }

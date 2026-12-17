@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
@@ -10,6 +10,7 @@ import {
   Database,
   FileText,
   GitBranch,
+  Headphones,
   History,
   LayoutDashboard,
   LogOut,
@@ -31,8 +32,11 @@ import { Watermark } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
 import { MODULES } from '@/config/modules';
 import { filterModules } from '@/lib/permission';
+import { agentApi, type AgentMode } from '@/features/agent/api';
 import { AgentDrawer } from '@/features/agent/components/AgentDrawer';
+import { shouldShowFloatingBall } from '@/features/agent/floating-ball';
 import { authApi } from '@/features/auth/api';
+import { queryKeys } from '@/lib/query';
 import { useSessionStore } from '@/stores/session';
 import { useUiStore } from '@/stores/ui';
 import { cn } from '@/lib/utils';
@@ -54,6 +58,7 @@ const iconMap: Record<string, LucideIcon> = {
   Bot,
   Settings,
   History,
+  Headphones,
   Package,
   Plug,
   QrCode,
@@ -79,6 +84,13 @@ export function AppLayout({ children }: AppLayoutProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [agentOpen, setAgentOpen] = useState(false);
+  const [agentModeOverride, setAgentModeOverride] = useState<'auto' | AgentMode>('auto');
+  const floatingBall = useQuery({
+    queryKey: queryKeys.agent.floatingBall,
+    queryFn: agentApi.floatingBall,
+    enabled: Boolean(user),
+    staleTime: 60_000,
+  });
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -102,8 +114,24 @@ export function AppLayout({ children }: AppLayoutProps) {
     void authApi.logout().catch(() => undefined);
     clearSession();
     queryClient.clear();
+    setAgentOpen(false);
+    setAgentModeOverride('auto');
     navigate('/login', { replace: true });
   };
+
+  const openAgent = (mode: 'auto' | AgentMode = 'auto') => {
+    setAgentModeOverride(mode);
+    setAgentOpen(true);
+  };
+
+  const closeAgent = () => {
+    setAgentOpen(false);
+    setAgentModeOverride('auto');
+  };
+
+  const showFloatingBall =
+    Boolean(user && floatingBall.data) &&
+    shouldShowFloatingBall(floatingBall.data!, location.pathname);
 
   return (
     <div className="flex min-h-screen bg-canvas">
@@ -208,7 +236,7 @@ export function AppLayout({ children }: AppLayoutProps) {
               variant="outline"
               size="sm"
               className="h-8 gap-1.5"
-              onClick={() => setAgentOpen(true)}
+              onClick={() => openAgent('auto')}
             >
               <Sparkles className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">智能体</span>
@@ -221,7 +249,20 @@ export function AppLayout({ children }: AppLayoutProps) {
 
         <main className="flex-1 p-4 lg:p-6">{children}</main>
       </div>
-      <AgentDrawer open={agentOpen} onClose={() => setAgentOpen(false)} />
+      {showFloatingBall && floatingBall.data && !agentOpen ? (
+        <button
+          type="button"
+          data-testid="agent-floating-ball"
+          aria-label={floatingBall.data.label}
+          title={floatingBall.data.label}
+          onClick={() => openAgent(floatingBall.data.mode)}
+          className="fixed bottom-6 right-6 z-40 flex h-12 items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xl transition hover:brightness-105"
+        >
+          <Sparkles className="h-5 w-5" aria-hidden="true" />
+          <span>{floatingBall.data.label}</span>
+        </button>
+      ) : null}
+      <AgentDrawer open={agentOpen} onClose={closeAgent} modeOverride={agentModeOverride} />
       <Watermark
         text={`${user?.name ?? '未登录'} / ${user?.employeeNo ?? '无工号'}`}
         subtext="Atlas 内部资料 请勿外传"

@@ -11,6 +11,7 @@ import ChangePasswordPage from '@/app/pages/ChangePasswordPage';
 import SetupPage from '@/features/setup/pages/SetupPage';
 import H5TaskPage from '@/features/workspace/pages/H5TaskPage';
 import TaskDetailPage from '@/features/workspace/pages/TaskDetailPage';
+import GuestSupportPublicPage from '@/features/agent/pages/GuestSupportPublicPage';
 import { MODULES } from '@/config/modules';
 
 const moduleRoutes: RouteObject[] = MODULES.flatMap((module) =>
@@ -33,6 +34,7 @@ const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   { path: '/setup', element: <SetupPage /> },
   { path: '/h5/:token', element: <H5TaskPage /> },
+  { path: '/guest-support/:shareKey', element: <GuestSupportPublicPage /> },
   {
     path: '/',
     element: (

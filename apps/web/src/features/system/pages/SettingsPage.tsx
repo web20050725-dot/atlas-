@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
 import { operationsApi, systemApi } from '@/features/system/api';
+import { ModelGatewayCard } from '@/features/system/components/ModelGatewayCard';
 import { queryKeys } from '@/lib/query';
 import { useSessionStore } from '@/stores/session';
 
@@ -87,6 +88,8 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <ModelGatewayCard />
 
       <Card>
         <CardHeader>

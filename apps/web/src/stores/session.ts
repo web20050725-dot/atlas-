@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { CurrentUser } from '@atlas/shared-types';
 import { hasPermission } from '@/lib/permission';
+import { resetAgentClientState } from '@/stores/agent';
 
 export type SessionStatus = 'idle' | 'loading' | 'authenticated' | 'anonymous';
 
@@ -18,7 +19,10 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   status: 'idle',
   setLoading: () => set({ status: 'loading' }),
   setSession: (user) => set({ user, status: 'authenticated' }),
-  clearSession: () => set({ user: null, status: 'anonymous' }),
+  clearSession: () => {
+    resetAgentClientState();
+    set({ user: null, status: 'anonymous' });
+  },
   hasPermission: (code) => {
     const user = get().user;
     return user ? hasPermission(user.permissions, code) : false;

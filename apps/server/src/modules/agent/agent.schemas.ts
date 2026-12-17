@@ -40,3 +40,53 @@ export const guideTaskCodeSchema = z
   .string()
   .trim()
   .regex(/^[A-Za-z][A-Za-z0-9_.:-]{0,80}$/, '引导任务编码格式不合法');
+
+export const agentRunsQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  mode: z.enum(['qa', 'action', 'config', 'guest']).optional(),
+  status: z.enum(['running', 'succeeded', 'degraded', 'failed']).optional(),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+});
+export type AgentRunsQueryDto = z.infer<typeof agentRunsQuerySchema>;
+
+export const runIdSchema = z.string().uuid('运行记录 ID 格式不合法');
+
+export const guestSupportConfigSchema = z
+  .object({
+    enabled: z.boolean(),
+    title: z.string().trim().min(1).max(60),
+    welcome: z.string().trim().min(1).max(300),
+    rateLimitRpm: z.number().int().min(1).max(120),
+    blockedWords: z.array(z.string().trim().min(1).max(50)).max(100),
+  })
+  .strict();
+export type GuestSupportConfigDto = z.infer<typeof guestSupportConfigSchema>;
+
+export const guestAskSchema = z
+  .object({
+    question: z.string().trim().min(1, '问题不能为空').max(500),
+    visitorId: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict();
+export type GuestAskDto = z.infer<typeof guestAskSchema>;
+
+export const floatingBallConfigSchema = z
+  .object({
+    enabled: z.boolean(),
+    label: z.string().trim().min(1).max(20),
+    mode: z.enum(['auto', 'qa', 'action', 'config']),
+    hiddenPaths: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(1)
+          .max(120)
+          .regex(/^\/[A-Za-z0-9/_-]*$/, '隐藏路径必须以 / 开头且只含字母数字与 / _ -'),
+      )
+      .max(100),
+  })
+  .strict();
+export type FloatingBallConfigDto = z.infer<typeof floatingBallConfigSchema>;

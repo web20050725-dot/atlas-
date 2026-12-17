@@ -106,6 +106,133 @@ export interface KbMissedList {
   total: number;
 }
 
+export interface AgentRunStep {
+  type: string;
+  at?: string;
+  provider?: string;
+  model?: string;
+  attempt?: number;
+  ok?: boolean;
+  status?: number | null;
+  latencyMs?: number;
+  delayMs?: number;
+  error?: string;
+  reason?: string;
+  [key: string]: unknown;
+}
+
+export interface AgentRun {
+  id: string;
+  conversationId: string | null;
+  messageId: string | null;
+  mode: string;
+  channel: string;
+  status: 'running' | 'succeeded' | 'degraded' | 'failed';
+  inputSummary: string | null;
+  stepsJson: AgentRunStep[];
+  model: string | null;
+  failoverUsed: boolean;
+  toolCallCount: number;
+  promptTokens: number;
+  completionTokens: number;
+  latencyMs: number;
+  errorCode: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface AgentRunSummary {
+  total: number;
+  succeeded: number;
+  degraded: number;
+  failed: number;
+  failover: number;
+  avgLatencyMs: number;
+  promptTokens: number;
+  completionTokens: number;
+}
+
+export interface AgentRunList {
+  items: AgentRun[];
+  total: number;
+  summary: AgentRunSummary;
+}
+
+export interface GuestSupportConfig {
+  shareKey: string;
+  enabled: boolean;
+  title: string;
+  welcome: string;
+  rateLimitRpm: number;
+  blockedWords: string[];
+  updatedAt?: string;
+}
+
+export interface GuestSupportLog {
+  id: string;
+  visitorId: string | null;
+  question: string;
+  answer: string | null;
+  blocked: boolean;
+  blockReason: string | null;
+  hitCount: number;
+  createdAt: string;
+}
+
+export interface GuestSupportStats {
+  shareKey: string;
+  enabled: boolean;
+  total: number;
+  blocked: number;
+  today: number;
+  last7Days: Array<{ date: string; count: number; blocked: number }>;
+  recent: GuestSupportLog[];
+}
+
+export interface FloatingBallConfig {
+  enabled: boolean;
+  label: string;
+  mode: 'auto' | 'qa' | 'action' | 'config';
+  hiddenPaths: string[];
+}
+
+export interface GuestPublicConfig {
+  shareKey: string;
+  title: string;
+  welcome: string;
+}
+
+export interface GuestPublicCitation {
+  index: number;
+  docId: string;
+  title: string;
+  category: 'public_external';
+  sectionTitle: string;
+}
+
+export interface GuestPublicAnswer {
+  answer: string;
+  citations: GuestPublicCitation[];
+  hitCount: number;
+  degraded: boolean;
+}
+
+export const guestPublicApi = {
+  config(shareKey: string): Promise<GuestPublicConfig> {
+    return http.get<GuestPublicConfig>(`/public/guest-support/${encodeURIComponent(shareKey)}`);
+  },
+  ask(
+    shareKey: string,
+    input: { question: string; visitorId?: string },
+  ): Promise<GuestPublicAnswer> {
+    return http.post<GuestPublicAnswer>(
+      `/public/guest-support/${encodeURIComponent(shareKey)}/ask`,
+      input,
+    );
+  },
+};
+
 export const agentApi = {
   createConversation(
     mode: AgentMode,
@@ -157,5 +284,44 @@ export const agentApi = {
   },
   resolveMissed(id: string): Promise<{ resolved: true }> {
     return http.patch<{ resolved: true }>(`/kb/missed-queries/${id}`);
+  },
+  runs(
+    params: {
+      page?: number;
+      pageSize?: number;
+      mode?: string;
+      status?: string;
+      from?: string;
+      to?: string;
+    } = {},
+  ): Promise<AgentRunList> {
+    return http.get<AgentRunList>('/agent/runs', { params });
+  },
+  run(id: string): Promise<AgentRun> {
+    return http.get<AgentRun>(`/agent/runs/${id}`);
+  },
+  guestConfig(): Promise<GuestSupportConfig> {
+    return http.get<GuestSupportConfig>('/agent/guest-support/config');
+  },
+  updateGuestConfig(input: {
+    enabled: boolean;
+    title: string;
+    welcome: string;
+    rateLimitRpm: number;
+    blockedWords: string[];
+  }): Promise<GuestSupportConfig> {
+    return http.put<GuestSupportConfig>('/agent/guest-support/config', input);
+  },
+  rotateGuestKey(): Promise<GuestSupportConfig> {
+    return http.post<GuestSupportConfig>('/agent/guest-support/rotate-key', {});
+  },
+  guestStats(): Promise<GuestSupportStats> {
+    return http.get<GuestSupportStats>('/agent/guest-support/stats');
+  },
+  floatingBall(): Promise<FloatingBallConfig> {
+    return http.get<FloatingBallConfig>('/agent/floating-ball');
+  },
+  updateFloatingBall(input: FloatingBallConfig): Promise<FloatingBallConfig> {
+    return http.put<FloatingBallConfig>('/agent/floating-ball', input);
   },
 };

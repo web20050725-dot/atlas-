@@ -88,6 +88,12 @@ export class SystemService {
       embeddingDim?: number | null;
       timeoutMs?: number;
       apiKey?: string | null;
+      preset?: string | null;
+      maxRetries?: number;
+      backupBaseUrl?: string | null;
+      backupChatModel?: string | null;
+      backupTimeoutMs?: number;
+      backupApiKey?: string | null;
     },
   ): Promise<{ settings: unknown; embeddingChanged: boolean; reembedQueued: boolean }> {
     this.assertConfigAdmin(auth);
@@ -107,7 +113,12 @@ export class SystemService {
         chatModel: input.chatModel,
         embeddingModel: input.embeddingModel,
         embeddingDim: input.embeddingDim,
+        preset: input.preset,
+        maxRetries: input.maxRetries,
+        backupBaseUrl: input.backupBaseUrl,
+        backupChatModel: input.backupChatModel,
         apiKeyChanged: input.apiKey !== undefined,
+        backupApiKeyChanged: input.backupApiKey !== undefined,
       },
       result: 'ok',
       ip: auth.session.ip,

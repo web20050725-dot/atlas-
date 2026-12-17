@@ -17,23 +17,28 @@ import { CurrentAuth } from '../../common/auth/current-auth.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import type { AuthContext } from '../auth/auth.types';
 import {
+  agentRunsQuerySchema,
   conversationChatSchema,
   conversationCreateSchema,
   usageQuerySchema,
   actionDraftIdSchema,
   profilePatchSchema,
   guideTaskCodeSchema,
+  runIdSchema,
+  type AgentRunsQueryDto,
   type ConversationChatDto,
   type ConversationCreateDto,
   type UsageQueryDto,
   type ProfilePatchDto,
 } from './agent.schemas';
+import { AgentRunService } from './agent-run.service';
 import { ActionService } from './action.service';
 import { ConfigAgentService } from './agent.config.service';
 import { AgentRepository } from './agent.repository';
 import { assertConfigAdmin } from './config.guard';
 import { GuideService } from './guide.service';
 import { QaService } from './qa.service';
+import { ToolTurnBuffer } from './tool-turn-buffer';
 
 function sse(reply: FastifyReply, event: string, data: unknown): void {
   reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -47,6 +52,7 @@ export class AgentController {
     @Inject(ConfigAgentService) private readonly configAgent: ConfigAgentService,
     @Inject(GuideService) private readonly guides: GuideService,
     @Inject(AgentRepository) private readonly conversations: AgentRepository,
+    @Inject(AgentRunService) private readonly runs: AgentRunService,
   ) {}
 
   @Post('conversations')
@@ -107,12 +113,22 @@ export class AgentController {
     if (!conversation) {
       throw new AppException(ERROR_CODES.NOT_FOUND, '会话不存在', 404);
     }
-    const result =
-      conversation.mode === 'action'
-        ? await this.action.chat(auth, id, body)
-        : conversation.mode === 'config'
-          ? await this.configAgent.chat(auth, id, body)
-          : await this.qa.chat(auth, id, body);
+    const result = await this.runs.trace(
+      {
+        tenantId: auth.tenant.id,
+        userId: auth.user.id,
+        conversationId: id,
+        mode: conversation.mode,
+        channel: conversation.channel || 'web',
+        input: body.content,
+      },
+      () =>
+        conversation.mode === 'action'
+          ? this.action.chat(auth, id, body)
+          : conversation.mode === 'config'
+            ? this.configAgent.chat(auth, id, body)
+            : this.qa.chat(auth, id, body),
+    );
     const accept = request.headers.accept ?? '';
     if (accept.includes('application/json')) {
       return reply.send(result);
@@ -125,7 +141,15 @@ export class AgentController {
       'x-accel-buffering': 'no',
     });
     sse(reply, 'meta', { conversationId: id, messageId: result.messageId });
-    sse(reply, 'delta', { text: result.answer });
+    // WP-29 Thin ReAct：工具轮次旁白暂扣，只 flush 最终答案（无最终答案时兜底释放旁白）。
+    const turnBuffer = new ToolTurnBuffer();
+    const card = (result as { card?: { type?: string } }).card;
+    if (card?.type === 'external_tools' || card?.type === 'external_tool_draft') {
+      turnBuffer.holdNarration(result.answer);
+    } else {
+      turnBuffer.setFinal(result.answer);
+    }
+    sse(reply, 'delta', { text: turnBuffer.flush() });
     sse(reply, 'done', result);
     reply.raw.end();
     return reply;
@@ -146,5 +170,21 @@ export class AgentController {
     @Query(new ZodValidationPipe(usageQuerySchema)) query: UsageQueryDto,
   ) {
     return this.qa.usage(auth, query);
+  }
+
+  @Get('runs')
+  async runsList(
+    @CurrentAuth() auth: AuthContext,
+    @Query(new ZodValidationPipe(agentRunsQuerySchema)) query: AgentRunsQueryDto,
+  ) {
+    return this.runs.listRuns(auth, query);
+  }
+
+  @Get('runs/:id')
+  async runDetail(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', new ZodValidationPipe(runIdSchema)) id: string,
+  ) {
+    return this.runs.getRun(auth, id);
   }
 }

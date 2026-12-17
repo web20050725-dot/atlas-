@@ -15,6 +15,10 @@ import { ConfigAgentService } from './agent.config.service';
 import { AgentActionRepository } from './agent.action.repository';
 import { AgentController } from './agent.controller';
 import { AgentRepository } from './agent.repository';
+import { AgentUiController, GuestSupportController } from './agent-ui.controller';
+import { AgentUiService } from './agent-ui.service';
+import { GuestSupportRepository } from './guest-support.repository';
+import { GuestSupportService } from './guest-support.service';
 import { GuideRepository } from './guide.repository';
 import { GuideService } from './guide.service';
 import { ModelModule } from './model.module';
@@ -34,13 +38,16 @@ import { QaService } from './qa.service';
     ReportModule,
     TemplateModule,
   ],
-  controllers: [AgentController],
+  controllers: [AgentController, GuestSupportController, AgentUiController],
   providers: [
     AgentActionRepository,
     ActionService,
     AgentChannelService,
     AgentRepository,
+    AgentUiService,
     ConfigAgentService,
+    GuestSupportRepository,
+    GuestSupportService,
     GuideRepository,
     GuideService,
     QaService,
@@ -48,7 +55,9 @@ import { QaService } from './qa.service';
   exports: [
     ActionService,
     AgentChannelService,
+    AgentUiService,
     ConfigAgentService,
+    GuestSupportService,
     GuideService,
     QaService,
     AgentRepository,

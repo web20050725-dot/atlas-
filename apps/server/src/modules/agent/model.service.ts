@@ -1,19 +1,27 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import { AesGcmService } from '../../common/security/aes-gcm.service';
+import { AgentRunService } from './agent-run.service';
 import { ModelRepository } from './model.repository';
 import {
   MODEL_HTTP,
+  MODEL_PRESETS,
+  type BackupModelConfig,
   type ModelChatMessage,
+  type ModelChatOptions,
   type ModelChatResult,
+  type ModelConfig,
   type ModelHttp,
+  type ModelSettings,
 } from './model.types';
-import type { ModelConfig, ModelSettings } from './model.types';
 
 const BREAKER_MS = 60_000;
 const DEFAULT_TIMEOUT_MS = 20_000;
 const MAX_TIMEOUT_MS = 120_000;
 const MAX_DIMENSION = 4_000;
+const DEFAULT_MAX_RETRIES = 1;
+const MAX_RETRIES_LIMIT = 3;
+const RETRY_BASE_MS = 100;
 
 export interface SaveModelConfigInput {
   baseUrl: string;
@@ -22,6 +30,12 @@ export interface SaveModelConfigInput {
   embeddingDim?: number | null;
   timeoutMs?: number;
   apiKey?: string | null;
+  preset?: string | null;
+  maxRetries?: number;
+  backupBaseUrl?: string | null;
+  backupChatModel?: string | null;
+  backupTimeoutMs?: number;
+  backupApiKey?: string | null;
 }
 
 export interface ModelConfigSaveResult {
@@ -39,6 +53,26 @@ interface EmbeddingResponse {
   data?: Array<{ embedding?: number[] }>;
   usage?: { prompt_tokens?: number };
   model?: string;
+}
+
+/** 携带 HTTP 状态与可重试语义的模型调用错误。 */
+class ModelCallError extends Error {
+  constructor(
+    message: string,
+    readonly status: number | undefined,
+    readonly retryable: boolean,
+  ) {
+    super(message);
+    this.name = 'ModelCallError';
+  }
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 425 || status === 429 || status >= 500;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function normalizeBaseUrl(input: string): string {
@@ -62,6 +96,12 @@ function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value : undefined;
 }
 
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
 function asDimension(value: unknown): number | undefined {
   return typeof value === 'number' &&
     Number.isInteger(value) &&
@@ -71,11 +111,21 @@ function asDimension(value: unknown): number | undefined {
     : undefined;
 }
 
+function clampTimeout(value: number | undefined): number {
+  return Math.min(Math.max(value ?? DEFAULT_TIMEOUT_MS, 1_000), MAX_TIMEOUT_MS);
+}
+
+function clampRetries(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_MAX_RETRIES;
+  return Math.min(Math.max(Math.round(value), 0), MAX_RETRIES_LIMIT);
+}
+
 /**
  * OpenAI 兼容模型网关。
  * - API Key 只以 AES-256-GCM 密文落库，读取时解密且不写日志；
  * - 聊天 / 嵌入分开熔断，任一失败 60 秒内快速失败，由上层走抽取式或全文检索降级；
- * - 每次调用（含失败）写入 ai_usage_logs，供成本核算与 OPS 验收。
+ * - WP-29：支持主流模型预设、主备 Provider Failover（429/5xx/超时无正文自动指数退避切流）；
+ * - 每次调用（含失败）写入 ai_usage_logs，并把每次尝试/退避/切流写入 agent_runs 追踪。
  */
 @Injectable()
 export class ModelService {
@@ -86,6 +136,7 @@ export class ModelService {
     @Inject(ModelRepository) private readonly repository: ModelRepository,
     @Inject(AesGcmService) private readonly crypto: AesGcmService,
     @Inject(MODEL_HTTP) private readonly http: ModelHttp,
+    @Inject(AgentRunService) private readonly runs: AgentRunService,
   ) {}
 
   async getSettings(tenantId: string): Promise<ModelSettings> {
@@ -95,14 +146,28 @@ export class ModelService {
         baseUrl: '',
         chatModel: '',
         timeoutMs: DEFAULT_TIMEOUT_MS,
+        maxRetries: DEFAULT_MAX_RETRIES,
         hasApiKey: false,
+        presets: MODEL_PRESETS,
       };
     }
-    const { apiKey, ...safe } = config;
+    const { apiKey, backup, ...safe } = config;
     return {
       ...safe,
       hasApiKey: Boolean(apiKey),
       apiKeyMasked: apiKey ? '******' : undefined,
+      ...(backup
+        ? {
+            backup: {
+              baseUrl: backup.baseUrl,
+              chatModel: backup.chatModel,
+              timeoutMs: backup.timeoutMs,
+              hasApiKey: Boolean(backup.apiKey),
+              apiKeyMasked: backup.apiKey ? '******' : undefined,
+            },
+          }
+        : {}),
+      presets: MODEL_PRESETS,
     };
   }
 
@@ -131,6 +196,38 @@ export class ModelService {
       }
     }
 
+    let backup: BackupModelConfig | undefined;
+    const rawBackup = asRecord(value.backup);
+    const backupBaseUrl = rawBackup ? asString(rawBackup.baseUrl) : undefined;
+    const backupChatModel = rawBackup ? asString(rawBackup.chatModel) : undefined;
+    if (rawBackup && backupBaseUrl && backupChatModel) {
+      let backupApiKey: string | undefined;
+      const encryptedBackupKey = asString(rawBackup.encryptedApiKey);
+      if (encryptedBackupKey) {
+        try {
+          backupApiKey = this.crypto.decrypt(encryptedBackupKey);
+        } catch (error) {
+          // 备用密钥损坏不应阻断主模型；记录后按无备用密钥（可复用主密钥）处理。
+          this.logger.error(
+            { error: error instanceof Error ? error.message : String(error) },
+            '备用模型 API Key 解密失败，已忽略备用密钥',
+          );
+        }
+      }
+      try {
+        backup = {
+          baseUrl: normalizeBaseUrl(backupBaseUrl),
+          chatModel: backupChatModel,
+          timeoutMs: clampTimeout(
+            typeof rawBackup.timeoutMs === 'number' ? rawBackup.timeoutMs : undefined,
+          ),
+          ...(backupApiKey ? { apiKey: backupApiKey } : {}),
+        };
+      } catch {
+        this.logger.warn('备用模型 baseUrl 不合法，已忽略备用模型配置');
+      }
+    }
+
     return {
       baseUrl: normalizeBaseUrl(baseUrl),
       chatModel,
@@ -139,11 +236,11 @@ export class ModelService {
       ...(asDimension(value.activeEmbeddingDim)
         ? { activeEmbeddingDim: asDimension(value.activeEmbeddingDim) }
         : {}),
-      timeoutMs: Math.min(
-        Math.max(typeof value.timeoutMs === 'number' ? value.timeoutMs : DEFAULT_TIMEOUT_MS, 1_000),
-        MAX_TIMEOUT_MS,
-      ),
+      timeoutMs: clampTimeout(typeof value.timeoutMs === 'number' ? value.timeoutMs : undefined),
       ...(apiKey ? { apiKey } : {}),
+      ...(asString(value.preset) ? { preset: asString(value.preset) } : {}),
+      maxRetries: clampRetries(typeof value.maxRetries === 'number' ? value.maxRetries : undefined),
+      ...(backup ? { backup } : {}),
     };
   }
 
@@ -168,6 +265,7 @@ export class ModelService {
     if (embeddingDim && !embeddingModel) {
       throw new AppException(ERROR_CODES.VALIDATION_FAILED, '设置嵌入维度前必须配置嵌入模型', 400);
     }
+    const timeoutMs = clampTimeout(input.timeoutMs ?? existing?.timeoutMs);
 
     const apiKey =
       input.apiKey === null
@@ -176,6 +274,64 @@ export class ModelService {
           ? input.apiKey.trim() || undefined
           : existing?.apiKey;
     const encryptedApiKey = apiKey ? this.crypto.encrypt(apiKey) : null;
+
+    const existingBackup = existing?.backup;
+    let backup: BackupModelConfig | undefined;
+    if (input.backupBaseUrl === null || input.backupBaseUrl?.trim() === '') {
+      backup = undefined;
+    } else if (input.backupBaseUrl !== undefined) {
+      const backupBaseUrl = normalizeBaseUrl(input.backupBaseUrl);
+      const backupChatModel = input.backupChatModel?.trim() || existingBackup?.chatModel;
+      if (!backupChatModel) {
+        throw new AppException(
+          ERROR_CODES.VALIDATION_FAILED,
+          '配置备用模型时必须同时提供 backupChatModel',
+          400,
+        );
+      }
+      const backupApiKey =
+        input.backupApiKey === null
+          ? undefined
+          : input.backupApiKey !== undefined
+            ? input.backupApiKey.trim() || undefined
+            : existingBackup?.apiKey;
+      backup = {
+        baseUrl: backupBaseUrl,
+        chatModel: backupChatModel,
+        timeoutMs: clampTimeout(input.backupTimeoutMs ?? existingBackup?.timeoutMs ?? timeoutMs),
+        ...(backupApiKey ? { apiKey: backupApiKey } : {}),
+      };
+    } else if (existingBackup) {
+      if (
+        input.backupChatModel !== undefined ||
+        input.backupApiKey !== undefined ||
+        input.backupTimeoutMs !== undefined
+      ) {
+        const backupApiKey =
+          input.backupApiKey === null
+            ? undefined
+            : input.backupApiKey !== undefined
+              ? input.backupApiKey.trim() || undefined
+              : existingBackup.apiKey;
+        backup = {
+          baseUrl: existingBackup.baseUrl,
+          chatModel: input.backupChatModel?.trim() || existingBackup.chatModel,
+          timeoutMs: clampTimeout(input.backupTimeoutMs ?? existingBackup.timeoutMs),
+          ...(backupApiKey ? { apiKey: backupApiKey } : {}),
+        };
+      } else {
+        backup = existingBackup;
+      }
+    } else if (input.backupChatModel || input.backupApiKey) {
+      throw new AppException(
+        ERROR_CODES.VALIDATION_FAILED,
+        '配置备用模型前必须先提供 backupBaseUrl',
+        400,
+      );
+    }
+    const encryptedBackupKey = backup?.apiKey ? this.crypto.encrypt(backup.apiKey) : undefined;
+    const maxRetries = clampRetries(input.maxRetries ?? existing?.maxRetries);
+    const presetId = input.preset?.trim() || existing?.preset || 'custom';
 
     const embeddingChanged =
       Boolean(existing) &&
@@ -190,7 +346,19 @@ export class ModelService {
       ...(embeddingModel ? { embeddingModel } : {}),
       ...(embeddingDim ? { embeddingDim } : {}),
       ...(activeEmbeddingDim ? { activeEmbeddingDim } : {}),
-      timeoutMs: Math.min(Math.max(input.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1_000), MAX_TIMEOUT_MS),
+      timeoutMs,
+      preset: presetId,
+      maxRetries,
+      ...(backup
+        ? {
+            backup: {
+              baseUrl: backup.baseUrl,
+              chatModel: backup.chatModel,
+              timeoutMs: backup.timeoutMs,
+              ...(encryptedBackupKey ? { encryptedApiKey: encryptedBackupKey } : {}),
+            },
+          }
+        : {}),
     };
     await this.repository.upsertGateway({ tenantId, value, encryptedApiKey, updatedBy: userId });
     this.clearBreaker(tenantId);
@@ -202,9 +370,23 @@ export class ModelService {
         ...(embeddingModel ? { embeddingModel } : {}),
         ...(embeddingDim ? { embeddingDim } : {}),
         ...(activeEmbeddingDim ? { activeEmbeddingDim } : {}),
-        timeoutMs: value.timeoutMs,
+        timeoutMs,
+        preset: presetId,
+        maxRetries,
+        ...(backup
+          ? {
+              backup: {
+                baseUrl: backup.baseUrl,
+                chatModel: backup.chatModel,
+                timeoutMs: backup.timeoutMs,
+                hasApiKey: Boolean(backup.apiKey),
+                ...(backup.apiKey ? { apiKeyMasked: '******' } : {}),
+              },
+            }
+          : {}),
         hasApiKey: Boolean(apiKey),
         apiKeyMasked: apiKey ? '******' : undefined,
+        presets: MODEL_PRESETS,
       },
       embeddingChanged,
     };
@@ -235,10 +417,7 @@ export class ModelService {
       config = {
         baseUrl: normalizeBaseUrl(override.baseUrl),
         chatModel: override.chatModel.trim(),
-        timeoutMs: Math.min(
-          Math.max(override.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1_000),
-          MAX_TIMEOUT_MS,
-        ),
+        timeoutMs: clampTimeout(override.timeoutMs),
         ...(embeddingModel ? { embeddingModel } : {}),
         ...(embeddingDim ? { embeddingDim } : {}),
         ...(override.apiKey
@@ -313,53 +492,173 @@ export class ModelService {
     userId: string | null,
     mode: string,
     messages: ModelChatMessage[],
-    options: { temperature?: number; maxTokens?: number } = {},
+    options: ModelChatOptions = {},
   ): Promise<ModelChatResult> {
     const config = await this.requireConfig(tenantId);
-    this.assertBreaker(tenantId, 'chat', config.chatModel);
-    const started = Date.now();
-    try {
-      const response = await this.complete(config, messages, options);
-      const content = response.choices?.[0]?.message?.content?.trim();
-      if (!content) {
-        throw new Error('模型返回空内容');
-      }
-      const usage = {
-        promptTokens: response.usage?.prompt_tokens ?? 0,
-        completionTokens: response.usage?.completion_tokens ?? 0,
-        latencyMs: Date.now() - started,
-        model: response.model || config.chatModel,
-      };
-      this.clearBreakerKey(tenantId, 'chat');
-      await this.recordUsage({
-        tenantId,
-        userId,
-        mode,
-        model: usage.model,
-        promptTokens: usage.promptTokens,
-        completionTokens: usage.completionTokens,
-        latencyMs: usage.latencyMs,
-        success: true,
+    const candidates: Array<{ role: 'primary' | 'backup'; config: ModelConfig }> = [
+      { role: 'primary', config },
+    ];
+    if (config.backup) {
+      candidates.push({
+        role: 'backup',
+        config: {
+          baseUrl: config.backup.baseUrl,
+          chatModel: config.backup.chatModel,
+          timeoutMs: config.backup.timeoutMs,
+          ...(config.backup.apiKey ?? config.apiKey
+            ? { apiKey: config.backup.apiKey ?? config.apiKey }
+            : {}),
+        },
       });
-      return { content, usage };
-    } catch {
-      this.openBreaker(tenantId, 'chat');
-      await this.recordUsage({
-        tenantId,
-        userId,
-        mode,
-        model: config.chatModel,
-        promptTokens: 0,
-        completionTokens: 0,
-        latencyMs: Date.now() - started,
-        success: false,
-      });
-      throw new AppException(
-        ERROR_CODES.AI_MODEL_UNAVAILABLE,
-        '模型服务暂不可用，已切换为原文摘要',
-        503,
-      );
     }
+    const maxRetries = clampRetries(config.maxRetries);
+    const started = Date.now();
+    let lastError: ModelCallError | null = null;
+
+    for (let index = 0; index < candidates.length; index += 1) {
+      const candidate = candidates[index];
+      if (!candidate) continue;
+      const next = candidates[index + 1];
+      const breakerKey = this.chatBreakerKey(tenantId, candidate.config.chatModel);
+      const breakerUntil = this.breakerUntil.get(breakerKey) ?? 0;
+      if (breakerUntil > Date.now()) {
+        lastError = new ModelCallError(`模型 ${candidate.config.chatModel} 触发熔断`, undefined, true);
+        this.runs.recordStep({
+          type: 'breaker_open',
+          provider: candidate.role,
+          model: candidate.config.chatModel,
+          retryAfterMs: breakerUntil - Date.now(),
+        });
+        if (next) {
+          this.runs.recordStep({
+            type: 'failover',
+            from: candidate.config.chatModel,
+            to: next.config.chatModel,
+            fromProvider: candidate.role,
+            reason: 'breaker_open',
+          });
+          continue;
+        }
+        break;
+      }
+
+      let switchToBackup = false;
+      for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+        const attemptStarted = Date.now();
+        try {
+          const response = await this.complete(candidate.config, messages, options);
+          const content = response.choices?.[0]?.message?.content?.trim();
+          if (!content) {
+            throw new ModelCallError('模型返回空内容', undefined, true);
+          }
+          const usage = {
+            promptTokens: response.usage?.prompt_tokens ?? 0,
+            completionTokens: response.usage?.completion_tokens ?? 0,
+            latencyMs: Date.now() - started,
+            model: response.model || candidate.config.chatModel,
+            failoverUsed: candidate.role === 'backup',
+          };
+          this.breakerUntil.delete(breakerKey);
+          this.runs.recordStep({
+            type: 'model_attempt',
+            provider: candidate.role,
+            model: candidate.config.chatModel,
+            attempt: attempt + 1,
+            ok: true,
+            status: 200,
+            latencyMs: Date.now() - attemptStarted,
+          });
+          await this.recordUsage({
+            tenantId,
+            userId,
+            mode,
+            model: usage.model,
+            promptTokens: usage.promptTokens,
+            completionTokens: usage.completionTokens,
+            latencyMs: usage.latencyMs,
+            success: true,
+          });
+          this.runs.recordModelSuccess({
+            model: usage.model,
+            promptTokens: usage.promptTokens,
+            completionTokens: usage.completionTokens,
+            failoverUsed: usage.failoverUsed,
+          });
+          return { content, usage };
+        } catch (error) {
+          const failure =
+            error instanceof ModelCallError
+              ? error
+              : new ModelCallError(
+                  error instanceof Error ? error.message : String(error),
+                  undefined,
+                  true,
+                );
+          lastError = failure;
+          await this.recordUsage({
+            tenantId,
+            userId,
+            mode,
+            model: candidate.config.chatModel,
+            promptTokens: 0,
+            completionTokens: 0,
+            latencyMs: Date.now() - attemptStarted,
+            success: false,
+          });
+          this.runs.recordStep({
+            type: 'model_attempt',
+            provider: candidate.role,
+            model: candidate.config.chatModel,
+            attempt: attempt + 1,
+            ok: false,
+            status: failure.status ?? null,
+            retryable: failure.retryable,
+            latencyMs: Date.now() - attemptStarted,
+            error: failure.message.slice(0, 200),
+          });
+          if (failure.retryable && attempt < maxRetries) {
+            const delayMs = RETRY_BASE_MS * 2 ** attempt;
+            this.runs.recordStep({
+              type: 'retry_backoff',
+              provider: candidate.role,
+              model: candidate.config.chatModel,
+              nextAttempt: attempt + 2,
+              delayMs,
+            });
+            await sleep(delayMs);
+            continue;
+          }
+          this.breakerUntil.set(breakerKey, Date.now() + BREAKER_MS);
+          if (failure.retryable && next) {
+            switchToBackup = true;
+            this.runs.recordStep({
+              type: 'failover',
+              from: candidate.config.chatModel,
+              to: next.config.chatModel,
+              fromProvider: candidate.role,
+              reason: failure.status ? `HTTP ${failure.status}` : failure.message.slice(0, 120),
+            });
+            break;
+          }
+          throw new AppException(
+            ERROR_CODES.AI_MODEL_UNAVAILABLE,
+            '模型服务暂不可用，已切换为原文摘要',
+            503,
+          );
+        }
+      }
+      if (!switchToBackup && !next) break;
+    }
+
+    this.logger.warn(
+      { model: config.chatModel, reason: lastError?.message },
+      '模型服务暂不可用，已尝试所有候选模型',
+    );
+    throw new AppException(
+      ERROR_CODES.AI_MODEL_UNAVAILABLE,
+      '模型服务暂不可用，已切换为原文摘要',
+      503,
+    );
   }
 
   async embed(
@@ -453,13 +752,17 @@ export class ModelService {
       timeoutMs: config.timeoutMs,
     });
     if (response.status < 200 || response.status >= 300) {
-      throw new Error(`模型返回 HTTP ${response.status}`);
+      throw new ModelCallError(
+        `模型返回 HTTP ${response.status}`,
+        response.status,
+        isRetryableStatus(response.status),
+      );
     }
     let parsed: CompletionResponse;
     try {
       parsed = JSON.parse(response.text) as CompletionResponse;
     } catch {
-      throw new Error('模型返回非 JSON');
+      throw new ModelCallError('模型返回非 JSON', undefined, true);
     }
     return parsed;
   }
@@ -493,11 +796,15 @@ export class ModelService {
     };
   }
 
-  private breakerKey(tenantId: string, scope: 'chat' | 'embedding'): string {
+  private chatBreakerKey(tenantId: string, model: string): string {
+    return `${tenantId}:chat:${model}`;
+  }
+
+  private breakerKey(tenantId: string, scope: 'embedding'): string {
     return `${tenantId}:${scope}`;
   }
 
-  private assertBreaker(tenantId: string, scope: 'chat' | 'embedding', model: string): void {
+  private assertBreaker(tenantId: string, scope: 'embedding', model: string): void {
     const until = this.breakerUntil.get(this.breakerKey(tenantId, scope)) ?? 0;
     if (until > Date.now()) {
       throw new AppException(
@@ -508,16 +815,19 @@ export class ModelService {
     }
   }
 
-  private openBreaker(tenantId: string, scope: 'chat' | 'embedding'): void {
+  private openBreaker(tenantId: string, scope: 'embedding'): void {
     this.breakerUntil.set(this.breakerKey(tenantId, scope), Date.now() + BREAKER_MS);
   }
 
   private clearBreaker(tenantId: string): void {
-    this.breakerUntil.delete(this.breakerKey(tenantId, 'chat'));
     this.breakerUntil.delete(this.breakerKey(tenantId, 'embedding'));
+    const prefix = `${tenantId}:chat:`;
+    for (const key of [...this.breakerUntil.keys()]) {
+      if (key.startsWith(prefix)) this.breakerUntil.delete(key);
+    }
   }
 
-  private clearBreakerKey(tenantId: string, scope: 'chat' | 'embedding'): void {
+  private clearBreakerKey(tenantId: string, scope: 'embedding'): void {
     this.breakerUntil.delete(this.breakerKey(tenantId, scope));
   }
 

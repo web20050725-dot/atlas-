@@ -5,45 +5,27 @@ import { Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { queryKeys } from '@/lib/query';
 import { cn } from '@/lib/utils';
+import { focusForPage } from '../agent-context';
 import type { AgentMode } from '../api';
 import { AgentChatPanel } from './AgentChatPanel';
 
-function focusForPage(
-  pathname: string,
-  params: URLSearchParams,
-): Record<string, unknown> | undefined {
-  if (pathname.startsWith('/meta/forms')) {
-    const code = params.get('code');
-    return code ? { type: 'form', code, label: `表单 ${code}` } : undefined;
-  }
-  if (pathname.startsWith('/flow/definitions')) {
-    const code = params.get('code');
-    const node = params.get('node');
-    if (!code) return undefined;
-    return {
-      type: node ? 'flow_node' : 'flow',
-      code,
-      ...(node ? { node } : {}),
-      label: `流程 ${code}${node ? ` · 节点 ${node}` : ''}`,
-    };
-  }
-  if (pathname.startsWith('/org')) {
-    const unit = params.get('unit');
-    return unit ? { type: 'org_unit', code: unit, label: `组织 ${unit}` } : undefined;
-  }
-  if (pathname.startsWith('/meta/objects')) {
-    const code = params.get('code');
-    return code ? { type: 'object', code, label: `业务对象 ${code}` } : undefined;
-  }
-  return undefined;
-}
+export { focusForPage };
 
-export function AgentDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AgentDrawer({
+  open,
+  onClose,
+  modeOverride = 'auto',
+}: {
+  open: boolean;
+  onClose: () => void;
+  modeOverride?: 'auto' | AgentMode;
+}) {
   const location = useLocation();
   const [params] = useSearchParams();
   const queryClient = useQueryClient();
   const focus = useMemo(() => focusForPage(location.pathname, params), [location.pathname, params]);
   const mode: AgentMode = useMemo(() => {
+    if (modeOverride !== 'auto') return modeOverride;
     if (
       location.pathname.startsWith('/meta') ||
       location.pathname.startsWith('/flow/definitions') ||
@@ -54,7 +36,7 @@ export function AgentDrawer({ open, onClose }: { open: boolean; onClose: () => v
       return 'config';
     }
     return 'action';
-  }, [location.pathname]);
+  }, [location.pathname, modeOverride]);
 
   useEffect(() => {
     if (!open) return;
@@ -96,7 +78,7 @@ export function AgentDrawer({ open, onClose }: { open: boolean; onClose: () => v
         </header>
         <div className="min-h-0 flex-1 p-3">
           <AgentChatPanel
-            key={`${mode}:${JSON.stringify(focus ?? {})}`}
+            key={`${mode}:${location.pathname}:${JSON.stringify(focus)}`}
             mode={mode}
             focus={focus}
             allowPublish={mode === 'config'}

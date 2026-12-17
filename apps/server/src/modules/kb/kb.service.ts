@@ -254,7 +254,9 @@ export class KbService {
     if (!normalized) {
       throw new AppException(ERROR_CODES.VALIDATION_FAILED, '问题不能为空', 400);
     }
-    const allowed = allowedKbCategories(auth.currentUser);
+    const rawAllowed = allowedKbCategories(auth.currentUser);
+    // WP-29：对内问答与对外访客客服严格隔离，内部检索永不命中 public_external 空间。
+    const allowed = rawAllowed === 'all' ? 'all' : rawAllowed.filter((category) => category !== 'public_external');
     const lists: RetrievedChunk[][] = [];
     let keywordHitCount = 0;
 
@@ -269,7 +271,7 @@ export class KbService {
       keywordHitCount = fulltext.length;
     }
 
-    if (allowed !== 'all') {
+    if (allowed === 'all' || allowed.length > 0) {
       const config = await this.model.getConfig(auth.tenant.id).catch(() => null);
       const activeDim = config?.activeEmbeddingDim;
       if (config?.embeddingModel && activeDim) {
@@ -287,21 +289,6 @@ export class KbService {
           }
         } catch {
           // 向量不可用时只保留全文检索，不阻断问答。
-        }
-      }
-    } else {
-      const config = await this.model.getConfig(auth.tenant.id).catch(() => null);
-      const activeDim = config?.activeEmbeddingDim;
-      if (config?.embeddingModel && activeDim) {
-        try {
-          const embedded = await this.model.embed(auth.tenant.id, auth.user.id, [normalized]);
-          if (embedded.dim === activeDim) {
-            lists.push(
-              await this.vectorSearch(auth.tenant.id, 'all', embedded.vectors[0] ?? [], activeDim),
-            );
-          }
-        } catch {
-          // 同上。
         }
       }
     }
@@ -322,6 +309,48 @@ export class KbService {
       restrictedCategories: [...new Set(restricted.map((item) => item.category))],
       keywordHitCount,
     };
+  }
+
+  /**
+   * WP-29：对外访客客服专用检索。
+   * 仅检索 category = 'public_external' 的文档，不返回受限命中与内部标题，不做 restrictedMatches。
+   */
+  async retrievePublicExternal(
+    tenantId: string,
+    question: string,
+    userId: string | null = null,
+  ): Promise<RetrievedChunk[]> {
+    const normalized = question.trim().slice(0, 1_000);
+    if (!normalized) return [];
+    const lists: RetrievedChunk[][] = [];
+    lists.push(
+      await this.repository.fulltextSearch({
+        tenantId,
+        question: normalized,
+        categories: ['public_external'],
+        limit: FULLTEXT_LIMIT,
+      }),
+    );
+    const config = await this.model.getConfig(tenantId).catch(() => null);
+    const activeDim = config?.activeEmbeddingDim;
+    if (config?.embeddingModel && activeDim) {
+      try {
+        const embedded = await this.model.embed(tenantId, userId, [normalized]);
+        if (embedded.dim === activeDim) {
+          lists.push(
+            await this.vectorSearch(
+              tenantId,
+              ['public_external'],
+              embedded.vectors[0] ?? [],
+              activeDim,
+            ),
+          );
+        }
+      } catch {
+        // 向量不可用时退化为纯全文检索。
+      }
+    }
+    return rrfMerge(lists);
   }
 
   async listDocuments(

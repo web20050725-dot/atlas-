@@ -14,7 +14,78 @@ export interface BootstrapInput {
   adminPassword: string;
 }
 
+export interface ModelPresetView {
+  id: string;
+  name: string;
+  baseUrl: string;
+  chatModel: string;
+  backupChatModel?: string;
+  embeddingModel?: string;
+  embeddingDim?: number;
+}
+
+export interface ModelSettingsView {
+  baseUrl: string;
+  chatModel: string;
+  embeddingModel?: string | null;
+  embeddingDim?: number | null;
+  activeEmbeddingDim?: number;
+  timeoutMs: number;
+  preset?: string;
+  maxRetries?: number;
+  hasApiKey: boolean;
+  apiKeyMasked?: string;
+  backup?: {
+    baseUrl: string;
+    chatModel: string;
+    timeoutMs: number;
+    hasApiKey: boolean;
+    apiKeyMasked?: string;
+  };
+  presets?: ModelPresetView[];
+  updatedAt?: string;
+}
+
+export interface ModelSettingsSaveInput {
+  baseUrl: string;
+  chatModel: string;
+  embeddingModel?: string | null;
+  embeddingDim?: number | null;
+  timeoutMs?: number;
+  apiKey?: string | null;
+  preset?: string | null;
+  maxRetries?: number;
+  backupBaseUrl?: string | null;
+  backupChatModel?: string | null;
+  backupTimeoutMs?: number;
+  backupApiKey?: string | null;
+}
+
 export const systemApi = {
+  modelSettings(): Promise<ModelSettingsView> {
+    return http
+      .get<{ category: string; values: ModelSettingsView }>('/system/settings/model')
+      .then((result) => result.values);
+  },
+  updateModelSettings(
+    input: ModelSettingsSaveInput,
+  ): Promise<{ settings: ModelSettingsView; embeddingChanged: boolean; reembedQueued: boolean }> {
+    return http.put<{ settings: ModelSettingsView; embeddingChanged: boolean; reembedQueued: boolean }>(
+      '/system/settings/model',
+      input,
+    );
+  },
+  testModel(input: {
+    baseUrl: string;
+    chatModel: string;
+    timeoutMs?: number;
+    apiKey?: string | null;
+  }): Promise<{ ok: boolean; latencyMs: number; model?: string; message: string }> {
+    return http.post<{ ok: boolean; latencyMs: number; model?: string; message: string }>(
+      '/system/settings/model/test',
+      input,
+    );
+  },
   bootstrapStatus(): Promise<BootstrapStatus> {
     return http.get<BootstrapStatus>('/system/bootstrap-status');
   },

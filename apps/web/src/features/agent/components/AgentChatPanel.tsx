@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
+import type { EChartsOption } from 'echarts';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -12,8 +13,9 @@ import {
   Wand2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { StatusTag } from '@atlas/ui-web';
+import { EChart, StatusTag } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
+import { designTokens } from '@/design/tokens';
 import { agentApi, type AgentCard, type AgentChatResult, type AgentMode } from '../api';
 import { cn } from '@/lib/utils';
 
@@ -69,6 +71,112 @@ function stringList(value: unknown): string[] {
     : [];
 }
 
+/** WP-29：对话问数结构化图表块，复用 @atlas/ui-web 的 EChart 渲染。 */
+function ChartCardView({ card }: { card: AgentCard }) {
+  const title = cardText(card, 'title') ?? '数据图表';
+  const chartType = card.chartType === 'line' || card.chartType === 'pie' ? card.chartType : 'bar';
+  const unit = cardText(card, 'unit') ?? '';
+  const categories = Array.isArray(card.categories) ? card.categories.map((item) => String(item)) : [];
+  const rawSeries = Array.isArray(card.series)
+    ? (card.series as Array<{ name?: unknown; data?: unknown }>)
+        .map((item) => ({
+          name: String(item.name ?? ''),
+          data: Array.isArray(item.data) ? item.data.map((value) => Number(value ?? 0)) : [],
+        }))
+        .filter((item) => item.data.length > 0)
+    : [];
+
+  const option = useMemo<EChartsOption>(() => {
+    if (categories.length === 0 || rawSeries.length === 0) return {};
+    if (chartType === 'pie') {
+      return {
+        color: [
+          designTokens.color.primary,
+          designTokens.color.success,
+          designTokens.color.warning,
+          designTokens.color.ink3,
+        ],
+        tooltip: {
+          trigger: 'item',
+          formatter: unit ? `{b}: {c}${unit} ({d}%)` : '{b}: {c} ({d}%)',
+        },
+        legend: { bottom: 0, textStyle: { color: designTokens.color.ink2 } },
+        series: [
+          {
+            type: 'pie',
+            radius: ['45%', '70%'],
+            center: ['50%', '44%'],
+            label: { show: false },
+            data: categories.map((name, index) => ({
+              name,
+              value: rawSeries[0]?.data[index] ?? 0,
+            })),
+          },
+        ],
+      };
+    }
+    return {
+      color: [
+        designTokens.color.primary,
+        designTokens.color.success,
+        designTokens.color.warning,
+        designTokens.color.ink3,
+      ],
+      tooltip: { trigger: 'axis' },
+      ...(rawSeries.length > 1
+        ? { legend: { top: 0, textStyle: { color: designTokens.color.ink2 } } }
+        : {}),
+      grid: {
+        left: 8,
+        right: 8,
+        bottom: 0,
+        top: rawSeries.length > 1 ? 32 : 16,
+        containLabel: true,
+      },
+      xAxis: {
+        type: 'category',
+        data: categories,
+        axisLine: { lineStyle: { color: designTokens.color.line } },
+        axisLabel: { color: designTokens.color.ink3 },
+      },
+      yAxis: {
+        type: 'value',
+        splitLine: { lineStyle: { color: designTokens.color.line } },
+        axisLabel: {
+          color: designTokens.color.ink3,
+          formatter: unit ? `{value}${unit}` : '{value}',
+        },
+      },
+      series: rawSeries.map((item) => ({
+        name: item.name,
+        type: chartType === 'line' ? 'line' : 'bar',
+        smooth: chartType === 'line',
+        barMaxWidth: 22,
+        ...(chartType === 'bar' ? { itemStyle: { borderRadius: [4, 4, 0, 0] } } : {}),
+        data: item.data,
+      })),
+    };
+  }, [card]);
+
+  if (categories.length === 0 || rawSeries.length === 0) {
+    return (
+      <div className="mt-2 rounded-control border border-line bg-surface/80 p-3 text-xs text-ink-3">
+        暂无可视化数据。
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2 w-[320px] max-w-full rounded-control border border-line bg-surface p-2">
+      <div className="mb-1 flex items-center justify-between gap-2 px-1">
+        <p className="truncate text-xs font-medium text-ink">{title}</p>
+        <span className="shrink-0 text-[10px] text-ink-3">受数据权限约束</span>
+      </div>
+      <EChart option={option} height={220} ariaLabel={`${title}（${chartType}）`} />
+    </div>
+  );
+}
+
 function CardView({
   card,
   confirmed,
@@ -86,6 +194,10 @@ function CardView({
   onChooseText: (text: string) => void;
   onPublish: () => void;
 }) {
+  if (card.type === 'chart') {
+    return <ChartCardView card={card} />;
+  }
+
   if (card.type === 'action_draft') {
     const missing = stringList(card.missingFields);
     return (

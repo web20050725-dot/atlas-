@@ -13,6 +13,7 @@ export * from './schema/flow';
 export * from './schema/config';
 export * from './schema/automation';
 export * from './schema/agent';
+export * from './schema/agent-runtime';
 export * from './schema/report';
 export * from './schema/channel';
 export * from './schema/inventory';

@@ -118,7 +118,12 @@ export function extractLine(text: string): string | undefined {
   const match = /([A-Za-z0-9一二三四五六七八九十]+)\s*(?:号)?线/.exec(text);
   if (match?.[1]) return `${match[1]}线`;
   const named = /(?:产线|线体)\s*[:：]?\s*([^\s，,。；;]+)/.exec(text);
-  return named?.[1];
+  const value = named?.[1];
+  // 避免把“各产线合格率并画柱状图”之类问数短语误当成产线名称过滤条件。
+  if (!value || /合格率|不良率|合格|不良|产量|统计|图表|柱状图|条形图|折线图|饼图|趋势图/.test(value)) {
+    return undefined;
+  }
+  return value;
 }
 
 export function extractWorkOrderKeyword(text: string): string | undefined {

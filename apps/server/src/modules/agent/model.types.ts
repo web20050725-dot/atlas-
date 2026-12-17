@@ -34,11 +34,71 @@ export interface ModelUsage {
   completionTokens: number;
   latencyMs: number;
   model: string;
+  failoverUsed?: boolean;
 }
 
 export interface ModelChatResult {
   content: string;
   usage: ModelUsage;
+}
+
+export interface ModelPreset {
+  id: string;
+  name: string;
+  baseUrl: string;
+  chatModel: string;
+  backupChatModel?: string;
+  embeddingModel?: string;
+  embeddingDim?: number;
+}
+
+/** 内置主流模型预设（OpenAI 兼容协议），仅作为配置模板，不绑定任何厂商密钥。 */
+export const MODEL_PRESETS: readonly ModelPreset[] = [
+  {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    chatModel: 'deepseek-chat',
+    backupChatModel: 'deepseek-reasoner',
+  },
+  {
+    id: 'qwen',
+    name: '通义千问（兼容模式）',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    chatModel: 'qwen-plus',
+    backupChatModel: 'qwen-turbo',
+    embeddingModel: 'text-embedding-v3',
+    embeddingDim: 1_024,
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    chatModel: 'gpt-4o-mini',
+    backupChatModel: 'gpt-4.1-mini',
+    embeddingModel: 'text-embedding-3-small',
+    embeddingDim: 1_536,
+  },
+  {
+    id: 'zhipu',
+    name: '智谱 GLM',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    chatModel: 'glm-4-flash',
+    backupChatModel: 'glm-4-plus',
+  },
+  {
+    id: 'custom',
+    name: '自定义 OpenAI 兼容网关',
+    baseUrl: '',
+    chatModel: '',
+  },
+];
+
+export interface BackupModelConfig {
+  baseUrl: string;
+  chatModel: string;
+  timeoutMs: number;
+  apiKey?: string;
 }
 
 export interface ModelConfig {
@@ -49,10 +109,23 @@ export interface ModelConfig {
   activeEmbeddingDim?: number;
   timeoutMs: number;
   apiKey?: string;
+  preset?: string;
+  maxRetries?: number;
+  backup?: BackupModelConfig;
 }
 
-export interface ModelSettings extends ModelConfig {
+export interface ModelBackupSettings {
+  baseUrl: string;
+  chatModel: string;
+  timeoutMs: number;
+  hasApiKey: boolean;
+  apiKeyMasked?: string;
+}
+
+export interface ModelSettings extends Omit<ModelConfig, 'backup'> {
   hasApiKey: boolean;
   apiKeyMasked?: string;
   updatedAt?: string;
+  backup?: ModelBackupSettings;
+  presets?: readonly ModelPreset[];
 }

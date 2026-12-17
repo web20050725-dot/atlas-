@@ -40,6 +40,11 @@ export const queryKeys = {
     guide: ['agent', 'guide'] as const,
     usage: (params: Record<string, unknown> = {}) => ['agent', 'usage', params] as const,
     missed: ['agent', 'missed'] as const,
+    floatingBall: ['agent', 'floating-ball'] as const,
+    runs: (params: Record<string, unknown> = {}) => ['agent', 'runs', params] as const,
+    run: (id: string) => ['agent', 'run', id] as const,
+    guestConfig: ['agent', 'guest-support', 'config'] as const,
+    guestStats: ['agent', 'guest-support', 'stats'] as const,
   },
   system: {
     settings: ['system', 'settings'] as const,

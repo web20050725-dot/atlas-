@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { DATABASE } from '../../common/db/database.module';
 import type { Database } from '../../common/db/db';
 import { kbChunks, kbDocuments, kbMissedQueries } from '../../common/db/schema/agent';
@@ -170,7 +170,7 @@ export class KbRepository {
     if (terms.length === 0) return [];
     const categoryFilter =
       input.categories === 'all'
-        ? sql``
+        ? sql`and d.category <> 'public_external'`
         : sql`and d.category in (${sql.join(
             input.categories.map((category) => sql`${category}`),
             sql`, `,
@@ -224,7 +224,7 @@ export class KbRepository {
     if (dim < 1 || dim > 4_000) return [];
     const categoryFilter =
       input.categories === 'all'
-        ? sql``
+        ? sql`and d.category <> 'public_external'`
         : sql`and d.category in (${sql.join(
             input.categories.map((category) => sql`${category}`),
             sql`, `,
@@ -277,7 +277,9 @@ export class KbRepository {
       eq(kbChunks.embeddingDim, input.dim),
       sql`${kbChunks.embedding} is not null`,
     ];
-    if (input.categories !== 'all' && input.categories.length > 0) {
+    if (input.categories === 'all') {
+      conditions.push(ne(kbDocuments.category, 'public_external'));
+    } else if (input.categories.length > 0) {
       conditions.push(inArray(kbDocuments.category, input.categories));
     }
     const rows = await this.db
@@ -336,6 +338,7 @@ export class KbRepository {
     const conditions: SQL[] = [
       eq(kbDocuments.tenantId, input.tenantId),
       eq(kbDocuments.status, 'active'),
+      ne(kbDocuments.category, 'public_external'),
       sql`(${kbDocuments.title} ilike ${'%' + input.question + '%'} or exists (
         select 1 from kb_chunks c
         where c.doc_id = ${kbDocuments.id} and c.content ilike ${'%' + input.question + '%'}

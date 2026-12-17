@@ -12,6 +12,8 @@ import { MetaService } from '../meta/meta.service';
 import { RecordService } from '../record/record.service';
 import { ReportService } from '../report/report.service';
 import { AgentActionRepository, type AgentActionDraftRow } from './agent.action.repository';
+import { AgentRunService } from './agent-run.service';
+import { extractToolKeywords } from './tool-turn-buffer';
 import {
   buildAction,
   extractDate,
@@ -27,6 +29,7 @@ export interface ActionCard {
     | 'action_draft'
     | 'record_choices'
     | 'task_result'
+    | 'chart'
     | 'external_tools'
     | 'external_tool_draft'
     | 'external_tool_result';
@@ -66,6 +69,49 @@ interface DraftPayload {
 
 const DRAFT_TTL_MS = 15 * 60 * 1000;
 
+function localDateInTimeZone(timeZone: string, offsetDays = 0): string {
+  let today: string;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? '01';
+    today = `${pick('year')}-${pick('month')}-${pick('day')}`;
+  } catch {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? '01';
+    today = `${pick('year')}-${pick('month')}-${pick('day')}`;
+  }
+  const base = Date.parse(`${today}T00:00:00Z`);
+  return new Date(base + offsetDays * 86_400_000).toISOString().slice(0, 10);
+}
+
+function chartDateRange(
+  content: string,
+  timeZone: string,
+): { label: string; from: string; to: string } {
+  const today = localDateInTimeZone(timeZone, 0);
+  const explicit = extractDate(content);
+  if (explicit) return { label: explicit === today ? '今天' : explicit, from: explicit, to: explicit };
+  if (/(近|最近)\s*30\s*天|近一个月|最近一个月/.test(content)) {
+    return { label: '近 30 天', from: localDateInTimeZone(timeZone, -29), to: today };
+  }
+  if (/本周|这周/.test(content)) {
+    const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+    const offset = -((weekday + 6) % 7);
+    return { label: '本周', from: localDateInTimeZone(timeZone, offset), to: today };
+  }
+  return { label: '近 7 天', from: localDateInTimeZone(timeZone, -6), to: today };
+}
+
 @Injectable()
 export class ActionService {
   constructor(
@@ -79,6 +125,7 @@ export class ActionService {
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(McpClientService) private readonly mcpClient: McpClientService,
     @Inject(PermissionCacheService) private readonly cache: PermissionCacheService,
+    @Inject(AgentRunService) private readonly runs: AgentRunService,
   ) {}
 
   async chat(
@@ -110,6 +157,12 @@ export class ActionService {
     if (/^(确认|确认提交|提交|好的|可以|没问题|就这样)[。！!]?$/.test(content)) {
       const pendingExternal = await this.consumeExternalToolDraft(auth, conversationId);
       if (pendingExternal) {
+        this.runs.recordStep({
+          type: 'tool_call',
+          serverCode: pendingExternal.serverCode,
+          toolName: pendingExternal.toolName,
+        });
+        this.runs.recordToolCall();
         const invoked = await this.mcpClient.invokeTool(auth, {
           serverCode: pendingExternal.serverCode,
           toolName: pendingExternal.toolName,
@@ -144,6 +197,10 @@ export class ActionService {
       case 'create_record':
         return this.handleCreate(auth, conversationId, content, route);
       default:
+        {
+          const autoTools = await this.tryAutoToolDiscovery(auth, conversationId, content);
+          if (autoTools) return autoTools;
+        }
         return this.handleHelp(conversationId);
     }
   }
@@ -571,6 +628,8 @@ export class ActionService {
   ): Promise<ActionChatResult> {
     const object = await this.resolveObject(auth, content, this.queryPreferred(content));
     if (!object) {
+      const autoTools = await this.tryAutoToolDiscovery(auth, conversationId, content);
+      if (autoTools) return autoTools;
       return this.reply(
         conversationId,
         '请说明要统计哪类数据，例如“今天 A 线合格多少、不良多少”或“本月报销多少笔”。',
@@ -592,6 +651,111 @@ export class ActionService {
     );
     const date = extractDate(content);
     const dateRange = date && dateField ? { field: dateField, from: date, to: date } : undefined;
+
+    // WP-29：对话内嵌图表（复用受数据权限约束的聚合查询，无数据不生成空图表）。
+    const wantsChart = /柱状图|条形图|折线图|饼图|趋势图|图表/.test(content);
+    if (wantsChart) {
+      const chartType: 'bar' | 'line' | 'pie' = /折线图|趋势图/.test(content)
+        ? 'line'
+        : /饼图/.test(content)
+          ? 'pie'
+          : 'bar';
+      const wantsRate = /合格率|合格比例/.test(content) && fieldCodes.has('good_qty') && fieldCodes.has('defect_qty');
+      const dimensions = fieldCodes.has('line')
+        ? [{ field: 'line' }]
+        : dateField
+          ? [{ field: dateField, bucket: 'day' as const }]
+          : [];
+      if (dimensions.length > 0) {
+        const chartMetrics = wantsRate
+          ? ([
+              { op: 'sum', field: 'good_qty' },
+              { op: 'sum', field: 'defect_qty' },
+            ] as never)
+          : (metrics as never);
+        const range = chartDateRange(content, auth.tenant.timezone || 'Asia/Shanghai');
+        const chartResult = await this.reports.query(auth, {
+          objectCode: object.code,
+          dimensions,
+          metrics: chartMetrics,
+          ...(conditions.length > 0 ? { filterAst: { logic: 'and', conditions } } : {}),
+          ...(dateField && range.from && range.to
+            ? { dateRange: { field: dateField, from: range.from, to: range.to } }
+            : {}),
+          limit: 100,
+        });
+        this.runs.recordStep({
+          type: 'chart_query',
+          objectCode: object.code,
+          chartType,
+          rowCount: chartResult.rowCount,
+        });
+        if (chartResult.rowCount === 0 || !chartResult.rows[0]) {
+          return this.reply(
+            conversationId,
+            `${range.label}没有查到符合条件「${object.name}」数据，未生成图表。`,
+          );
+        }
+        const dimensionKey =
+          chartResult.columns.find((column) => column.kind === 'dimension')?.key ??
+          dimensions[0]?.field ??
+          'line';
+        const categories = chartResult.rows.map((row) => String(row[dimensionKey] ?? '未分类'));
+        let series: Array<{ name: string; data: number[] }>;
+        let unit = '';
+        if (wantsRate) {
+          const goodKey =
+            chartResult.columns.find((column) => column.kind === 'metric' && column.field === 'good_qty')
+              ?.key ?? 'sum_good_qty';
+          const defectKey =
+            chartResult.columns.find((column) => column.kind === 'metric' && column.field === 'defect_qty')
+              ?.key ?? 'sum_defect_qty';
+          series = [
+            {
+              name: '合格率',
+              data: chartResult.rows.map((row) => {
+                const good = Number(row[goodKey] ?? 0);
+                const defect = Number(row[defectKey] ?? 0);
+                const total = good + defect;
+                return total > 0 ? Math.round((good / total) * 10_000) / 100 : 0;
+              }),
+            },
+          ];
+          unit = '%';
+        } else {
+          const metricColumns = chartResult.columns.filter((column) => column.kind === 'metric');
+          series = metricColumns.map((column) => ({
+            name: column.label,
+            data: chartResult.rows.map((row) => Number(row[column.key] ?? 0)),
+          }));
+        }
+        const scopeLabel = fieldCodes.has('line') ? (line ? `${line} ` : '各产线') : '';
+        const title = `${range.label}${scopeLabel}${wantsRate ? '合格率' : object.name}`;
+        const summary = series
+          .map(
+            (item) =>
+              `${item.name}：${categories
+                .map((category, index) => `${category} ${item.data[index] ?? 0}${unit}`)
+                .join('、')}`,
+          )
+          .join('；');
+        return this.reply(conversationId, `${title}：${summary}。`, {
+          type: 'chart',
+          chartType,
+          title,
+          categories,
+          series,
+          unit,
+          rows: chartResult.rows,
+          source: {
+            objectCode: object.code,
+            objectName: object.name,
+            dateRange: { from: range.from, to: range.to },
+            rowCount: chartResult.rowCount,
+          },
+        });
+      }
+    }
 
     const result = await this.reports.query(auth, {
       objectCode: object.code,
@@ -644,6 +808,14 @@ export class ActionService {
     if (loadMatch) {
       const query = (loadMatch[1] ?? '').trim();
       const result = await this.mcpClient.loadTools(auth, query);
+      this.runs.recordStep({
+        type: 'tool_load',
+        mode: 'explicit',
+        query,
+        toolCount: result.tools.length,
+        totalCandidates: result.totalCandidates,
+      });
+      this.runs.recordToolCall();
       await this.cache.set(
         loadedCacheKey,
         result.tools.map((tool) => ({
@@ -734,6 +906,8 @@ export class ActionService {
           },
         );
       }
+      this.runs.recordStep({ type: 'tool_call', serverCode, toolName: matched.name });
+      this.runs.recordToolCall();
       const invoked = await this.mcpClient.invokeTool(auth, {
         serverCode,
         toolName: matched.name,
@@ -768,6 +942,63 @@ export class ActionService {
     return draft;
   }
 
+  /**
+   * WP-29 Thin ReAct：未匹配内置路由时按内容关键词自动渐进发现外部工具。
+   * 仅在用户具备 mcp:server:read 时触发，命中后与显式 load_tools 共用会话缓存。
+   */
+  private async tryAutoToolDiscovery(
+    auth: AuthContext,
+    conversationId: string,
+    content: string,
+  ): Promise<ActionChatResult | null> {
+    const permissions = auth.currentUser.permissions;
+    if (!permissions.includes('*') && !permissions.includes('mcp:server:read')) return null;
+    const query = extractToolKeywords(content);
+    if (!query) return null;
+    let result: Awaited<ReturnType<McpClientService['loadTools']>>;
+    try {
+      result = await this.mcpClient.loadTools(auth, query, 8);
+    } catch {
+      return null;
+    }
+    this.runs.recordStep({
+      type: 'tool_load',
+      mode: 'auto',
+      query,
+      toolCount: result.tools.length,
+      totalCandidates: result.totalCandidates,
+    });
+    this.runs.recordToolCall();
+    if (result.tools.length === 0) return null;
+    const loadedCacheKey = `mcp:loaded:${auth.tenant.id}:${auth.user.id}:${conversationId}`;
+    await this.cache.set(
+      loadedCacheKey,
+      result.tools.map((tool) => ({
+        serverCode: tool.serverCode,
+        name: tool.name,
+        qualifiedName: tool.qualifiedName,
+        readOnlyHint: tool.readOnlyHint === true,
+      })),
+      600,
+    );
+    const answer = [
+      `已按需发现 ${result.tools.length} 个与「${query}」相关的外部工具：`,
+      ...result.tools.map(
+        (tool) =>
+          `- ${tool.serverCode}/${tool.name}（${tool.qualifiedName}）：${tool.description || '无描述'}`,
+      ),
+      '如需调用，请发送：call_tool <serverCode> <toolName> <JSON 参数>。',
+    ].join('\n');
+    return this.reply(conversationId, answer, {
+      type: 'external_tools',
+      tools: result.tools,
+      totalCandidates: result.totalCandidates,
+      limit: result.limit,
+      rateLimitCount: result.rateLimitCount,
+      autoDiscovered: true,
+    });
+  }
+
   private async handleHelp(conversationId: string): Promise<ActionChatResult> {
     return this.reply(
       conversationId,
@@ -776,7 +1007,7 @@ export class ActionService {
         '1. 一句话报工：例如“A 线工单 0312 今天合格 480、不良 6 划伤”。',
         '2. 一句话发单：例如“报销昨天打车去机场 86 元”“请假 2 天”。',
         '3. 查进度：例如“我的报销到哪了”。',
-        '4. 对话问数：例如“今天 A 线合格多少、不良多少”。',
+        '4. 对话问数：例如“今天 A 线合格多少、不良多少”，或“统计近 7 天各产线合格率并画柱状图”。',
         '5. 一句话审批：例如“同意”“驳回 价格超预算”。',
         '涉及写入的操作都会先生成草稿，确认后才落库。',
       ].join('\n'),
