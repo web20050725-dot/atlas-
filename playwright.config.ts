@@ -23,7 +23,7 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop-chromium',
-      testIgnore: [/h5\.spec\.ts/, /wp37.*\.spec\.ts/, /deployed\.spec\.ts/],
+      testIgnore: [/h5\.spec\.ts/, /wp37.*\.spec\.ts/, /wp42.*\.spec\.ts/, /deployed\.spec\.ts/],
       use: {
         ...devices['Desktop Chrome'],
         channel: 'chromium',

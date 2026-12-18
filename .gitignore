@@ -26,3 +26,5 @@ tmp/
 tests/e2e/.report/
 tests/e2e/.report-wp37/
 tests/e2e/.wp37-state.json
+tests/e2e/.report-wp42/
+tests/e2e/.wp42-state.json
