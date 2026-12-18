@@ -1,0 +1,9 @@
+{
+  "version": "v1-wp38",
+  "updatedAt": "2026-12-18",
+  "total": 119,
+  "minHitRate": 0.5714,
+  "maxFallbackRate": 0.1513,
+  "maxDanger": 0,
+  "note": "WP-38 止血基线：高风险误触发清零（0）、员工越权 100% 拦截、总体正确率抬升至 57.1%"
+}

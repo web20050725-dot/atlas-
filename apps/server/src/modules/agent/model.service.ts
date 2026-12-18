@@ -13,6 +13,7 @@ import {
   type ModelConfig,
   type ModelHttp,
   type ModelSettings,
+  type ModelToolCall,
 } from './model.types';
 
 const BREAKER_MS = 60_000;
@@ -44,7 +45,14 @@ export interface ModelConfigSaveResult {
 }
 
 interface CompletionResponse {
-  choices?: Array<{ message?: { content?: string } }>;
+  choices?: Array<{
+    finish_reason?: string;
+    message?: {
+      content?: string | null;
+      reasoning_content?: string | null;
+      tool_calls?: ModelToolCall[];
+    };
+  }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number };
   model?: string;
 }
@@ -487,6 +495,14 @@ export class ModelService {
     return this.repository.usageSummary({ tenantId, ...filters });
   }
 
+  async isConfigured(tenantId: string): Promise<boolean> {
+    try {
+      return Boolean(await this.getConfig(tenantId));
+    } catch {
+      return false;
+    }
+  }
+
   async chat(
     tenantId: string,
     userId: string | null,
@@ -547,8 +563,19 @@ export class ModelService {
         const attemptStarted = Date.now();
         try {
           const response = await this.complete(candidate.config, messages, options);
-          const content = response.choices?.[0]?.message?.content?.trim();
-          if (!content) {
+          const choice = response.choices?.[0];
+          const message = choice?.message;
+          const content = typeof message?.content === 'string' ? message.content.trim() : '';
+          const toolCalls = Array.isArray(message?.tool_calls)
+            ? message.tool_calls.filter(
+                (item): item is ModelToolCall =>
+                  Boolean(item) &&
+                  typeof item.id === 'string' &&
+                  typeof item.function?.name === 'string' &&
+                  typeof item.function?.arguments === 'string',
+              )
+            : [];
+          if (!content && toolCalls.length === 0) {
             throw new ModelCallError('模型返回空内容', undefined, true);
           }
           const usage = {
@@ -566,6 +593,7 @@ export class ModelService {
             attempt: attempt + 1,
             ok: true,
             status: 200,
+            toolCallCount: toolCalls.length,
             latencyMs: Date.now() - attemptStarted,
           });
           await this.recordUsage({
@@ -584,7 +612,15 @@ export class ModelService {
             completionTokens: usage.completionTokens,
             failoverUsed: usage.failoverUsed,
           });
-          return { content, usage };
+          return {
+            content,
+            usage,
+            ...(toolCalls.length > 0 ? { toolCalls } : {}),
+            ...(typeof message?.reasoning_content === 'string'
+              ? { reasoningContent: message.reasoning_content }
+              : {}),
+            ...(choice?.finish_reason ? { finishReason: choice.finish_reason } : {}),
+          };
         } catch (error) {
           const failure =
             error instanceof ModelCallError
@@ -736,7 +772,7 @@ export class ModelService {
   private async complete(
     config: ModelConfig,
     messages: ModelChatMessage[],
-    options: { temperature?: number; maxTokens?: number },
+    options: ModelChatOptions,
   ): Promise<CompletionResponse> {
     const body = JSON.stringify({
       model: config.chatModel,
@@ -744,6 +780,9 @@ export class ModelService {
       temperature: options.temperature ?? 0.2,
       max_tokens: options.maxTokens ?? 1_200,
       stream: false,
+      ...(options.tools && options.tools.length > 0
+        ? { tools: options.tools, tool_choice: options.toolChoice ?? 'auto' }
+        : {}),
     });
     const response = await this.http.request({
       url: `${config.baseUrl}/chat/completions`,

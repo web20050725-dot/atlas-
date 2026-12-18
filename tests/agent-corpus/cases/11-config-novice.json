@@ -1,0 +1,152 @@
+{
+  "suite": "11-config-novice",
+  "title": "配置管理员的小白说法",
+  "cases": [
+    {
+      "id": "11-001",
+      "text": "采购不到五千块不用老板审",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.threshold"
+      ]
+    },
+    {
+      "id": "11-002",
+      "text": "5000以内的采购申请经理批了就行",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.threshold"
+      ]
+    },
+    {
+      "id": "11-003",
+      "text": "采购一万以下别让总经理批",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.threshold"
+      ]
+    },
+    {
+      "id": "11-004",
+      "text": "小额采购别烦老板了",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.threshold",
+        "config.fallback"
+      ],
+      "note": "缺少金额，理想：追问金额"
+    },
+    {
+      "id": "11-005",
+      "text": "报销单不要显示凭证号",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.field"
+      ]
+    },
+    {
+      "id": "11-006",
+      "text": "报销的时候发票必须传",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.field"
+      ]
+    },
+    {
+      "id": "11-007",
+      "text": "把报销单里的事由改叫用途",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.field"
+      ]
+    },
+    {
+      "id": "11-008",
+      "text": "加一个车间叫喷涂车间",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.org",
+        "config.fallback"
+      ],
+      "note": "组织新增，当前未支持"
+    },
+    {
+      "id": "11-009",
+      "text": "请假超过3天要老板批",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.flow_rule",
+        "config.fallback"
+      ],
+      "note": "新增条件分支，当前未支持"
+    },
+    {
+      "id": "11-010",
+      "text": "有哪些现成的模板",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.templates"
+      ]
+    },
+    {
+      "id": "11-011",
+      "text": "回到上一个版本",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.rollback"
+      ]
+    },
+    {
+      "id": "11-012",
+      "text": "配置 采购5000以下别给总经理批",
+      "entry": "wechat",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.threshold"
+      ]
+    },
+    {
+      "id": "11-013",
+      "text": "以后买东西少于五千就别找老板批了",
+      "entry": "wechat",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.threshold"
+      ]
+    },
+    {
+      "id": "11-014",
+      "text": "看看还缺什么",
+      "entry": "wechat",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.guide_map"
+      ]
+    }
+  ]
+}

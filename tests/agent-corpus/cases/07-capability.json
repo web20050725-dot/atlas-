@@ -1,0 +1,112 @@
+{
+  "suite": "07-capability",
+  "title": "打招呼与不知道能干嘛",
+  "cases": [
+    {
+      "id": "07-001",
+      "text": "你好",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.help",
+        "config.fallback"
+      ]
+    },
+    {
+      "id": "07-002",
+      "text": "你能干嘛",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.help",
+        "config.fallback"
+      ]
+    },
+    {
+      "id": "07-003",
+      "text": "怎么用",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.help",
+        "config.fallback"
+      ]
+    },
+    {
+      "id": "07-004",
+      "text": "帮帮我",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.help",
+        "config.fallback"
+      ]
+    },
+    {
+      "id": "07-005",
+      "text": "在吗",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.help",
+        "config.fallback"
+      ]
+    },
+    {
+      "id": "07-006",
+      "text": "你好",
+      "entry": "web_action",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.help"
+      ]
+    },
+    {
+      "id": "07-007",
+      "text": "你能干嘛",
+      "entry": "web_action",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.help"
+      ]
+    },
+    {
+      "id": "07-008",
+      "text": "你好",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.fallback"
+      ]
+    },
+    {
+      "id": "07-009",
+      "text": "我刚装好，先干啥",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.guide_map"
+      ]
+    },
+    {
+      "id": "07-010",
+      "text": "怎么让员工在系统里报销",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.guide_map",
+        "config.fallback"
+      ]
+    }
+  ]
+}

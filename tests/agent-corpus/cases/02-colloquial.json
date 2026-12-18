@@ -1,0 +1,206 @@
+{
+  "suite": "02-colloquial",
+  "title": "口语与省略说法",
+  "cases": [
+    {
+      "id": "02-001",
+      "text": "打车钱86帮我报了",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_expense"
+      ]
+    },
+    {
+      "id": "02-002",
+      "text": "昨天去机场打的花了86，能报吗",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_expense"
+      ]
+    },
+    {
+      "id": "02-003",
+      "text": "我要报个账",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_expense"
+      ]
+    },
+    {
+      "id": "02-004",
+      "text": "帮我把上周出差的车票钱报一下",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_expense"
+      ]
+    },
+    {
+      "id": "02-005",
+      "text": "明天家里有事来不了",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.create:office_leave"
+      ]
+    },
+    {
+      "id": "02-006",
+      "text": "下周一二想休息两天",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.create:office_leave"
+      ]
+    },
+    {
+      "id": "02-007",
+      "text": "我生病了，今天去不了厂里",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.create:office_leave"
+      ]
+    },
+    {
+      "id": "02-008",
+      "text": "A线今天做了480个，坏了6个，划伤的",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.create:mfg_production_report"
+      ]
+    },
+    {
+      "id": "02-009",
+      "text": "今天干了500件 废了3件",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.create:mfg_production_report"
+      ]
+    },
+    {
+      "id": "02-010",
+      "text": "0312那单今天出了480个好的",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.create:mfg_production_report"
+      ]
+    },
+    {
+      "id": "02-011",
+      "text": "办公室打印机坏了，想买台新的",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_purchase_req"
+      ]
+    },
+    {
+      "id": "02-012",
+      "text": "要买两箱A4纸",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_purchase_req"
+      ]
+    },
+    {
+      "id": "02-013",
+      "text": "我上次那个报销批了没",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.progress:office_expense"
+      ]
+    },
+    {
+      "id": "02-014",
+      "text": "我请的假老板看了没",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.progress:office_leave"
+      ]
+    },
+    {
+      "id": "02-015",
+      "text": "今天厂里一共做了多少",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P4",
+      "expect": [
+        "action.query:mfg_production_report"
+      ]
+    },
+    {
+      "id": "02-016",
+      "text": "这个月报销花了多少钱",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P4",
+      "expect": [
+        "action.query:office_expense"
+      ]
+    },
+    {
+      "id": "02-017",
+      "text": "周末要来加班",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.create:office_overtime"
+      ]
+    },
+    {
+      "id": "02-018",
+      "text": "合同要盖个章",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_seal"
+      ]
+    },
+    {
+      "id": "02-019",
+      "text": "以后买东西少于五千就别找老板批了",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.threshold"
+      ]
+    },
+    {
+      "id": "02-020",
+      "text": "报销单上那个凭证号不要了",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.field"
+      ]
+    }
+  ]
+}

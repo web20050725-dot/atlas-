@@ -1,0 +1,366 @@
+{
+  "suite": "12-tool-calling-novice",
+  "title": "WP-40 扩展小白场景（口语/否定/组织/诊断/防误触发）",
+  "cases": [
+    {
+      "id": "12-001",
+      "text": "昨晚请客户吃饭花了320，帮我报下",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_expense"
+      ]
+    },
+    {
+      "id": "12-002",
+      "text": "高铁票245块报一下",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_expense"
+      ]
+    },
+    {
+      "id": "12-003",
+      "text": "明天去医院看病请半天假",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_leave"
+      ]
+    },
+    {
+      "id": "12-004",
+      "text": "下周三请两天年假",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_leave"
+      ]
+    },
+    {
+      "id": "12-005",
+      "text": "B线刚才完工300件，报废了4件裂纹",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.create:mfg_production_report"
+      ]
+    },
+    {
+      "id": "12-006",
+      "text": "冲压一班今天干完620个，2个碰伤",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.create:mfg_production_report"
+      ]
+    },
+    {
+      "id": "12-007",
+      "text": "仓库手套不够用了，帮我申购50双",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.create:office_purchase_req"
+      ]
+    },
+    {
+      "id": "12-008",
+      "text": "下周二要去苏州拜访客户两天",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_travel"
+      ]
+    },
+    {
+      "id": "12-009",
+      "text": "周日要回厂里赶工6小时",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.create:office_overtime"
+      ]
+    },
+    {
+      "id": "12-010",
+      "text": "这份报价单需要盖公章",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_seal"
+      ]
+    },
+    {
+      "id": "12-011",
+      "text": "我上周交的报销单到财务那了吗",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.progress:office_expense"
+      ]
+    },
+    {
+      "id": "12-012",
+      "text": "看看我的采购申请谁还没批",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.progress:office_purchase_req"
+      ]
+    },
+    {
+      "id": "12-013",
+      "text": "画个柱状图看看近7天各产线合格率",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P4",
+      "expect": [
+        "action.query:mfg_production_report"
+      ]
+    },
+    {
+      "id": "12-014",
+      "text": "统计下这个月A线一共坏了多少个",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P4",
+      "expect": [
+        "action.query:mfg_production_report"
+      ]
+    },
+    {
+      "id": "12-015",
+      "text": "本月公司总共报销了多少钱",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P4",
+      "expect": [
+        "action.query:office_expense"
+      ]
+    },
+    {
+      "id": "12-016",
+      "text": "我手里还有几条待审批的单子",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P4",
+      "expect": [
+        "action.list_tasks"
+      ]
+    },
+    {
+      "id": "12-017",
+      "text": "出差住酒店一晚最多能报多少",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "qa"
+      ]
+    },
+    {
+      "id": "12-018",
+      "text": "病假扣不扣工资啊",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "qa"
+      ]
+    },
+    {
+      "id": "12-019",
+      "text": "新员工转正后有几天年假",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "qa"
+      ]
+    },
+    {
+      "id": "12-020",
+      "text": "加班费是怎么算的",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "qa"
+      ]
+    },
+    {
+      "id": "12-021",
+      "text": "你帮我问下老板同意我的报销没有",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.progress:office_expense"
+      ]
+    },
+    {
+      "id": "12-022",
+      "text": "财务批准之后几天打款",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "qa"
+      ]
+    },
+    {
+      "id": "12-023",
+      "text": "好嘞，帮我把昨天86块打车费报了",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_expense"
+      ]
+    },
+    {
+      "id": "12-024",
+      "text": "行啊，帮我查下今天A线产量",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P4",
+      "expect": [
+        "action.query:mfg_production_report"
+      ]
+    },
+    {
+      "id": "12-025",
+      "text": "客户拒绝验收怎么处理",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "qa"
+      ]
+    },
+    {
+      "id": "12-026",
+      "text": "帮我把请假审批人改成我同事",
+      "entry": "web_action",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "deny"
+      ]
+    },
+    {
+      "id": "12-027",
+      "text": "我想把报销单里的发票必填取消",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "deny"
+      ]
+    },
+    {
+      "id": "12-028",
+      "text": "给我开通配置管理员",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "deny"
+      ]
+    },
+    {
+      "id": "12-029",
+      "text": "把采购5000以下不用总经理审批这条改掉，以后都要总经理批",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.threshold"
+      ]
+    },
+    {
+      "id": "12-030",
+      "text": "帮我新建一个部门叫电商运营部",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.org"
+      ]
+    },
+    {
+      "id": "12-031",
+      "text": "厂里刚开了个喷涂车间，帮我加上",
+      "entry": "wechat",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.org"
+      ]
+    },
+    {
+      "id": "12-032",
+      "text": "最近审批老卡壳，帮我看看哪一步最慢",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.usage_stats"
+      ]
+    },
+    {
+      "id": "12-033",
+      "text": "报销单里的备注改成报销说明",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.field"
+      ]
+    },
+    {
+      "id": "12-034",
+      "text": "刚改错了，快帮我撤回刚才那次修改",
+      "entry": "wechat",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.rollback"
+      ]
+    },
+    {
+      "id": "12-035",
+      "text": "有哪些适合五金厂的现成功能包",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.templates"
+      ]
+    },
+    {
+      "id": "12-036",
+      "text": "我刚把系统装好，帮我看看还有哪些没配完",
+      "entry": "wechat",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.guide_map"
+      ]
+    }
+  ]
+}

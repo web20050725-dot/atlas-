@@ -13,6 +13,24 @@ import { cn } from '@/lib/utils';
 
 type ConditionValue = ComponentProps<typeof ConditionBuilder>['value'];
 
+const FIELD_TYPE_LABEL: Record<string, string> = {
+  text: '单行文本',
+  textarea: '多行文本',
+  number: '数字',
+  decimal: '金额/小数',
+  select: '下拉选择',
+  multi_select: '多选',
+  date: '日期',
+  datetime: '日期时间',
+  boolean: '开关',
+  file: '附件',
+  image: '图片',
+  user: '人员',
+  org: '部门/组织',
+  subtable: '明细表',
+  relation: '关联单据',
+};
+
 const initialCondition = {
   logic: 'and',
   conditions: [{ field: 'amount', op: 'gt', value: 5000 }],
@@ -56,7 +74,7 @@ export default function FormDesignerPage() {
         autoApply: false,
       }),
     onSuccess: (result) => {
-      toast.success(`变更集 ${result.id} 已创建，发布后表单规则生效`);
+      toast.success(`修改草稿 ${result.id} 已保存，确认发布后表单规则生效`);
       void queryClient.invalidateQueries({ queryKey: queryKeys.config.changesets });
     },
     onError: (error) => toast.error(error.message),
@@ -66,10 +84,10 @@ export default function FormDesignerPage() {
     <div className="space-y-5">
       <PageHeader
         title="表单与视图"
-        description="左侧切换表单，中间实时预览，右侧配置显示/必填条件；保存只生成变更集。"
+        description="左侧切换表单，中间预览填写效果，右侧设置显示与必填条件；保存后需确认发布才生效。"
         actions={
           <Button disabled={!form.data || save.isPending} onClick={() => save.mutate()}>
-            <Save className="h-4 w-4" /> {save.isPending ? '正在生成…' : '保存变更集'}
+            <Save className="h-4 w-4" /> {save.isPending ? '正在保存…' : '保存修改草稿'}
           </Button>
         }
       />
@@ -107,7 +125,7 @@ export default function FormDesignerPage() {
         <Card>
           <CardHeader>
             <CardTitle>{form.data?.definition.name ?? '表单预览'}</CardTitle>
-            <CardDescription>预览值不会提交到后端，编辑态由 FormRenderer 接管。</CardDescription>
+            <CardDescription>此处仅预览填写效果，不会产生真实业务单据。</CardDescription>
           </CardHeader>
           <CardContent>
             {form.data ? (
@@ -153,8 +171,8 @@ export default function FormDesignerPage() {
               {(form.data?.definition.fields ?? []).map((field) => (
                 <div key={field.code} className="flex items-center justify-between text-xs">
                   <span className="text-ink">{field.name}</span>
-                  <span className="font-mono text-ink-3">
-                    {field.type}
+                  <span className="text-ink-3">
+                    {FIELD_TYPE_LABEL[field.type] ?? field.type}
                     {field.required ? ' · 必填' : ''}
                   </span>
                 </div>

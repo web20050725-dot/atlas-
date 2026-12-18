@@ -31,18 +31,18 @@ type AgentUiMessage = {
 
 const MODE_META: Record<AgentMode, { label: string; description: string; prompts: string[] }> = {
   qa: {
-    label: '知识问答',
-    description: '查制度、标准与操作规定，回答带引用。',
+    label: '制度问答',
+    description: '查公司制度、报销标准与操作规程，回答附带出处。',
     prompts: ['差旅报销标准是多少？', '采购制度里审批权限怎么规定？', '年假有多少天？'],
   },
   action: {
-    label: '对话办事',
-    description: '报销、请假、采购、报工、查进度，先草稿后确认。',
-    prompts: ['帮我报销 800 元差旅费', '我有哪些待审批任务？', '创建一张采购申请'],
+    label: '办事助手',
+    description: '报销、请假、采购、报工、查进度，先出草稿确认后再提交。',
+    prompts: ['报销昨天打车去机场 86 元', '请假 2 天', '我的报销到哪了'],
   },
   config: {
     label: '配置助手',
-    description: '改流程、字段与权限只生成变更集，确认发布才生效。',
+    description: '用对话调整流程、表单与权限，预览确认发布后才生效。',
     prompts: ['采购 5000 元以下别给总经理批', '把付款凭证号字段设为必填', '看完善度地图'],
   },
 };
@@ -391,16 +391,16 @@ function CardView({
       <div className="mt-2 rounded-control border border-warning/30 bg-warning/5 p-3">
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm font-medium text-ink">
-            {cardText(card, 'title') ?? '配置变更集草稿'}
+            {cardText(card, 'title') ?? '待发布的配置修改'}
           </span>
           <StatusTag
-            label={published ? '已发布' : '未发布'}
+            label={published ? '已生效' : '待发布'}
             tone={published ? 'success' : 'warning'}
           />
         </div>
         <p className="mt-1 text-xs leading-5 text-ink-2">
-          变更集 {cardText(card, 'changesetId') ?? ''}；
-          {published ? '已发布并生效。' : '发布前不会影响线上配置。'}
+          修改编号 {cardText(card, 'changesetId') ?? ''}；
+          {published ? '已发布并生效，如需恢复可随时说「改回上一版」。' : '确认发布前不会影响线上配置。'}
         </p>
         <div className="mt-1 grid grid-cols-3 gap-1 text-[11px] text-ink-2">
           <span>影响记录 {String(impact.affectedRecords ?? 0)}</span>
@@ -430,6 +430,76 @@ function CardView({
     return (
       <div className="mt-2 flex items-center gap-2 rounded-control border border-success/30 bg-success/5 px-3 py-2 text-xs text-ink">
         <CheckCircle2 className="h-4 w-4 text-success" /> 配置已发布，相关页面刷新后生效。
+      </div>
+    );
+  }
+
+  if (card.type === 'suggestion_card') {
+    const title = cardText(card, 'title') ?? '你可以试试下面这些操作';
+    const rawOptions = Array.isArray(card.options)
+      ? (card.options as Array<{ label?: unknown; prompt?: unknown; path?: unknown }>)
+      : [];
+    const options = rawOptions.filter(
+      (item): item is { label: string; prompt?: string; path?: string } =>
+        typeof item?.label === 'string' && item.label.trim().length > 0,
+    );
+    return (
+      <div className="mt-2 rounded-control border border-line bg-surface p-3">
+        <p className="text-xs font-medium text-ink">{title}</p>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {options.map((opt) =>
+            typeof opt.path === 'string' && opt.path.startsWith('/') ? (
+              <Link
+                key={opt.label}
+                to={opt.path}
+                className="inline-flex items-center rounded-full border border-line bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-primary hover:border-primary hover:bg-primary/5"
+              >
+                {opt.label}
+              </Link>
+            ) : (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => onChooseText(typeof opt.prompt === 'string' ? opt.prompt : opt.label)}
+                className="rounded-full border border-line bg-surface px-2.5 py-1 text-left text-[11px] text-ink-2 hover:border-primary hover:text-primary"
+              >
+                {opt.label}
+              </button>
+            ),
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (card.type === 'permission_denied') {
+    const rawOptions = Array.isArray(card.options)
+      ? (card.options as Array<{ label?: unknown; prompt?: unknown; path?: unknown }>)
+      : [];
+    const options = rawOptions.filter(
+      (item): item is { label: string; prompt?: string; path?: string } =>
+        typeof item?.label === 'string' && item.label.trim().length > 0,
+    );
+    return (
+      <div className="mt-2 space-y-2 rounded-control border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-ink-2">
+        <div className="flex items-start gap-2">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
+          <span>此操作需要管理员权限，如需调整流程或表单请联系公司管理员。</span>
+        </div>
+        {options.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 pl-5">
+            {options.map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => onChooseText(typeof opt.prompt === 'string' ? opt.prompt : opt.label)}
+                className="rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] text-ink-2 hover:border-primary hover:text-primary"
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
@@ -485,7 +555,10 @@ export function AgentChatPanel({
   }, [mode]);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+    const el = scrollRef.current;
+    if (el && typeof el.scrollTo === 'function') {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
   }, [messages, loading]);
 
   const chat = useMutation({
@@ -578,11 +651,15 @@ export function AgentChatPanel({
               <p className="text-[11px] text-ink-3">{meta.description}</p>
             </div>
           </div>
-          <StatusTag label="受控工具" tone="neutral" />
+          <StatusTag
+            label={mode === 'config' ? '确认后生效' : mode === 'qa' ? '附带出处' : '先草稿后提交'}
+            tone="neutral"
+            className="shrink-0 whitespace-nowrap"
+          />
         </div>
         {focusLabel && (
           <div className="mt-2 truncate rounded-control bg-muted px-2 py-1 text-[11px] text-ink-2">
-            当前上下文：{focusLabel}
+            正在查看：{focusLabel}
           </div>
         )}
       </header>
@@ -718,8 +795,10 @@ export function AgentChatPanel({
         </div>
         <p className="mt-1.5 text-[10px] text-ink-3">
           {mode === 'config'
-            ? '配置改动只生成变更集，确认发布后才生效。'
-            : '智能体只调用被授予的工具，关键动作需确认。'}
+            ? '所有配置修改均需你预览确认后才生效，改错随时可撤回。'
+            : mode === 'qa'
+              ? '回答来自公司制度文档并附带出处，未命中会自动提醒管理员补充。'
+              : '所有提交和审批都会先弹出确认卡片，经过你确认后才会生效。'}
         </p>
       </footer>
     </section>

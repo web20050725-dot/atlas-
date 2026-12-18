@@ -14,7 +14,7 @@ const CATEGORY_LABEL: Record<NotificationCategory, string> = {
 };
 
 function notificationBody(item: NotificationItem): string {
-  const body = item.card.body;
+  const body = item.card?.body;
   return typeof body === 'string' ? body : '';
 }
 

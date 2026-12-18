@@ -9,6 +9,7 @@ vi.mock('@/features/config/api', () => ({
     changesets: vi.fn(),
     createChangeset: vi.fn(),
     applyChangeset: vi.fn(),
+    rollbackToVersion: vi.fn(),
   },
 }));
 
@@ -23,6 +24,8 @@ const changesets = [
     createdAt: '2026-12-06 15:18',
     publishedAt: '2026-12-06 15:20',
     summary: '修改字段 reason 的必填规则',
+    baseVersion: 11,
+    targetVersion: 12,
   },
   {
     id: 'c-2',
@@ -45,10 +48,8 @@ describe('配置版本（FE-T04）', () => {
       source: 'template',
       title: '采购审批流：总经理节点超时提醒',
     });
-    vi.mocked(configApi.createChangeset).mockResolvedValue({
+    vi.mocked(configApi.rollbackToVersion).mockResolvedValue({
       id: 'c-new',
-      status: 'APPROVED',
-      configVersion: 13,
     });
 
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -67,17 +68,7 @@ describe('配置版本（FE-T04）', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /一键撤回/ }));
     await waitFor(() => {
-      expect(configApi.createChangeset).toHaveBeenCalledWith(
-        expect.objectContaining({
-          operations: [
-            expect.objectContaining({
-              type: 'rollback',
-              resource: 'config.changeset',
-              payload: { id: 'c-1' },
-            }),
-          ],
-        }),
-      );
+      expect(configApi.rollbackToVersion).toHaveBeenCalledWith(11);
     });
   });
 });

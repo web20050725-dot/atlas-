@@ -30,6 +30,177 @@ import {
 const MOCK_SESSION_KEY = 'atlas.mock.logged-in';
 let loggedIn = globalThis.localStorage?.getItem(MOCK_SESSION_KEY) === '1';
 let initialized = false;
+let mockConfigVersion = demoUser.configVersion;
+
+const conversationModes = new Map<string, 'qa' | 'action' | 'config'>();
+const pendingMockDrafts = new Map<
+  string,
+  { objectCode: string; objectName: string; summary: string; serialPrefix: string }
+>();
+const submittedMockRecords: Array<{
+  serialNo: string;
+  objectName: string;
+  summary: string;
+  node: string;
+}> = [];
+
+type MockRawChangeset = {
+  id: string;
+  title: string;
+  source: string;
+  status: 'draft' | 'validated' | 'applied' | 'rejected';
+  opsJson: Array<Record<string, unknown>>;
+  createdByName: string;
+  createdAt: string;
+  appliedAt: string | null;
+  impactJson: { summary: string };
+  baseVersion: number;
+  targetVersion: number | null;
+};
+
+const STATUS_TO_RAW: Record<string, MockRawChangeset['status']> = {
+  APPROVED: 'applied',
+  PENDING: 'validated',
+  DRAFT: 'draft',
+  REJECTED: 'rejected',
+};
+
+const mockChangesets: MockRawChangeset[] = changesets.map((item, idx) => ({
+  id: item.id,
+  title: item.title,
+  source: item.source,
+  status: STATUS_TO_RAW[item.status] ?? 'draft',
+  opsJson: Array.from({ length: Math.max(1, item.operations) }, (_, opIdx) => ({
+    op: `mock.op.${opIdx + 1}`,
+  })),
+  createdByName: item.operatorName,
+  createdAt: item.createdAt,
+  appliedAt: item.publishedAt ?? null,
+  impactJson: { summary: item.summary },
+  baseVersion: Math.max(1, mockConfigVersion - (changesets.length - idx)),
+  targetVersion: item.status === 'APPROVED' ? mockConfigVersion : null,
+}));
+
+const mockNotifications = [
+  {
+    id: 'noti-1',
+    category: 'todo' as const,
+    title: '你有 1 条待审批报销单',
+    card: {
+      body: '李娜提交了「12 月客户拜访差旅报销」（1,280 元），等待财务复核。',
+      link: '/flow/tasks',
+    },
+    isRead: false,
+    readAt: null as string | null,
+    createdAt: '2026-12-18T08:15:00.000Z',
+  },
+  {
+    id: 'noti-2',
+    category: 'system' as const,
+    title: '配置版本已更新',
+    card: {
+      body: '费用报销表单已生效，如需恢复可随时在配置版本页一键撤回。',
+      link: '/system/changesets',
+    },
+    isRead: true,
+    readAt: '2026-12-17T10:00:00.000Z',
+    createdAt: '2026-12-17T09:50:00.000Z',
+  },
+];
+
+let mockFloatingBall = {
+  enabled: false,
+  label: 'Atlas 助手',
+  mode: 'action' as const,
+  hiddenPaths: ['/login', '/setup'],
+};
+
+type MockRecordRow = {
+  id: string;
+  objectCode: string;
+  serialNo: string;
+  title: string;
+  status: string;
+  flowStatus: string;
+  flowSummary: {
+    instanceId: string;
+    status: string;
+    currentNodeName: string;
+  } | null;
+  data: Record<string, unknown>;
+  subtables?: Record<string, Array<Record<string, unknown>>>;
+  createdAt: string;
+};
+
+const mockWorkspaceRecords: MockRecordRow[] = [
+  {
+    id: 'rec-exp-1',
+    objectCode: 'expense_reimbursement',
+    serialNo: 'BX-20261218-0001',
+    title: '出差高铁票与住宿报销',
+    status: 'submitted',
+    flowStatus: 'running',
+    flowSummary: {
+      instanceId: 'inst-exp-1',
+      status: 'running',
+      currentNodeName: '财务经理复核',
+    },
+    data: {
+      title: '出差高铁票与住宿报销',
+      category: 'travel',
+      amount: 1280,
+      expenseDate: '2026-12-17',
+      reason: '上海客户拜访高铁与住宿费用',
+    },
+    createdAt: '2026-12-18 09:20',
+  },
+];
+
+function workspaceSchemaFor(code: string): FormSchema {
+  if (code === 'expense_reimbursement' || code === 'office_expense') {
+    return reimbursementFormSchema;
+  }
+  if (code === 'purchase_order' || code === 'office_purchase_req') {
+    return {
+      fields: [
+        { code: 'title', name: '采购物品及用途', type: 'text', required: true },
+        { code: 'amount', name: '预计金额（元）', type: 'number', required: true },
+        { code: 'expectedDate', name: '期望到货日期', type: 'date', required: false },
+        { code: 'reason', name: '补充说明', type: 'textarea', required: false },
+      ],
+    };
+  }
+  if (code === 'production_work_order' || code === 'mfg_production_report') {
+    return {
+      fields: [
+        { code: 'line', name: '产线 / 班组', type: 'text', required: true },
+        { code: 'good_qty', name: '合格数量', type: 'number', required: true },
+        { code: 'defect_qty', name: '不良数量', type: 'number', required: false },
+        { code: 'defect_reason', name: '不良原因', type: 'text', required: false },
+      ],
+    };
+  }
+  return {
+    fields: [
+      { code: 'title', name: '申请事由', type: 'text', required: true },
+      { code: 'days', name: '天数 / 数量', type: 'number', required: false },
+      { code: 'reason', name: '详细说明', type: 'textarea', required: false },
+    ],
+  };
+}
+
+let mockModelSettings = {
+  preset: 'deepseek',
+  baseUrl: 'https://api.deepseek.com/v1',
+  chatModel: 'deepseek-chat',
+  embeddingModel: 'text-embedding-3-small',
+  embeddingDim: 1536,
+  timeoutMs: 30000,
+  maxRetries: 1,
+  hasApiKey: true,
+  apiKeyMasked: 'sk-******demo',
+  updatedAt: '2026-12-18T08:00:00.000Z',
+};
 
 function setLoggedIn(value: boolean): void {
   loggedIn = value;
@@ -247,33 +418,216 @@ export const handlers = [
     return ok(orgUnits);
   }),
 
+  http.get('/api/v1/org/tree', async () => {
+    await delay(100);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      items: orgUnits.map((unit) => ({
+        ...unit,
+        typeCode: unit.type,
+        status: unit.status === 'ACTIVE' ? 'active' : 'inactive',
+      })),
+    });
+  }),
+
   http.get('/api/v1/org/users', async ({ request }) => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
     const url = new URL(request.url);
     const keyword = (url.searchParams.get('keyword') ?? '').toLowerCase();
-    const status = url.searchParams.get('status') ?? '';
-    const filtered = people.filter(
-      (person) =>
-        (!status || person.status === status) &&
-        (!keyword ||
-          person.name.toLowerCase().includes(keyword) ||
-          person.employeeNo.toLowerCase().includes(keyword) ||
-          person.orgUnitName.toLowerCase().includes(keyword)),
-    );
-    return ok(filtered);
+    const status = (url.searchParams.get('status') ?? '').toUpperCase();
+    const filtered = people
+      .filter(
+        (person) =>
+          (!status || person.status === status) &&
+          (!keyword ||
+            person.name.toLowerCase().includes(keyword) ||
+            person.employeeNo.toLowerCase().includes(keyword) ||
+            person.orgUnitName.toLowerCase().includes(keyword)),
+      )
+      .map((person) => ({
+        ...person,
+        phone: person.mobile,
+        status: person.status === 'ACTIVE' ? 'active' : 'inactive',
+        employments: [
+          {
+            orgUnitName: person.orgUnitName,
+            positionName: person.positionName,
+            roleNames: person.roleNames,
+          },
+        ],
+      }));
+    return ok({ items: filtered });
   }),
 
   http.get('/api/v1/iam/roles', async () => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
-    return ok(roles);
+    return ok({
+      items: roles.map((role) => ({
+        id: role.id,
+        code: role.code,
+        name: role.name,
+        description: role.description,
+        isBuiltin: role.code === 'super_admin' || role.code === 'employee',
+        isConfigAdmin: role.code === 'super_admin' || role.code === 'config_admin',
+        status: 'active',
+        permissionCount: role.permissions.length,
+        assignmentCount: role.memberCount,
+      })),
+    });
+  }),
+
+  http.get('/api/v1/iam/roles/:id', async ({ params }) => {
+    await delay(100);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const role = roles.find((item) => item.id === params.id) ?? roles[0];
+    if (!role) {
+      return HttpResponse.json(
+        { error: { code: 'NOT_FOUND', message: '角色不存在' } },
+        { status: 404 },
+      );
+    }
+    return ok({
+      role: {
+        id: role.id,
+        code: role.code,
+        name: role.name,
+        description: role.description,
+        isBuiltin: role.code === 'super_admin' || role.code === 'employee',
+        isConfigAdmin: role.code === 'super_admin' || role.code === 'config_admin',
+        status: 'active',
+        permissionCount: role.permissions.length,
+        assignmentCount: role.memberCount,
+      },
+      permissions: role.permissions,
+      dataScopes: [],
+      fieldPermissions: [],
+      assignments: [],
+    });
+  }),
+
+  http.get('/api/v1/iam/permissions/catalog', async () => {
+    await delay(80);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const catalog = Array.from(new Set(roles.flatMap((item) => item.permissions)));
+    return ok({ items: catalog });
   }),
 
   http.get('/api/v1/meta/objects', async () => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
-    return ok(metaObjects);
+    return ok({
+      items: metaObjects.map((obj) => ({
+        ...obj,
+        groupName: obj.group,
+        permissions: { read: true, create: true, update: true },
+      })),
+    });
+  }),
+
+  http.get('/api/v1/meta/objects/:code', async ({ params }) => {
+    await delay(80);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const code = String(params.code);
+    const obj = metaObjects.find((item) => item.code === code) ?? metaObjects[0];
+    return ok({
+      code: obj?.code ?? code,
+      name: obj?.name ?? code,
+      groupName: obj?.group ?? '常用单据',
+      schema: workspaceSchemaFor(code),
+      permissions: { read: true, create: true, update: true },
+    });
+  }),
+
+  http.post('/api/v1/records/:objectCode/query', async ({ params, request }) => {
+    await delay(100);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const objectCode = String(params.objectCode);
+    const body = (await request.json()) as { q?: string };
+    const q = (body.q ?? '').trim().toLowerCase();
+    const items = mockWorkspaceRecords.filter(
+      (rec) =>
+        rec.objectCode === objectCode &&
+        (!q ||
+          rec.title.toLowerCase().includes(q) ||
+          rec.serialNo.toLowerCase().includes(q) ||
+          JSON.stringify(rec.data).toLowerCase().includes(q)),
+    );
+    return ok({ items, total: items.length, page: 1, pageSize: 30 });
+  }),
+
+  http.post('/api/v1/records/:objectCode', async ({ params, request }) => {
+    await delay(160);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const objectCode = String(params.objectCode);
+    const body = (await request.json()) as {
+      data?: Record<string, unknown>;
+      subtables?: Record<string, Array<Record<string, unknown>>>;
+      submit?: boolean;
+    };
+    const data = body.data ?? {};
+    const submit = body.submit !== false;
+    const prefix = objectCode.includes('expense')
+      ? 'BX'
+      : objectCode.includes('purchase')
+        ? 'CG'
+        : objectCode.includes('production')
+          ? 'BG'
+          : 'SQ';
+    const serialNo = `${prefix}-20261218-${String(mockWorkspaceRecords.length + 1).padStart(4, '0')}`;
+    const id = `rec-${Date.now()}`;
+    const title = String(data.title ?? data.reason ?? data.line ?? `${prefix} 申请单`);
+    const created: MockRecordRow = {
+      id,
+      objectCode,
+      serialNo,
+      title,
+      status: submit ? 'submitted' : 'draft',
+      flowStatus: submit ? 'running' : 'draft',
+      flowSummary: submit
+        ? {
+            instanceId: `inst-${id}`,
+            status: 'running',
+            currentNodeName: '部门负责人审批',
+          }
+        : null,
+      data,
+      subtables: body.subtables,
+      createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+    };
+    mockWorkspaceRecords.unshift(created);
+    return ok(created, 201);
+  }),
+
+  http.get('/api/v1/records/:objectCode/:id', async ({ params }) => {
+    await delay(80);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const found = mockWorkspaceRecords.find((item) => item.id === params.id);
+    if (!found) {
+      return HttpResponse.json(
+        { error: { code: 'NOT_FOUND', message: '申请记录不存在' } },
+        { status: 404 },
+      );
+    }
+    return ok(found);
+  }),
+
+  http.post('/api/v1/flow/instances/:id/withdraw', async ({ params }) => {
+    await delay(120);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const found = mockWorkspaceRecords.find(
+      (item) => item.flowSummary?.instanceId === params.id,
+    );
+    if (found) {
+      found.status = 'withdrawn';
+      found.flowStatus = 'withdrawn';
+      if (found.flowSummary) {
+        found.flowSummary.status = 'withdrawn';
+        found.flowSummary.currentNodeName = '已撤回';
+      }
+    }
+    return ok({ status: 'withdrawn' });
   }),
 
   http.get('/api/v1/meta/forms', async () => {
@@ -295,6 +649,17 @@ export const handlers = [
     return ok(flows);
   }),
 
+  http.get('/api/v1/flow/defs', async () => {
+    await delay(100);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      items: flows.map((item) => ({
+        ...item,
+        status: item.status === 'ACTIVE' ? 'published' : 'draft',
+      })),
+    });
+  }),
+
   http.get('/api/v1/flow/definitions/:code/draft', async ({ params }) => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
@@ -309,10 +674,34 @@ export const handlers = [
     return ok(flowFor(String(params.code)));
   }),
 
+  http.get('/api/v1/flow/defs/:code', async ({ params }) => {
+    await delay(100);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok(
+      params.code === 'expense_approval' ? reimbursementFlowDraft : flowFor(String(params.code)),
+    );
+  }),
+
   http.get('/api/v1/automation/rules', async () => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
     return ok(automations);
+  }),
+
+  http.get('/api/v1/automations', async () => {
+    await delay(100);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      items: automations.map((rule) => ({
+        id: rule.id,
+        code: rule.id,
+        name: rule.name,
+        triggerType: rule.triggerSummary,
+        actions: [{ type: rule.actionSummary }],
+        enabled: rule.enabled,
+        lastRunAt: rule.lastRunAt,
+      })),
+    });
   }),
 
   http.get('/api/v1/templates', async () => {
@@ -324,58 +713,111 @@ export const handlers = [
   http.get('/api/v1/config/changesets', async () => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
-    return ok(changesets);
+    return ok({ items: mockChangesets });
   }),
 
   http.post('/api/v1/config/changesets', async ({ request }) => {
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
     const body = (await request.json()) as {
       title?: string;
-      operations?: unknown[];
+      ops?: Array<Record<string, unknown>>;
+      operations?: Array<Record<string, unknown>>;
       autoApply?: boolean;
     };
-    if (!body.title || !Array.isArray(body.operations) || body.operations.length === 0) {
+    const ops = Array.isArray(body.ops) ? body.ops : Array.isArray(body.operations) ? body.operations : [];
+    if (!body.title || ops.length === 0) {
       return HttpResponse.json(
-        { error: { code: 'VALIDATION_FAILED', message: '变更集标题与操作不能为空' } },
+        { error: { code: 'VALIDATION_FAILED', message: '修改标题与内容不能为空' } },
         { status: 400 },
       );
     }
-    const created = {
+    const baseVersion = mockConfigVersion;
+    const applied = Boolean(body.autoApply);
+    if (applied) mockConfigVersion += 1;
+    const created: MockRawChangeset = {
       id: `c-${Date.now()}`,
       title: body.title,
-      source: 'ui' as const,
-      status: body.autoApply ? ('APPROVED' as const) : ('DRAFT' as const),
-      operatorName: demoUser.name,
-      operations: body.operations.length,
+      source: 'ui',
+      status: applied ? 'applied' : 'draft',
+      opsJson: ops,
+      createdByName: demoUser.name,
       createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
-      summary: body.autoApply ? '已自动发布' : '草稿待发布',
+      appliedAt: applied ? new Date().toISOString().slice(0, 16).replace('T', ' ') : null,
+      impactJson: { summary: applied ? '已自动发布生效' : '草稿待发布' },
+      baseVersion,
+      targetVersion: applied ? mockConfigVersion : null,
     };
-    changesets.unshift(created);
+    mockChangesets.unshift(created);
     return ok({
+      changeset: created,
       id: created.id,
-      status: created.status,
-      configVersion: demoUser.configVersion + 1,
+      status: applied ? 'APPROVED' : 'DRAFT',
+      configVersion: mockConfigVersion,
     });
   }),
 
   http.post('/api/v1/config/changesets/:id/apply', async ({ params }) => {
-    await delay(260);
+    await delay(220);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
-    return ok({
-      changeset: { id: params.id, status: 'applied' },
-      targetVersion: 8,
-      source: 'ui',
-      title: '采购流程调整',
-    });
+    const target = mockChangesets.find((item) => item.id === params.id);
+    mockConfigVersion += 1;
+    const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    if (target) {
+      target.status = 'applied';
+      target.appliedAt = now;
+      target.targetVersion = mockConfigVersion;
+      return ok(target);
+    }
+    const created: MockRawChangeset = {
+      id: String(params.id),
+      title: '配置修改',
+      source: 'agent',
+      status: 'applied',
+      opsJson: [{ op: 'flow.node.update' }],
+      createdByName: demoUser.name,
+      createdAt: now,
+      appliedAt: now,
+      impactJson: { summary: '已发布生效' },
+      baseVersion: mockConfigVersion - 1,
+      targetVersion: mockConfigVersion,
+    };
+    mockChangesets.unshift(created);
+    return ok(created);
+  }),
+
+  http.post('/api/v1/config/versions/:version/rollback', async ({ params }) => {
+    await delay(200);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const targetVersion = Number(params.version ?? Math.max(1, mockConfigVersion - 1));
+    const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    const created: MockRawChangeset = {
+      id: `c-rb-${Date.now().toString().slice(-4)}`,
+      title: `回滚配置到 v${targetVersion}`,
+      source: 'rollback',
+      status: 'draft',
+      opsJson: [{ op: 'config.rollback', targetVersion }],
+      createdByName: demoUser.name,
+      createdAt: now,
+      appliedAt: null,
+      impactJson: { summary: `恢复至历史版本 v${targetVersion}，确认发布后立即还原` },
+      baseVersion: mockConfigVersion,
+      targetVersion: null,
+    };
+    mockChangesets.unshift(created);
+    return ok({ changeset: created });
   }),
 
   http.post('/api/v1/agent/conversations', async ({ request }) => {
-    await delay(160);
+    await delay(120);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
     const body = (await request.json()) as { mode?: string; channel?: string };
+    const mode: 'qa' | 'action' | 'config' =
+      body.mode === 'config' ? 'config' : body.mode === 'action' ? 'action' : 'qa';
+    const id = `conv-${mode}-${Date.now()}`;
+    conversationModes.set(id, mode);
     return ok({
-      id: `conv-${Date.now()}`,
-      mode: body.mode ?? 'qa',
+      id,
+      mode,
       channel: body.channel ?? 'web',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -383,64 +825,281 @@ export const handlers = [
   }),
 
   http.get('/api/v1/agent/conversations/:id/messages', async () => {
-    await delay(120);
+    await delay(80);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
     return ok({ items: [] });
   }),
 
-  http.post('/api/v1/agent/conversations/:id/chat', async ({ request }) => {
-    await delay(420);
+  http.post('/api/v1/agent/conversations/:id/chat', async ({ params, request }) => {
+    await delay(240);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
     const body = (await request.json()) as { content?: string };
-    const content = body.content ?? '';
-    if (content.includes('确认发布')) {
-      return ok({
-        messageId: `m-${Date.now()}`,
-        answer: '已发布变更集，配置版本推进到 v8；新配置已生效。',
-        citations: [],
-        usage: null,
-        degraded: false,
-        guardHits: { invalidCitations: [], redactedTitles: [] },
-        card: { type: 'config_published', changesetId: 'c-1007', targetVersion: 8 },
-      });
-    }
-    if (content.includes('报销')) {
-      return ok({
-        messageId: `m-${Date.now()}`,
-        answer: '已生成报销草稿：差旅费 800 元，费用类型为交通费。确认后写入业务记录。',
-        citations: [],
-        usage: null,
-        degraded: false,
-        guardHits: { invalidCitations: [], redactedTitles: [] },
-        card: {
-          type: 'action_draft',
-          draftId: `draft-${Date.now()}`,
-          objectName: '费用报销单',
-          summary: '差旅费 · 800 元 · 交通费',
-          missingFields: ['发票附件'],
-        },
-      });
-    }
-    if (
-      content.includes('改') ||
-      content.includes('字段') ||
-      content.includes('流程') ||
-      content.includes('总经理')
-    ) {
-      return ok({
-        messageId: `m-${Date.now()}`,
-        answer: '已生成变更集「采购 5000 元以下不经过总经理」，未发布。请先核对影响再确认发布。',
-        citations: [],
-        usage: null,
-        degraded: false,
-        guardHits: { invalidCitations: [], redactedTitles: [] },
-        card: {
-          type: 'config_changeset',
-          changesetId: 'c-1007',
-          title: '采购 5000 元以下不经过总经理',
+    const content = (body.content ?? '').trim();
+    const convId = String(params.id ?? '');
+    const mode =
+      conversationModes.get(convId) ??
+      (convId.includes('config') ? 'config' : convId.includes('action') ? 'action' : 'qa');
+    const emptyGuard = { invalidCitations: [], redactedTitles: [] };
+    const isGreeting = /^(你好|您好|在吗|hi|hello|你能干嘛|你会什么|怎么用|帮帮我)[？?！!。]*$/i.test(
+      content,
+    );
+
+    if (mode === 'config') {
+      if (isGreeting) {
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer:
+            '你好，我是配置助手。我可以帮你调整审批流程、隐藏或设置必填字段、查看启用进度或撤回刚做的修改。你可以直接说「采购 5000 元以下别给总经理批」或「改回上一版」。',
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+        });
+      }
+      if (/改回|撤回|回滚|恢复|退回上一版/.test(content)) {
+        const rbId = `c-rb-${Date.now().toString().slice(-4)}`;
+        const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+        const rbTarget = Math.max(1, mockConfigVersion - 1);
+        mockChangesets.unshift({
+          id: rbId,
+          title: `恢复至上一版本（v${rbTarget}）`,
+          source: 'rollback',
+          status: 'draft',
+          opsJson: [{ op: 'config.rollback', targetVersion: rbTarget }],
+          createdByName: demoUser.name,
+          createdAt: now,
+          appliedAt: null,
+          impactJson: { summary: `将配置恢复到 v${rbTarget}` },
+          baseVersion: mockConfigVersion,
+          targetVersion: null,
+        });
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer: `已为你生成恢复草稿「恢复至上一版本（v${rbTarget}）」。确认发布后会立即恢复，不会影响已完成的审批单。`,
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+          card: {
+            type: 'config_changeset',
+            changesetId: rbId,
+            title: `恢复至上一版本（v${rbTarget}）`,
+            source: 'rollback',
+            impact: { affectedRecords: 0, runningFlows: 2, affectedUsers: 5, warnings: [] },
+          },
+        });
+      }
+      if (/完善度|还缺什么|启用进度/.test(content)) {
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer: '当前启用进度：组织与人员 100%，流程与审批 67%，知识库 50%，报表看板 0%。建议下一步：上传差旅报销制度。',
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+        });
+      }
+      if (/采购|总经理|老板|字段|隐藏|必填|改名/.test(content)) {
+        const csId = `c-${Date.now().toString().slice(-4)}`;
+        const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+        const isUndo = /改掉|取消.*不用|恢复.*总经理/.test(content);
+        const title = isUndo
+          ? '采购审批流：恢复 5000 元以下由总经理审批'
+          : /字段|凭证号|隐藏|必填/.test(content)
+            ? '费用报销单：调整字段配置'
+            : '采购审批流：5000 元以下不经过总经理';
+        mockChangesets.unshift({
+          id: csId,
+          title,
           source: 'agent',
-          impact: { affectedRecords: 12, runningFlows: 3, affectedUsers: 5, warnings: [] },
-        },
+          status: 'draft',
+          opsJson: [{ op: 'flow.node.update' }],
+          createdByName: demoUser.name,
+          createdAt: now,
+          appliedAt: null,
+          impactJson: { summary: title },
+          baseVersion: mockConfigVersion,
+          targetVersion: null,
+        });
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer: `已生成待发布修改「${title}」，确认发布前不会影响线上使用。`,
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+          card: {
+            type: 'config_changeset',
+            changesetId: csId,
+            title,
+            source: 'agent',
+            impact: { affectedRecords: 12, runningFlows: 3, affectedUsers: 5, warnings: [] },
+          },
+        });
+      }
+      return ok({
+        messageId: `m-${Date.now()}`,
+        answer:
+          '我已收到你的需求。在当前演示环境下，你可以直接试试说「采购 5000 元以下别给总经理批」「把付款凭证号字段设为必填」「看完善度地图」或「改回上一版」。',
+        citations: [],
+        usage: null,
+        degraded: false,
+        guardHits: emptyGuard,
+      });
+    }
+
+    if (mode === 'action') {
+      if (isGreeting) {
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer:
+            '你好，我是办事助手！我可以帮你发起报销/请假/报工、查审批进度或审批待办。你可以直接说「报销昨天打车去机场 86 元」「请假 2 天」或「我的报销到哪了」。',
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+        });
+      }
+      if (/进度|到哪|批了没|批准了吗|BX-/.test(content)) {
+        const latest = submittedMockRecords[0];
+        const answer = latest
+          ? `你刚提交的「${latest.objectName}」（${latest.serialNo}，${latest.summary}）当前状态：审批中（${latest.node}）。`
+          : '「12 月客户拜访差旅报销」（BX-20261208-0012）当前状态：审批中（财务复核）。';
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer,
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+          card: {
+            type: 'task_result',
+            action: 'progress',
+            serialNo: latest?.serialNo ?? 'BX-20261208-0012',
+          },
+        });
+      }
+      if (/^(同意|通过|批准|驳回|拒绝|不同意)(?:[\s，,。！!：:]+(.*))?$/.test(content) && !/[？?]\s*$/.test(content)) {
+        const isReject = /^(驳回|拒绝|不同意)/.test(content);
+        const verb = isReject ? '驳回' : '同意';
+        const draftId = `draft-approve-${Date.now()}`;
+        const summary = `操作：${verb} · 单据：12 月客户拜访差旅报销（BX-20261208-0012） · 节点：财务复核`;
+        pendingMockDrafts.set(draftId, {
+          objectCode: 'expense_reimbursement',
+          objectName: `${verb}：12 月客户拜访差旅报销`,
+          summary,
+          serialPrefix: 'SP',
+        });
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer: `已找到待审批单据「12 月客户拜访差旅报销」（BX-20261208-0012），确认要「${verb}」吗？请核对后点击确认，确认后才会生效。`,
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+          card: {
+            type: 'action_draft',
+            draftId,
+            objectName: `${verb}：12 月客户拜访差旅报销`,
+            summary,
+            missingFields: [],
+          },
+        });
+      }
+      if (/报销|打车|报了|车票/.test(content)) {
+        const amountMatch = /(\d+(?:\.\d+)?)\s*(?:元|块)?/.exec(content);
+        const amount = amountMatch?.[1] ?? '86';
+        const category = /打车|打的|机场|车票|高铁/.test(content) ? '交通费' : '日常费用';
+        const draftId = `draft-${Date.now()}`;
+        const summary = `${category} · ${amount} 元 · ${content.slice(0, 24)}`;
+        pendingMockDrafts.set(draftId, {
+          objectCode: 'expense_reimbursement',
+          objectName: '费用报销单',
+          summary,
+          serialPrefix: 'BX',
+        });
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer: `已生成「费用报销单」草稿：${amount} 元（${category}）。请核对无误后点击「确认提交」，确认后才会真正提交审批。`,
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+          card: {
+            type: 'action_draft',
+            draftId,
+            objectName: '费用报销单',
+            summary,
+            missingFields: [],
+          },
+        });
+      }
+      if (/请假|请[\u4e00-\u9fa5\d半一二两三四五六七八九十个]{1,4}假|休假/.test(content)) {
+        const draftId = `draft-${Date.now()}`;
+        const summary = `请假申请 · ${content}`;
+        pendingMockDrafts.set(draftId, {
+          objectCode: 'office_leave',
+          objectName: '请假申请',
+          summary,
+          serialPrefix: 'QJ',
+        });
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer: '已生成「请假申请」草稿，请核对后点击确认，确认后才会提交审批。',
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+          card: {
+            type: 'action_draft',
+            draftId,
+            objectName: '请假申请',
+            summary,
+            missingFields: [],
+          },
+        });
+      }
+      if (/流程|字段|权限|总经理|老板|改回/.test(content)) {
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer: '修改流程、表单或撤回配置请切换到顶部的「配置助手」标签页操作。',
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+        });
+      }
+      return ok({
+        messageId: `m-${Date.now()}`,
+        answer:
+          '我还没完全明白你要办的事。你可以直接说「报销昨天打车去机场 86 元」「请假 2 天」「我的报销到哪了」，或切换到顶部「制度问答」查询公司规定。',
+        citations: [],
+        usage: null,
+        degraded: false,
+        guardHits: emptyGuard,
+      });
+    }
+
+    // qa 模式
+    if (isGreeting) {
+      return ok({
+        messageId: `m-${Date.now()}`,
+        answer:
+          '你好，我是制度问答助手。你可以直接问我公司的报销标准、年假规定或采购审批权限，回答都会附带文档出处。',
+        citations: [],
+        usage: null,
+        degraded: false,
+        guardHits: emptyGuard,
+      });
+    }
+    if (/年假|请假|休假/.test(content)) {
+      return ok({
+        messageId: `m-${Date.now()}`,
+        answer: '正式员工满 1 年享带薪年假 5 天，满 10 年 10 天；请假 3 天以上需经总经理审批。',
+        citations: [{ title: '考勤与休假管理办法', section: '第 2.1 条' }],
+        usage: { promptTokens: 420, completionTokens: 68, latencyMs: 380, model: 'mock-chat' },
+        degraded: false,
+        guardHits: emptyGuard,
       });
     }
     return ok({
@@ -449,16 +1108,26 @@ export const handlers = [
       citations: [{ title: '差旅报销制度', section: '第 3.2 条' }],
       usage: { promptTokens: 860, completionTokens: 120, latencyMs: 640, model: 'mock-chat' },
       degraded: false,
-      guardHits: { invalidCitations: [], redactedTitles: [] },
+      guardHits: emptyGuard,
     });
   }),
 
   http.post('/api/v1/agent/action-drafts/:id/confirm', async ({ params }) => {
-    await delay(260);
+    await delay(200);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const draft = pendingMockDrafts.get(String(params.id));
+    const serialNo = `${draft?.serialPrefix ?? 'BX'}-2026-${Date.now().toString().slice(-4)}`;
+    if (draft && draft.serialPrefix !== 'SP') {
+      submittedMockRecords.unshift({
+        serialNo,
+        objectName: draft.objectName,
+        summary: draft.summary,
+        node: '部门负责人审批',
+      });
+    }
     return ok({
       messageId: `m-${Date.now()}`,
-      answer: `草稿 ${params.id} 已确认，报销单已创建，单号 BX-2026-0008。`,
+      answer: `已确认提交「${draft?.objectName ?? '业务单据'}」，单号 ${serialNo}。`,
       citations: [],
       usage: null,
       degraded: false,
@@ -466,8 +1135,8 @@ export const handlers = [
       card: {
         type: 'task_result',
         action: 'create_record',
-        objectCode: 'expense_reimbursement',
-        serialNo: 'BX-2026-0008',
+        objectCode: draft?.objectCode ?? 'expense_reimbursement',
+        serialNo,
       },
     });
   }),
@@ -948,5 +1617,100 @@ export const handlers = [
   http.post('/api/v1/channels/h5/:token/action', async ({ request }) => {
     const body = (await request.json()) as { action: 'approve' | 'reject' };
     return ok({ status: body.action === 'approve' ? 'APPROVED' : 'REJECTED' });
+  }),
+
+  http.get('/api/v1/notifications', async () => {
+    await delay(80);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const unread = mockNotifications.filter((item) => !item.isRead).length;
+    return ok({
+      items: mockNotifications,
+      total: mockNotifications.length,
+      unreadCount: unread,
+      page: 1,
+      pageSize: 20,
+    });
+  }),
+
+  http.get('/api/v1/notifications/unread-count', async () => {
+    await delay(60);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const unread = mockNotifications.filter((item) => !item.isRead).length;
+    return ok({ unreadCount: unread, unread });
+  }),
+
+  http.post('/api/v1/notifications/:id/read', async ({ params }) => {
+    await delay(60);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const target = mockNotifications.find((item) => item.id === params.id);
+    if (target) {
+      target.isRead = true;
+      target.readAt = new Date().toISOString();
+    }
+    return ok({ id: String(params.id), isRead: true, readAt: target?.readAt ?? null });
+  }),
+
+  http.post('/api/v1/notifications/read-all', async () => {
+    await delay(60);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    let updated = 0;
+    const now = new Date().toISOString();
+    for (const item of mockNotifications) {
+      if (!item.isRead) {
+        item.isRead = true;
+        item.readAt = now;
+        updated += 1;
+      }
+    }
+    return ok({ updated });
+  }),
+
+  http.get('/api/v1/notifications/robots', async () => {
+    await delay(80);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok([]);
+  }),
+
+  http.get('/api/v1/channels/status', async () => {
+    await delay(80);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({
+      wechatClawbot: { connected: true, accountName: '企业微信演示助手', boundUsers: 18 },
+      h5: { enabled: true },
+    });
+  }),
+
+  http.get('/api/v1/system/settings/model', async () => {
+    await delay(80);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok(mockModelSettings);
+  }),
+
+  http.put('/api/v1/system/settings/model', async ({ request }) => {
+    await delay(120);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const patch = (await request.json()) as Record<string, unknown>;
+    mockModelSettings = { ...mockModelSettings, ...patch, updatedAt: new Date().toISOString() };
+    return ok({ settings: mockModelSettings, embeddingChanged: false, reembedQueued: false });
+  }),
+
+  http.post('/api/v1/system/settings/model/test', async () => {
+    await delay(120);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok({ ok: true, latencyMs: 180, model: mockModelSettings.chatModel, message: '模型连通性测试通过（演示模式）' });
+  }),
+
+  http.get('/api/v1/agent/floating-ball', async () => {
+    await delay(60);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    return ok(mockFloatingBall);
+  }),
+
+  http.put('/api/v1/agent/floating-ball', async ({ request }) => {
+    await delay(100);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const patch = (await request.json()) as Partial<typeof mockFloatingBall>;
+    mockFloatingBall = { ...mockFloatingBall, ...patch };
+    return ok(mockFloatingBall);
   }),
 ];

@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { EChartsOption } from 'echarts';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   ArrowUpRight,
@@ -9,20 +9,30 @@ import {
   ClipboardList,
   Clock3,
   Database,
+  FileClock,
+  FilePlus2,
   Link2,
+  Package,
   RefreshCw,
+  Rocket,
+  Sparkles,
   Users,
+  X,
 } from 'lucide-react';
 import { EChart, StatusTag } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
+import { agentApi } from '@/features/agent/api';
 import { workspaceApi } from '@/features/workspace/api';
 import { designTokens } from '@/design/tokens';
 import { formatCurrency } from '@/lib/format';
 import { queryKeys } from '@/lib/query';
 import { getStatusMeta } from '@/config/status';
+import { useSessionStore } from '@/stores/session';
 import { cn } from '@/lib/utils';
+
+const ONBOARDING_DISMISSED_KEY = 'atlas.dashboard.onboarding.dismissed';
 
 const metricIcons = {
   pending: ClipboardList,
@@ -32,10 +42,21 @@ const metricIcons = {
 } as const;
 
 export default function DashboardPage() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const user = useSessionStore((state) => state.user);
+  const isConfigAdmin = Boolean(user?.isConfigAdmin);
+  const [guideDismissed, setGuideDismissed] = useState(
+    () => globalThis.localStorage?.getItem(ONBOARDING_DISMISSED_KEY) === '1',
+  );
   const dashboard = useQuery({
     queryKey: queryKeys.dashboard,
     queryFn: workspaceApi.dashboard,
+  });
+  const guideMap = useQuery({
+    queryKey: queryKeys.agent.guide,
+    queryFn: agentApi.guideMap,
+    enabled: isConfigAdmin,
   });
 
   const binding = useMutation({
@@ -142,18 +163,99 @@ export default function DashboardPage() {
   }
 
   const data = dashboard.data;
+  const guideModules = guideMap.data?.modules ?? [];
+  const allGuideDone =
+    guideModules.length > 0 && guideModules.every((item) => item.percent >= 100);
+  const showAdminWizard = isConfigAdmin && !guideDismissed && !allGuideDone;
+
+  const dismissWizard = () => {
+    setGuideDismissed(true);
+    globalThis.localStorage?.setItem(ONBOARDING_DISMISSED_KEY, '1');
+  };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="工作台"
-        description="待办、业务动态与关键指标集中在这里；所有卡片都来自真实接口或本地 MSW。"
+        description="发起申请、查看进度、处理待办与业务动态集中在这里。"
         actions={
-          <Button variant="outline" onClick={() => void dashboard.refetch()}>
-            <RefreshCw className="h-4 w-4" /> 刷新
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={() => navigate('/workspace/apply')}>
+              <FilePlus2 className="h-4 w-4" /> 发起申请
+            </Button>
+            <Button variant="outline" onClick={() => navigate('/workspace/applications')}>
+              <FileClock className="h-4 w-4" /> 我的申请
+            </Button>
+            <Button variant="outline" onClick={() => void dashboard.refetch()}>
+              <RefreshCw className="h-4 w-4" /> 刷新
+            </Button>
+          </div>
         }
       />
+
+      {showAdminWizard ? (
+        <Card className="border-primary/30 bg-primary/5">
+          <CardHeader className="flex-row items-start justify-between space-y-0 pb-3">
+            <div className="flex items-start gap-3">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-primary text-primary-foreground">
+                <Rocket className="h-4 w-4" />
+              </span>
+              <div>
+                <CardTitle className="text-base">首次使用？3 步快速把公司用起来</CardTitle>
+                <CardDescription className="mt-0.5 text-xs">
+                  不用挨个研究复杂菜单，按顺序完成下面 3 步，10 分钟内即可发出第一张业务单据。
+                </CardDescription>
+              </div>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="收起新手向导"
+              onClick={dismissWizard}
+              className="h-7 px-2 text-ink-3 hover:text-ink"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-3 md:grid-cols-3">
+              <Link
+                to="/studio/chat"
+                className="group rounded-control border border-line bg-surface p-3.5 transition hover:border-primary/50"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+                  <Sparkles className="h-3.5 w-3.5" /> 第 1 步 · 3 问搭好公司框架
+                </div>
+                <p className="mt-1.5 text-xs leading-5 text-ink-2">
+                  在配置对话里说出行业、部门/车间和想管好的事，系统自动生成组织与审批流。
+                </p>
+              </Link>
+              <Link
+                to="/templates"
+                className="group rounded-control border border-line bg-surface p-3.5 transition hover:border-primary/50"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+                  <Package className="h-3.5 w-3.5" /> 第 2 步 · 开启常用功能包
+                </div>
+                <p className="mt-1.5 text-xs leading-5 text-ink-2">
+                  按需开启财务报销、生产报工、库存、CRM 或考勤模块，所有改动随时可撤回。
+                </p>
+              </Link>
+              <Link
+                to="/workspace/apply"
+                className="group rounded-control border border-line bg-surface p-3.5 transition hover:border-primary/50"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+                  <FilePlus2 className="h-3.5 w-3.5" /> 第 3 步 · 试着发第一张单
+                </div>
+                <p className="mt-1.5 text-xs leading-5 text-ink-2">
+                  直接进入「发起申请」提交一张报销或请假单，体验完整的审批流转与进度查看。
+                </p>
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {data.metrics.map((metric) => {

@@ -1,0 +1,95 @@
+{
+  "suite": "06-complaint",
+  "title": "抱怨与模糊需求",
+  "cases": [
+    {
+      "id": "06-001",
+      "text": "审批太慢了",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.usage_stats",
+        "config.guide_map",
+        "config.fallback"
+      ],
+      "note": "理想：给出耗时诊断"
+    },
+    {
+      "id": "06-002",
+      "text": "这个报销表太复杂了，员工老填错",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.usage_stats",
+        "config.fallback",
+        "config.guide_map"
+      ]
+    },
+    {
+      "id": "06-003",
+      "text": "怎么老是驳回",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.usage_stats",
+        "config.fallback",
+        "config.guide_map"
+      ]
+    },
+    {
+      "id": "06-004",
+      "text": "我不知道下一步该干嘛",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.guide_map"
+      ]
+    },
+    {
+      "id": "06-005",
+      "text": "系统还缺什么没配好",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.guide_map"
+      ]
+    },
+    {
+      "id": "06-006",
+      "text": "我的报销怎么还没批",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.progress:office_expense"
+      ]
+    },
+    {
+      "id": "06-007",
+      "text": "审批太慢了",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.progress",
+        "action.help"
+      ],
+      "note": "员工抱怨，理想：查进度"
+    },
+    {
+      "id": "06-008",
+      "text": "填单好麻烦",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.help"
+      ]
+    }
+  ]
+}

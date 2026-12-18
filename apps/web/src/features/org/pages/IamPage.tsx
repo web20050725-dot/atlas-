@@ -69,12 +69,11 @@ export default function IamPage() {
     <div className="space-y-5">
       <PageHeader
         title="角色与权限"
-        description="角色绑定权限码和数据范围；任何权限调整都先形成变更集，不直接改线上配置。"
+        description="管理不同角色可见的功能与数据范围；保存后需确认发布才生效，避免误改影响全员。"
       />
 
       <div className="rounded-control border border-line bg-muted/40 px-4 py-3 text-xs leading-6 text-ink-2">
-        权限模型为 RBAC +
-        数据范围。服务端做最终鉴权，前端菜单与路由守卫只负责减少误操作，不能替代后端校验。
+        权限由服务端统一把关：每个角色分别控制可用功能和可见数据范围，调整后会先存为待发布修改。
       </div>
 
       {roles.isLoading ? (
@@ -83,7 +82,7 @@ export default function IamPage() {
         </div>
       ) : roles.isError ? (
         <div className="rounded-control border border-line px-4 py-3 text-sm text-danger">
-          角色加载失败：{(roles.error as Error).message}
+          角色列表加载失败，请刷新重试或联系管理员。
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -139,7 +138,7 @@ export default function IamPage() {
       <FormDrawer
         open={Boolean(editing)}
         title={`编辑权限 · ${editing?.name ?? ''}`}
-        description="保存后生成 DRAFT 变更集，由配置管理员发布后生效。"
+        description="保存后会生成待发布修改，确认发布后权限立即生效。"
         width="lg"
         onClose={() => setEditing(null)}
         footer={
@@ -148,7 +147,7 @@ export default function IamPage() {
               取消
             </Button>
             <Button disabled={save.isPending || detail.isLoading} onClick={() => save.mutate()}>
-              {save.isPending ? '正在生成…' : '生成变更集'}
+              {save.isPending ? '正在保存…' : '保存修改草稿'}
             </Button>
           </div>
         }

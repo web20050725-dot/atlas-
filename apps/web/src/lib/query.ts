@@ -21,6 +21,13 @@ export const queryKeys = {
       ['notifications', 'robots', 'deliveries', params] as const,
   },
   dashboard: ['dashboard'] as const,
+  workspace: {
+    objects: ['workspace', 'objects'] as const,
+    objectSchema: (code: string) => ['workspace', 'object-schema', code] as const,
+    records: (code: string, params: Record<string, unknown> = {}) =>
+      ['workspace', 'records', code, params] as const,
+    record: (code: string, id: string) => ['workspace', 'record', code, id] as const,
+  },
   tasks: (params: Record<string, unknown> = {}) => ['tasks', params] as const,
   task: (id: string) => ['task', id] as const,
   org: {

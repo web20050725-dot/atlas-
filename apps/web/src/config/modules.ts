@@ -6,10 +6,14 @@ export interface NavItemConfig {
   permission: string;
 }
 
+export type ModuleSection = 'daily' | 'admin';
+
 export interface ModuleConfig {
   key: string;
   label: string;
   icon: string;
+  /** daily=日常办公（全员可见）；admin=系统管理与配置（仅管理员/实施可见）。 */
+  section: ModuleSection;
   children: readonly NavItemConfig[];
 }
 
@@ -20,16 +24,32 @@ export type PageModule = { default: import('react').ComponentType };
  * 新增页面只改这里，并同步 IMPLEMENTED_PAGES。
  */
 export const MODULES: readonly ModuleConfig[] = [
+  // ===== 日常办公（员工与管理者高频入口） =====
   {
     key: 'workspace',
     label: '工作台',
     icon: 'LayoutDashboard',
+    section: 'daily',
     children: [
       {
         path: '/dashboard',
         name: 'dashboard',
         label: '工作台',
         icon: 'LayoutDashboard',
+        permission: 'workspace:dashboard:read',
+      },
+      {
+        path: '/workspace/apply',
+        name: 'workspace-apply',
+        label: '发起申请',
+        icon: 'FilePlus2',
+        permission: 'workspace:dashboard:read',
+      },
+      {
+        path: '/workspace/applications',
+        name: 'workspace-applications',
+        label: '我的申请',
+        icon: 'FileClock',
         permission: 'workspace:dashboard:read',
       },
       {
@@ -42,233 +62,10 @@ export const MODULES: readonly ModuleConfig[] = [
     ],
   },
   {
-    key: 'org',
-    label: '组织与权限',
-    icon: 'Building2',
-    children: [
-      {
-        path: '/org',
-        name: 'org',
-        label: '组织架构',
-        icon: 'Network',
-        permission: 'org:unit:read',
-      },
-      {
-        path: '/people',
-        name: 'people',
-        label: '人员与任职',
-        icon: 'Users',
-        permission: 'org:user:read',
-      },
-      {
-        path: '/iam',
-        name: 'iam',
-        label: '角色与权限',
-        icon: 'ShieldCheck',
-        permission: 'iam:role:read',
-      },
-    ],
-  },
-  {
-    key: 'meta',
-    label: '元数据',
-    icon: 'Blocks',
-    children: [
-      {
-        path: '/meta/objects',
-        name: 'meta-objects',
-        label: '业务对象',
-        icon: 'Database',
-        permission: 'meta:object:read',
-      },
-      {
-        path: '/meta/forms',
-        name: 'meta-forms',
-        label: '表单与视图',
-        icon: 'FileText',
-        permission: 'meta:form:read',
-      },
-    ],
-  },
-  {
-    key: 'flow',
-    label: '流程与自动化',
-    icon: 'Workflow',
-    children: [
-      {
-        path: '/flow/definitions',
-        name: 'flow-definitions',
-        label: '流程定义',
-        icon: 'GitBranch',
-        permission: 'flow:definition:read',
-      },
-    ],
-  },
-  {
-    key: 'automation',
-    label: '自动化与模板',
-    icon: 'Zap',
-    children: [
-      {
-        path: '/automation',
-        name: 'automation',
-        label: '自动化规则',
-        icon: 'Zap',
-        permission: 'automation:rule:read',
-      },
-      {
-        path: '/templates',
-        name: 'templates',
-        label: '模板中心',
-        icon: 'Package',
-        permission: 'template:read',
-      },
-    ],
-  },
-  {
-    key: 'agent',
-    label: '智能体',
-    icon: 'Sparkles',
-    children: [
-      {
-        path: '/agent',
-        name: 'agent',
-        label: '智能体中心',
-        icon: 'Bot',
-        permission: 'ai:agent:read',
-      },
-      {
-        path: '/studio/chat',
-        name: 'studio-chat',
-        label: '配置对话',
-        icon: 'Sparkles',
-        permission: 'ai:agent:read',
-      },
-      {
-        path: '/agent/runs',
-        name: 'agent-runs',
-        label: '运行观测台',
-        icon: 'Activity',
-        permission: 'ai:agent:read',
-      },
-      {
-        path: '/agent/guest-support',
-        name: 'agent-guest-support',
-        label: '访客客服',
-        icon: 'Headphones',
-        permission: 'ai:agent:read',
-      },
-      {
-        path: '/agent/kb-eval',
-        name: 'agent-kb-eval',
-        label: '知识库评测',
-        icon: 'FlaskConical',
-        permission: 'kb:manage',
-      },
-    ],
-  },
-  {
-    key: 'inventory',
-    label: '库存管理',
-    icon: 'Warehouse',
-    children: [
-      {
-        path: '/inventory',
-        name: 'inventory',
-        label: '库存台账',
-        icon: 'Warehouse',
-        permission: 'obj:inv_warehouse:read',
-      },
-    ],
-  },
-  {
-    key: 'system',
-    label: '系统设置',
-    icon: 'Settings',
-    children: [
-      {
-        path: '/system',
-        name: 'system',
-        label: '系统设置',
-        icon: 'Settings',
-        permission: 'system:settings:read',
-      },
-      {
-        path: '/system/ops',
-        name: 'system-ops',
-        label: '运行监控',
-        icon: 'Activity',
-        permission: 'system:settings:read',
-      },
-      {
-        path: '/system/changesets',
-        name: 'system-changesets',
-        label: '配置版本',
-        icon: 'History',
-        permission: 'system:changeset:read',
-      },
-      {
-        path: '/system/channels',
-        name: 'system-channels',
-        label: '通道与绑定',
-        icon: 'QrCode',
-        permission: 'system:channel:read',
-      },
-      {
-        path: '/system/mcp',
-        name: 'system-mcp',
-        label: 'MCP 网关',
-        icon: 'Plug',
-        permission: 'mcp:key:read',
-      },
-    ],
-  },
-  {
-    key: 'crm',
-    label: '轻量 CRM',
-    icon: 'Contact',
-    children: [
-      {
-        path: '/crm',
-        name: 'crm',
-        label: '客户与销售',
-        icon: 'Contact',
-        permission: 'obj:crm_lead:read',
-      },
-      {
-        path: '/crm/performance',
-        name: 'crm-performance',
-        label: '业绩看板',
-        icon: 'BarChart3',
-        permission: 'report:dashboard:read',
-      },
-    ],
-  },
-  {
-    key: 'hr',
-    label: 'HR 考勤绩效',
-    icon: 'UserCheck',
-    children: [
-      {
-        path: '/hr/attendance',
-        name: 'hr-attendance',
-        label: '考勤与假期',
-        icon: 'Clock',
-        permission: 'obj:hr_attendance_group:read',
-      },
-      {
-        path: '/hr/performance',
-        name: 'hr-performance',
-        label: '绩效考核',
-        icon: 'Award',
-        permission: 'obj:hr_perf_plan:read',
-      },
-    ],
-  },
-  {
     key: 'collab',
     label: '协同办公',
     icon: 'Megaphone',
+    section: 'daily',
     children: [
       {
         path: '/collab/announcements',
@@ -307,11 +104,248 @@ export const MODULES: readonly ModuleConfig[] = [
       },
     ],
   },
+  {
+    key: 'crm',
+    label: '轻量 CRM',
+    icon: 'Contact',
+    section: 'daily',
+    children: [
+      {
+        path: '/crm',
+        name: 'crm',
+        label: '客户与销售',
+        icon: 'Contact',
+        permission: 'obj:crm_lead:read',
+      },
+      {
+        path: '/crm/performance',
+        name: 'crm-performance',
+        label: '业绩看板',
+        icon: 'BarChart3',
+        permission: 'report:dashboard:read',
+      },
+    ],
+  },
+  {
+    key: 'hr',
+    label: 'HR 考勤绩效',
+    icon: 'UserCheck',
+    section: 'daily',
+    children: [
+      {
+        path: '/hr/attendance',
+        name: 'hr-attendance',
+        label: '考勤与假期',
+        icon: 'Clock',
+        permission: 'obj:hr_attendance_group:read',
+      },
+      {
+        path: '/hr/performance',
+        name: 'hr-performance',
+        label: '绩效考核',
+        icon: 'Award',
+        permission: 'obj:hr_perf_plan:read',
+      },
+    ],
+  },
+  {
+    key: 'inventory',
+    label: '库存管理',
+    icon: 'Warehouse',
+    section: 'daily',
+    children: [
+      {
+        path: '/inventory',
+        name: 'inventory',
+        label: '库存台账',
+        icon: 'Warehouse',
+        permission: 'obj:inv_warehouse:read',
+      },
+    ],
+  },
+
+  // ===== 系统管理与配置（仅管理员 / 实施可见） =====
+  {
+    key: 'agent',
+    label: '智能体',
+    icon: 'Sparkles',
+    section: 'admin',
+    children: [
+      {
+        path: '/agent',
+        name: 'agent',
+        label: '智能体中心',
+        icon: 'Bot',
+        permission: 'ai:agent:read',
+      },
+      {
+        path: '/studio/chat',
+        name: 'studio-chat',
+        label: '配置对话',
+        icon: 'Sparkles',
+        permission: 'ai:agent:read',
+      },
+      {
+        path: '/agent/guest-support',
+        name: 'agent-guest-support',
+        label: '访客客服',
+        icon: 'Headphones',
+        permission: 'ai:agent:read',
+      },
+      {
+        path: '/agent/runs',
+        name: 'agent-runs',
+        label: '运行观测台',
+        icon: 'Activity',
+        permission: 'ai:agent:read',
+      },
+      {
+        path: '/agent/kb-eval',
+        name: 'agent-kb-eval',
+        label: '知识库评测',
+        icon: 'FlaskConical',
+        permission: 'kb:manage',
+      },
+    ],
+  },
+  {
+    key: 'org',
+    label: '组织与权限',
+    icon: 'Building2',
+    section: 'admin',
+    children: [
+      {
+        path: '/org',
+        name: 'org',
+        label: '组织架构',
+        icon: 'Network',
+        permission: 'org:unit:read',
+      },
+      {
+        path: '/people',
+        name: 'people',
+        label: '人员与任职',
+        icon: 'Users',
+        permission: 'org:user:read',
+      },
+      {
+        path: '/iam',
+        name: 'iam',
+        label: '角色与权限',
+        icon: 'ShieldCheck',
+        permission: 'iam:role:read',
+      },
+    ],
+  },
+  {
+    key: 'meta',
+    label: '单据与表单',
+    icon: 'Blocks',
+    section: 'admin',
+    children: [
+      {
+        path: '/meta/objects',
+        name: 'meta-objects',
+        label: '业务对象',
+        icon: 'Database',
+        permission: 'meta:object:read',
+      },
+      {
+        path: '/meta/forms',
+        name: 'meta-forms',
+        label: '表单与视图',
+        icon: 'FileText',
+        permission: 'meta:form:read',
+      },
+    ],
+  },
+  {
+    key: 'flow',
+    label: '审批流程',
+    icon: 'Workflow',
+    section: 'admin',
+    children: [
+      {
+        path: '/flow/definitions',
+        name: 'flow-definitions',
+        label: '流程定义',
+        icon: 'GitBranch',
+        permission: 'flow:definition:read',
+      },
+    ],
+  },
+  {
+    key: 'automation',
+    label: '功能包与自动化',
+    icon: 'Zap',
+    section: 'admin',
+    children: [
+      {
+        path: '/templates',
+        name: 'templates',
+        label: '模板中心',
+        icon: 'Package',
+        permission: 'template:read',
+      },
+      {
+        path: '/automation',
+        name: 'automation',
+        label: '自动化规则',
+        icon: 'Zap',
+        permission: 'automation:rule:read',
+      },
+    ],
+  },
+  {
+    key: 'system',
+    label: '系统与运维',
+    icon: 'Settings',
+    section: 'admin',
+    children: [
+      {
+        path: '/system',
+        name: 'system',
+        label: '系统设置',
+        icon: 'Settings',
+        permission: 'system:settings:read',
+      },
+      {
+        path: '/system/changesets',
+        name: 'system-changesets',
+        label: '配置版本',
+        icon: 'History',
+        permission: 'system:changeset:read',
+      },
+      {
+        path: '/system/channels',
+        name: 'system-channels',
+        label: '通道与绑定',
+        icon: 'QrCode',
+        permission: 'system:channel:read',
+      },
+      {
+        path: '/system/ops',
+        name: 'system-ops',
+        label: '运行监控',
+        icon: 'Activity',
+        permission: 'system:settings:read',
+      },
+      {
+        path: '/system/mcp',
+        name: 'system-mcp',
+        label: 'MCP 网关',
+        icon: 'Plug',
+        permission: 'mcp:key:read',
+      },
+    ],
+  },
 ];
 
 /** 已实现页面映射；未登记的菜单自动降级为 PlaceholderPage。 */
 export const IMPLEMENTED_PAGES: Record<string, () => Promise<PageModule>> = {
   dashboard: () => import('@/features/dashboard/pages/DashboardPage'),
+  'workspace-apply': () => import('@/features/workspace/pages/ApplyPage'),
+  'workspace-applications': () => import('@/features/workspace/pages/MyApplicationsPage'),
   'flow-tasks': () => import('@/features/workspace/pages/TaskListPage'),
   org: () => import('@/features/org/pages/OrgPage'),
   people: () => import('@/features/org/pages/PeoplePage'),

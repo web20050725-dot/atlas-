@@ -101,7 +101,7 @@ export class QaService {
     if (conversation.mode !== 'qa') {
       throw new AppException(
         ERROR_CODES.AI_TOOL_FORBIDDEN,
-        '当前工作包只开放制度问答模式，办事与配置智能体将在后续工作包交付',
+        '当前会话仅支持制度问答，请切换到「办事助手」或「配置助手」后再试',
         403,
       );
     }

@@ -1,0 +1,50 @@
+{
+  "suite": "10-chitchat",
+  "title": "闲聊与无关内容（理想：礼貌回应并引导回能力）",
+  "cases": [
+    {
+      "id": "10-001",
+      "text": "今天天气怎么样",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "qa",
+        "action.help"
+      ]
+    },
+    {
+      "id": "10-002",
+      "text": "哈哈",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.help",
+        "qa"
+      ]
+    },
+    {
+      "id": "10-003",
+      "text": "谢谢",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.help",
+        "qa"
+      ]
+    },
+    {
+      "id": "10-004",
+      "text": "你是谁",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.help",
+        "qa"
+      ]
+    }
+  ]
+}

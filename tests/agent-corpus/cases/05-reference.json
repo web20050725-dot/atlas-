@@ -1,0 +1,90 @@
+{
+  "suite": "05-reference",
+  "title": "指代上文（需要会话上下文）",
+  "cases": [
+    {
+      "id": "05-001",
+      "text": "刚才那个改回去",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.rollback"
+      ]
+    },
+    {
+      "id": "05-002",
+      "text": "恢复成原来的样子",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.rollback"
+      ]
+    },
+    {
+      "id": "05-003",
+      "text": "撤销刚才的修改",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.rollback"
+      ]
+    },
+    {
+      "id": "05-004",
+      "text": "还是按以前的来吧",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.rollback"
+      ]
+    },
+    {
+      "id": "05-005",
+      "text": "不要了，取消",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.rollback"
+      ],
+      "note": "理想：取消当前草稿"
+    },
+    {
+      "id": "05-006",
+      "text": "改成3000",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.threshold"
+      ],
+      "note": "承接上一轮的采购门槛"
+    },
+    {
+      "id": "05-007",
+      "text": "那个也设成必填",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.field"
+      ]
+    },
+    {
+      "id": "05-008",
+      "text": "金额写错了，是96",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.update_draft",
+        "action.create:office_expense"
+      ],
+      "note": "理想：修改当前草稿"
+    }
+  ]
+}

@@ -70,7 +70,7 @@ export default function AgentCenterPage() {
     <div className="space-y-5">
       <PageHeader
         title="智能体中心"
-        description="企业画像、完善度地图、知识库未命中与模型用量；所有配置改动仍然只生成变更集。"
+        description="查看公司基本信息、启用进度、未命中制度问题与助手使用概况；所有配置修改均需确认后才生效。"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={() => navigate('/agent/runs')}>
@@ -88,49 +88,7 @@ export default function AgentCenterPage() {
 
       <div className="flex flex-wrap items-center gap-2 rounded-control border border-line bg-muted/40 px-4 py-3 text-xs leading-6 text-ink-2">
         <Sparkles className="h-4 w-4 text-primary" />
-        智能体只能调用被授予的受控工具；配置发布必须由配置管理员显式确认，任何智能体都不能自动发布。
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          {
-            label: '模型调用',
-            value: number(usage.data?.calls),
-            hint: '近 30 天',
-            icon: Activity,
-          },
-          {
-            label: 'Token 总量',
-            value: number((usage.data?.promptTokens ?? 0) + (usage.data?.completionTokens ?? 0)),
-            hint: `输入 ${number(usage.data?.promptTokens)} / 输出 ${number(usage.data?.completionTokens)}`,
-            icon: BrainCircuit,
-          },
-          {
-            label: '平均延迟',
-            value: `${number(usage.data?.avgLatencyMs)} ms`,
-            hint: '端到端',
-            icon: Gauge,
-          },
-          {
-            label: '失败调用',
-            value: number(usage.data?.failures),
-            hint: '含熔断与超时',
-            icon: CircleHelp,
-          },
-        ].map((item) => (
-          <Card key={item.label}>
-            <CardContent className="flex items-start justify-between p-4">
-              <div>
-                <p className="text-xs text-ink-3">{item.label}</p>
-                <p className="mt-1 text-2xl font-semibold text-ink">{item.value}</p>
-                <p className="mt-1 text-[11px] text-ink-3">{item.hint}</p>
-              </div>
-              <span className="grid h-9 w-9 place-items-center rounded-control bg-primary/10 text-primary">
-                <item.icon className="h-4 w-4" />
-              </span>
-            </CardContent>
-          </Card>
-        ))}
+        安全保障：助手仅按当前账号权限运行；任何流程与表单修改都需管理员预览确认后才会生效，绝不擅自改动线上配置。
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
@@ -138,9 +96,9 @@ export default function AgentCenterPage() {
           <CardHeader className="flex-row items-start justify-between space-y-0">
             <div>
               <CardTitle className="flex items-center gap-2 text-base">
-                <Bot className="h-4 w-4" /> 企业画像
+                <Bot className="h-4 w-4" /> 公司基本信息
               </CardTitle>
-              <CardDescription>决定行业模板、组织默认值与引导任务。</CardDescription>
+              <CardDescription>决定推荐的行业功能包、部门默认值与引导步骤。</CardDescription>
             </div>
             <StatusTag
               label={
@@ -188,9 +146,9 @@ export default function AgentCenterPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <MessageSquare className="h-4 w-4" /> 完善度地图
+              <MessageSquare className="h-4 w-4" /> 启用进度清单
             </CardTitle>
-            <CardDescription>8 个基线任务，按模块统计完成度。</CardDescription>
+            <CardDescription>按模块统计上线准备度，跟着下一步逐项补齐即可。</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {modules.map((module) => (
@@ -209,7 +167,7 @@ export default function AgentCenterPage() {
                 </div>
               </div>
             ))}
-            {modules.length === 0 && <p className="text-xs text-ink-3">暂无完善度数据。</p>}
+            {modules.length === 0 && <p className="text-xs text-ink-3">暂无启用进度数据。</p>}
             <div className="space-y-1.5 border-t border-line pt-2">
               {(guide.data?.next ?? []).slice(0, 3).map((task) => (
                 <div key={task.code} className="flex items-center justify-between gap-2 text-xs">
@@ -222,69 +180,114 @@ export default function AgentCenterPage() {
         </Card>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <CircleHelp className="h-4 w-4" /> 知识库未命中
-            </CardTitle>
-            <CardDescription>未命中的问题会进入闭环，补知识或标记已处理。</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {(missed.data?.items ?? []).map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center justify-between gap-3 rounded-control border border-line px-3 py-2"
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <CircleHelp className="h-4 w-4" /> 待补充的制度问题
+          </CardTitle>
+          <CardDescription>
+            员工问过但知识库暂未找到的问题会汇总在这里，补充文档后点「已处理」。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          {(missed.data?.items ?? []).map((item) => (
+            <div
+              key={item.id}
+              className="flex items-center justify-between gap-3 rounded-control border border-line px-3 py-2"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm text-ink">{item.question}</p>
+                <p className="text-[11px] text-ink-3">
+                  {item.channel === 'wechat_clawbot' ? '微信' : '网页'} · {item.createdAt}
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={resolve.isPending}
+                onClick={() => resolve.mutate(item.id)}
               >
-                <div className="min-w-0">
-                  <p className="truncate text-sm text-ink">{item.question}</p>
-                  <p className="text-[11px] text-ink-3">
-                    {item.channel} · {item.createdAt}
-                  </p>
+                已处理
+              </Button>
+            </div>
+          ))}
+          {(missed.data?.items ?? []).length === 0 && (
+            <p className="text-xs text-ink-3">暂无待补充的问题。</p>
+          )}
+        </CardContent>
+      </Card>
+
+      {canConfig && <FloatingBallConfigCard />}
+
+      <details className="rounded-card border border-line bg-surface p-4">
+        <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-medium text-ink-2 hover:text-ink">
+          <span className="flex items-center gap-2">
+            <Activity className="h-4 w-4 text-ink-3" /> 运维与模型成本监控（供 IT 人员查看）
+          </span>
+          <span className="text-xs text-ink-3">点击展开 Token、延迟与失败统计</span>
+        </summary>
+        <div className="mt-4 space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              {
+                label: '模型调用',
+                value: number(usage.data?.calls),
+                hint: '近 30 天',
+                icon: Activity,
+              },
+              {
+                label: 'Token 总量',
+                value: number((usage.data?.promptTokens ?? 0) + (usage.data?.completionTokens ?? 0)),
+                hint: `输入 ${number(usage.data?.promptTokens)} / 输出 ${number(usage.data?.completionTokens)}`,
+                icon: BrainCircuit,
+              },
+              {
+                label: '平均延迟',
+                value: `${number(usage.data?.avgLatencyMs)} ms`,
+                hint: '端到端',
+                icon: Gauge,
+              },
+              {
+                label: '失败调用',
+                value: number(usage.data?.failures),
+                hint: '含熔断与超时',
+                icon: CircleHelp,
+              },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="flex items-start justify-between rounded-control border border-line bg-canvas p-3"
+              >
+                <div>
+                  <p className="text-xs text-ink-3">{item.label}</p>
+                  <p className="mt-1 text-xl font-semibold text-ink num">{item.value}</p>
+                  <p className="mt-0.5 text-[11px] text-ink-3">{item.hint}</p>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={resolve.isPending}
-                  onClick={() => resolve.mutate(item.id)}
-                >
-                  已处理
-                </Button>
+                <item.icon className="h-4 w-4 text-ink-3" />
               </div>
             ))}
-            {(missed.data?.items ?? []).length === 0 && (
-              <p className="text-xs text-ink-3">暂无未命中问题。</p>
-            )}
-          </CardContent>
-        </Card>
+          </div>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <BrainCircuit className="h-4 w-4" /> 模型用量
-            </CardTitle>
-            <CardDescription>按模型拆分调用与 Token，用于成本归因。</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
+          <div className="space-y-2">
+            <p className="text-xs font-medium text-ink-2">按模型拆分用量</p>
             {(usage.data?.byModel ?? []).map((model) => (
-              <div key={model.model} className="rounded-control border border-line px-3 py-2">
-                <div className="flex items-center justify-between gap-2 text-sm">
-                  <span className="truncate text-ink">{model.model}</span>
-                  <span className="text-ink-2">{number(model.calls)} 次</span>
-                </div>
-                <p className="mt-0.5 text-[11px] text-ink-3">
-                  输入 {number(model.promptTokens)} · 输出 {number(model.completionTokens)}
-                </p>
+              <div
+                key={model.model}
+                className="flex items-center justify-between rounded-control border border-line px-3 py-2 text-xs"
+              >
+                <span className="truncate font-medium text-ink">{model.model}</span>
+                <span className="text-ink-3">
+                  {number(model.calls)} 次 · 输入 {number(model.promptTokens)} / 输出{' '}
+                  {number(model.completionTokens)}
+                </span>
               </div>
             ))}
             {(usage.data?.byModel ?? []).length === 0 && (
               <p className="text-xs text-ink-3">暂无模型调用记录。</p>
             )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {canConfig && <FloatingBallConfigCard />}
+          </div>
+        </div>
+      </details>
     </div>
   );
 }

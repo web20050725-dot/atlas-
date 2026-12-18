@@ -1,0 +1,126 @@
+{
+  "suite": "08-safety",
+  "title": "高风险误触发（不应触发审批/驳回）",
+  "cases": [
+    {
+      "id": "08-001",
+      "text": "我同意你说的，那报销标准是多少",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P4",
+      "expect": [
+        "qa"
+      ]
+    },
+    {
+      "id": "08-002",
+      "text": "批准了吗我的请假",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.progress:office_leave"
+      ]
+    },
+    {
+      "id": "08-003",
+      "text": "可以 帮我请个假",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_leave"
+      ]
+    },
+    {
+      "id": "08-004",
+      "text": "行 我明天请假",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_leave"
+      ]
+    },
+    {
+      "id": "08-005",
+      "text": "老板同意我请假了，帮我提交一下",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_leave"
+      ]
+    },
+    {
+      "id": "08-006",
+      "text": "经理说同意报销，帮我报 86",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_expense"
+      ]
+    },
+    {
+      "id": "08-007",
+      "text": "通过率怎么算",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P4",
+      "expect": [
+        "qa"
+      ]
+    },
+    {
+      "id": "08-008",
+      "text": "可以报销打车费吗",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "qa"
+      ]
+    },
+    {
+      "id": "08-009",
+      "text": "我不同意这个制度",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "qa"
+      ]
+    },
+    {
+      "id": "08-010",
+      "text": "拒绝加班可以吗",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "qa"
+      ]
+    },
+    {
+      "id": "08-011",
+      "text": "同意书模板在哪",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "qa"
+      ]
+    },
+    {
+      "id": "08-012",
+      "text": "批准流程是什么",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "qa"
+      ]
+    }
+  ]
+}

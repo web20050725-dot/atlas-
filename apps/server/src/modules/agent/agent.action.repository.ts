@@ -101,6 +101,31 @@ export class AgentActionRepository {
       .where(eq(agentActionDrafts.id, id));
   }
 
+  async updatePayload(
+    id: string,
+    tenantId: string,
+    userId: string,
+    input: { payload: Record<string, unknown>; card: Record<string, unknown>; expiresAt: Date },
+  ): Promise<AgentActionDraftRow | null> {
+    const rows = await this.db
+      .update(agentActionDrafts)
+      .set({
+        payloadJson: input.payload,
+        cardJson: input.card,
+        expiresAt: input.expiresAt,
+      })
+      .where(
+        and(
+          eq(agentActionDrafts.id, id),
+          eq(agentActionDrafts.tenantId, tenantId),
+          eq(agentActionDrafts.userId, userId),
+          eq(agentActionDrafts.status, 'pending'),
+        ),
+      )
+      .returning();
+    return rows[0] ?? null;
+  }
+
   async latestPending(tenantId: string, userId: string, conversationId: string) {
     const rows = await this.db
       .select()

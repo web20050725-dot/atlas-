@@ -17,20 +17,45 @@ export interface ModelHttp {
   request(input: ModelHttpRequest): Promise<ModelHttpResponse>;
 }
 
-export type ChatRole = 'system' | 'user' | 'assistant';
+export type ChatRole = 'system' | 'user' | 'assistant' | 'tool';
 
 export type ChatContentPart =
   | { type: 'text'; text: string }
   | { type: 'image_url'; image_url: { url: string; detail?: 'low' | 'high' | 'auto' } };
 
+export interface ModelToolDefinition {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+}
+
+export interface ModelToolCall {
+  id: string;
+  type: 'function';
+  function: {
+    name: string;
+    arguments: string;
+  };
+}
+
 export interface ModelChatMessage {
   role: ChatRole;
-  content: string | ChatContentPart[];
+  content: string | ChatContentPart[] | null;
+  tool_calls?: ModelToolCall[];
+  tool_call_id?: string;
+  name?: string;
+  /** 部分 OpenAI 兼容推理模型在多轮 tool_calls 中要求保留 assistant 推理片段。 */
+  reasoning_content?: string | null;
 }
 
 export interface ModelChatOptions {
   temperature?: number;
   maxTokens?: number;
+  tools?: ModelToolDefinition[];
+  toolChoice?: 'auto' | 'none' | 'required';
 }
 
 export interface ModelUsage {
@@ -44,6 +69,9 @@ export interface ModelUsage {
 export interface ModelChatResult {
   content: string;
   usage: ModelUsage;
+  toolCalls?: ModelToolCall[];
+  reasoningContent?: string | null;
+  finishReason?: string;
 }
 
 export interface ModelPreset {

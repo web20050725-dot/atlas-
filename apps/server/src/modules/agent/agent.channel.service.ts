@@ -1,12 +1,14 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { AppException } from '@atlas/shared-types';
 import type { AuthContext } from '../auth/auth.types';
 import { ConfigService } from '../config/config.service';
 import { ActionService } from './action.service';
 import { AgentRepository } from './agent.repository';
+import { AgentToolLoopService } from './agent-tool-loop.service';
 import { routeChannelAgent, type ChannelAgentMode } from './agent.channel.router';
 import { ConfigAgentService } from './agent.config.service';
 import { assertConfigAdmin } from './config.guard';
+import { ModelService } from './model.service';
 import { QaService } from './qa.service';
 
 export interface ChannelAgentResult {
@@ -61,6 +63,15 @@ function withChannelHint(answer: string, card: LatestCard | null): string {
       return `${answer}\n\n${options.map((item) => `${String(item.value)} ${String(item.label)}`).join(' / ')}`;
     }
   }
+  if (card.type === 'suggestion_card') {
+    const options = asItems(card.options);
+    if (options.length > 0) {
+      const lines = options.map(
+        (item, idx) => `${idx + 1}. ${String(item.label)}${item.prompt ? `（可说：${String(item.prompt)}）` : ''}`,
+      );
+      return `${answer}\n\n${lines.join('\n')}`;
+    }
+  }
   return answer;
 }
 
@@ -78,6 +89,8 @@ export class AgentChannelService {
     @Inject(ActionService) private readonly action: ActionService,
     @Inject(ConfigAgentService) private readonly configAgent: ConfigAgentService,
     @Inject(ConfigService) private readonly config: ConfigService,
+    @Optional() @Inject(AgentToolLoopService) private readonly toolLoop?: AgentToolLoopService,
+    @Optional() @Inject(ModelService) private readonly model?: ModelService,
   ) {}
 
   async handleText(auth: AuthContext, text: string): Promise<ChannelAgentResult> {
@@ -163,7 +176,47 @@ export class AgentChannelService {
       return this.confirmPublish(auth, target.id, configCard);
     }
 
+    // WP-40 / ADR-009 方案 C：已配置模型网关时，微信统一入口取消正则分流，直接由大模型工具调用统一决策
+    if (this.toolLoop && this.model && (await this.model.isConfigured(auth.tenant.id))) {
+      const target =
+        actionConversation ??
+        (await this.qa.createConversation(auth, {
+          mode: 'action',
+          channel: 'wechat_clawbot',
+        }));
+      const looped = await this.toolLoop.run({
+        auth,
+        conversationId: target.id,
+        mode: 'unified',
+        content: raw,
+        channel: 'wechat_clawbot',
+      });
+      const resolvedMode: ChannelAgentMode =
+        looped.card?.type === 'config_changeset' ||
+        looped.card?.type === 'config_guide_map' ||
+        looped.card?.type === 'config_templates'
+          ? 'config'
+          : looped.citations.length > 0 && !looped.card
+            ? 'qa'
+            : 'action';
+      return this.result(resolvedMode, target.id, looped.answer, looped.card);
+    }
+
     const route = routeChannelAgent(raw, auth.currentUser.isConfigAdmin);
+    if (route.denied) {
+      const target =
+        actionConversation ??
+        qaConversation ??
+        (await this.qa.createConversation(auth, {
+          mode: 'action',
+          channel: 'wechat_clawbot',
+        }));
+      return {
+        mode: 'action',
+        conversationId: target.id,
+        answer: '修改审批流程、表单或权限需要管理员权限，你可以联系公司管理员处理。',
+      };
+    }
     if (route.mode === 'config') assertConfigAdmin(auth);
     const conversation =
       route.mode === 'action'

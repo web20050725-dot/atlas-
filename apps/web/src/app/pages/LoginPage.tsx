@@ -52,12 +52,12 @@ export default function LoginPage() {
           </div>
         </div>
         <div className="max-w-lg space-y-4">
-          <p className="text-sm uppercase tracking-[0.3em] text-white/50">Dialog + Config</p>
+          <p className="text-sm tracking-[0.2em] text-white/60">简单好用 · 随时可改</p>
           <h1 className="text-4xl font-semibold leading-tight">
             用对话和可视化，搭建属于你的组织、流程与业务系统。
           </h1>
           <p className="text-sm leading-7 text-white/70">
-            组织权限、元数据表单、审批流、自动化与智能体共用同一个平台内核。先跑通电脑端脚手架，再逐步接入业务引擎。
+            报销、请假、采购、生产报工、库存与日常协同办公一站管齐；用对话就能调整审批流程与表单，改错了随时一键撤回。
           </p>
         </div>
         <p className="text-xs text-white/40">Atlas · 私有化部署 · 数据留在客户服务器</p>
@@ -116,8 +116,7 @@ export default function LoginPage() {
             <div className="mt-5 space-y-2 rounded-control bg-muted px-3 py-2 text-xs leading-6 text-ink-2">
               <p>
                 演示账号：<span className="font-medium text-ink">admin</span> /{' '}
-                <span className="font-medium text-ink">atlas123</span>。仅用于本地
-                MSW，不是生产账号。
+                <span className="font-medium text-ink">atlas123</span>（仅用于本地演示模式，非正式生产账号）。
               </p>
               <p>
                 首次部署？

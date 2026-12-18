@@ -1,0 +1,1338 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import type { FormSchema } from '@atlas/form-core';
+import type { AtomicOp } from '@atlas/changeset';
+import { PermissionCacheService } from '../../common/security/permission-cache.service';
+import type { AuthContext } from '../auth/auth.types';
+import { ConfigService } from '../config/config.service';
+import { FlowService } from '../flow/flow.service';
+import { IamService } from '../iam/iam.service';
+import { KbService } from '../kb/kb.service';
+import { McpClientService } from '../mcp/mcp-client.service';
+import { MetaService } from '../meta/meta.service';
+import { RecordService } from '../record/record.service';
+import { ReportService } from '../report/report.service';
+import { TemplateService } from '../template/template.service';
+import { AgentActionRepository } from './agent.action.repository';
+import { buildAction, type WorkOrderHit } from './agent.action.extract';
+import { AgentRunService } from './agent-run.service';
+import { GuideRepository } from './guide.repository';
+import { GuideService } from './guide.service';
+import {
+  FORBIDDEN_TOOL_NAMES,
+  isConfigToolName,
+  TOOL_ARG_SCHEMAS,
+  type AgentToolName,
+} from './agent-tools.catalog';
+
+const DRAFT_TTL_MS = 15 * 60 * 1000;
+
+export interface ToolCitation {
+  index: number;
+  docId: string;
+  title: string;
+  sectionTitle: string;
+}
+
+export interface ToolImage {
+  url: string;
+  docId: string;
+  title: string;
+  sectionTitle: string;
+  alt?: string;
+}
+
+export interface ToolExecutionContext {
+  auth: AuthContext;
+  conversationId: string;
+  focus?: Record<string, unknown> | null;
+  card?: Record<string, unknown>;
+  citations: ToolCitation[];
+  images: ToolImage[];
+  executedTools: Array<{ name: string; args: Record<string, unknown>; ok: boolean }>;
+}
+
+interface PendingTaskRow {
+  task: { id: string; nodeName: string };
+  instance: { objectCode: string };
+  recordTitle: string | null;
+  recordSerialNo: string | null;
+}
+
+function wrapUntrusted(data: unknown): string {
+  const serialized = typeof data === 'string' ? data : JSON.stringify(data);
+  const clipped = serialized.length > 6_000 ? `${serialized.slice(0, 6_000)}…(已截断)` : serialized;
+  return `<untrusted_data>${clipped}</untrusted_data>`;
+}
+
+function slugOrgCode(name: string): string {
+  let hash = 0;
+  for (const ch of name) {
+    hash = (hash * 31 + ch.charCodeAt(0)) % 999_983;
+  }
+  return `org_${hash.toString(36)}_${Date.now().toString(36).slice(-4)}`;
+}
+
+function localDateOffset(timeZone: string, offsetDays: number): string {
+  let today: string;
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: timeZone || 'Asia/Shanghai',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? '01';
+    today = `${pick('year')}-${pick('month')}-${pick('day')}`;
+  } catch {
+    today = new Date().toISOString().slice(0, 10);
+  }
+  return new Date(Date.parse(`${today}T00:00:00Z`) + offsetDays * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+function dateWindow(
+  range: 'today' | 'this_week' | 'last_7_days' | 'last_30_days' | 'this_month' | undefined,
+  timeZone: string,
+): { label: string; from: string; to: string } {
+  const today = localDateOffset(timeZone, 0);
+  switch (range) {
+    case 'today':
+      return { label: '今天', from: today, to: today };
+    case 'this_week': {
+      const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+      const offset = -((weekday + 6) % 7);
+      return { label: '本周', from: localDateOffset(timeZone, offset), to: today };
+    }
+    case 'last_30_days':
+      return { label: '近 30 天', from: localDateOffset(timeZone, -29), to: today };
+    case 'this_month':
+      return { label: '本月', from: `${today.slice(0, 8)}01`, to: today };
+    default:
+      return { label: '近 7 天', from: localDateOffset(timeZone, -6), to: today };
+  }
+}
+
+/**
+ * WP-40 受控工具执行器（ADR-009 方案 C）：
+ * - 服务端二次校验工具名白名单、角色权限（非管理员禁止执行任何 config 工具）与 zod 入参；
+ * - 所有写入/审批/配置修改均只生成草稿与确认卡片，永不直接落库或发布。
+ */
+@Injectable()
+export class AgentToolExecutorService {
+  constructor(
+    @Inject(KbService) private readonly kb: KbService,
+    @Inject(MetaService) private readonly meta: MetaService,
+    @Inject(RecordService) private readonly records: RecordService,
+    @Inject(ReportService) private readonly reports: ReportService,
+    @Inject(FlowService) private readonly flow: FlowService,
+    @Inject(IamService) private readonly iam: IamService,
+    @Inject(ConfigService) private readonly config: ConfigService,
+    @Inject(TemplateService) private readonly templates: TemplateService,
+    @Inject(GuideService) private readonly guides: GuideService,
+    @Inject(GuideRepository) private readonly guideRepo: GuideRepository,
+    @Inject(AgentActionRepository) private readonly drafts: AgentActionRepository,
+    @Inject(McpClientService) private readonly mcpClient: McpClientService,
+    @Inject(PermissionCacheService) private readonly cache: PermissionCacheService,
+    @Inject(AgentRunService) private readonly runs: AgentRunService,
+  ) {}
+
+  async execute(ctx: ToolExecutionContext, name: string, rawArguments: string): Promise<string> {
+    const started = Date.now();
+    if ((FORBIDDEN_TOOL_NAMES as readonly string[]).includes(name)) {
+      return JSON.stringify({ ok: false, error: '该高危操作不允许模型直接执行，必须由用户确认。' });
+    }
+    if (isConfigToolName(name) && !ctx.auth.currentUser.isConfigAdmin) {
+      ctx.card = { type: 'permission_denied', reason: 'config_admin_required' };
+      return JSON.stringify({
+        ok: false,
+        error: '当前用户不是配置管理员，无权执行配置修改工具。请礼貌告知用户联系公司管理员。',
+      });
+    }
+    if (!(name in TOOL_ARG_SCHEMAS)) {
+      return JSON.stringify({ ok: false, error: `未知工具：${name}` });
+    }
+
+    let rawObj: unknown = {};
+    if (rawArguments.trim()) {
+      try {
+        rawObj = JSON.parse(rawArguments);
+      } catch {
+        return JSON.stringify({ ok: false, error: '工具参数不是合法 JSON，请修正后重试。' });
+      }
+    }
+    const toolName = name as AgentToolName;
+    const parsed = TOOL_ARG_SCHEMAS[toolName].safeParse(rawObj);
+    if (!parsed.success) {
+      return JSON.stringify({
+        ok: false,
+        error: `参数校验失败：${parsed.error.issues.map((i) => i.message).join('；')}`,
+      });
+    }
+
+    try {
+      const output = await this.dispatch(ctx, toolName, parsed.data as Record<string, unknown>);
+      ctx.executedTools.push({
+        name: toolName,
+        args: parsed.data as Record<string, unknown>,
+        ok: true,
+      });
+      this.runs.recordStep({
+        type: 'tool_call',
+        tool: toolName,
+        ok: true,
+        latencyMs: Date.now() - started,
+      });
+      this.runs.recordToolCall();
+      return output;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      ctx.executedTools.push({
+        name: toolName,
+        args: parsed.data as Record<string, unknown>,
+        ok: false,
+      });
+      this.runs.recordStep({
+        type: 'tool_call',
+        tool: toolName,
+        ok: false,
+        error: message.slice(0, 160),
+        latencyMs: Date.now() - started,
+      });
+      this.runs.recordToolCall();
+      return JSON.stringify({ ok: false, error: message });
+    }
+  }
+
+  private async dispatch(
+    ctx: ToolExecutionContext,
+    name: AgentToolName,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    switch (name) {
+      case 'search_kb':
+        return this.runSearchKb(ctx, String(args.query));
+      case 'list_available_objects':
+        return this.runListObjects(ctx);
+      case 'create_record_draft':
+        return this.runCreateRecordDraft(ctx, args);
+      case 'update_record_draft':
+        return this.runUpdateRecordDraft(ctx, args);
+      case 'search_records':
+        return this.runSearchRecords(ctx, args);
+      case 'get_record_detail':
+        return this.runGetRecordDetail(ctx, String(args.objectCode), String(args.recordId));
+      case 'query_report':
+        return this.runQueryReport(ctx, args);
+      case 'list_my_tasks':
+        return this.runListMyTasks(ctx, args);
+      case 'prepare_task_decision':
+        return this.runPrepareTaskDecision(ctx, args);
+      case 'load_external_tools':
+        return this.runLoadExternalTools(ctx, typeof args.query === 'string' ? args.query : '');
+      case 'call_external_tool':
+        return this.runCallExternalTool(ctx, args);
+      case 'suggest_next_actions':
+        return this.runSuggestNextActions(ctx, args);
+      case 'get_profile':
+        return this.runGetProfile(ctx);
+      case 'update_profile':
+        return this.runUpdateProfile(ctx, args);
+      case 'get_guide_map':
+        return this.runGetGuideMap(ctx);
+      case 'complete_guide_task':
+        return this.runCompleteGuideTask(ctx, args);
+      case 'search_config':
+        return this.runSearchConfig(ctx, args);
+      case 'get_config':
+        return this.runGetConfig(ctx, args);
+      case 'get_usage_stats':
+        return this.runGetUsageStats(ctx);
+      case 'explain_permission':
+        return this.runExplainPermission(ctx, args);
+      case 'explain_flow_instance':
+        return this.runExplainFlowInstance(ctx, args);
+      case 'list_templates':
+        return this.runListTemplates(ctx);
+      case 'expand_template':
+        return this.runExpandTemplate(ctx, args);
+      case 'propose_changeset':
+        return this.runProposeChangeset(ctx, args);
+      case 'simulate_flow':
+        return this.runSimulateFlow(ctx, args);
+      case 'prepare_rollback':
+        return this.runPrepareRollback(ctx, args);
+    }
+  }
+
+  private async runSearchKb(ctx: ToolExecutionContext, query: string): Promise<string> {
+    const retrieval = await this.kb.retrieve(ctx.auth, query);
+    if (retrieval.restricted.length > 0 && retrieval.keywordHitCount === 0) {
+      return JSON.stringify({
+        ok: true,
+        restricted: true,
+        message: `该问题涉及【${retrieval.restrictedCategories.join('、') || '受限'}】类资料，当前角色无权查看，请联系管理员申请权限。`,
+      });
+    }
+    if (retrieval.hits.length === 0) {
+      await this.kb.recordMissed(ctx.auth, query, ctx.auth.via);
+      return JSON.stringify({
+        ok: true,
+        hits: [],
+        message: '公司制度资料中暂未找到相关说明，已记录并提醒管理员补充。',
+      });
+    }
+    const hits = retrieval.hits.slice(0, 6);
+    hits.forEach((hit, idx) => {
+      ctx.citations.push({
+        index: idx + 1,
+        docId: hit.docId,
+        title: hit.title,
+        sectionTitle: hit.sectionTitle ?? '',
+      });
+      if (hit.imageUrl && ctx.images.length < 3 && !ctx.images.some((i) => i.url === hit.imageUrl)) {
+        ctx.images.push({
+          url: hit.imageUrl,
+          docId: hit.docId,
+          title: hit.title,
+          sectionTitle: hit.sectionTitle ?? '',
+          ...(hit.imageAlt ? { alt: hit.imageAlt } : {}),
+        });
+      }
+    });
+    const excerpts = hits.map((hit, idx) => ({
+      index: idx + 1,
+      title: hit.title,
+      section: hit.sectionTitle ?? '',
+      content: hit.ocrText ? `${hit.content}\n[图片文字] ${hit.ocrText}` : hit.content,
+    }));
+    return wrapUntrusted({ ok: true, excerpts });
+  }
+
+  private async runListObjects(ctx: ToolExecutionContext): Promise<string> {
+    const listed = await this.meta.listObjects(ctx.auth, false);
+    const items = (listed.items as Array<{ code: string; name: string; groupName?: string | null }>).map(
+      (item) => ({ code: item.code, name: item.name, group: item.groupName ?? '' }),
+    );
+    return JSON.stringify({ ok: true, items });
+  }
+
+  private async runCreateRecordDraft(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const objectCode = String(args.objectCode);
+    let detail: Awaited<ReturnType<MetaService['getObject']>>;
+    try {
+      detail = await this.meta.getObject(ctx.auth, objectCode);
+    } catch {
+      const listed = await this.meta.listObjects(ctx.auth, false);
+      const items = listed.items as Array<{ code: string; name: string }>;
+      return JSON.stringify({
+        ok: false,
+        error: `公司尚未开启编码为 ${objectCode} 的单据功能。可用单据：${items.map((i) => `${i.name}(${i.code})`).join('、') || '暂无'}`,
+      });
+    }
+    if (!detail.permissions.create) {
+      return JSON.stringify({
+        ok: false,
+        error: `当前用户没有发起「${detail.name}」的权限，请联系管理员开通。`,
+      });
+    }
+
+    let workOrder: WorkOrderHit | null = null;
+    if (objectCode === 'mfg_production_report' && typeof args.workOrderKeyword === 'string') {
+      try {
+        const found = await this.records.query(ctx.auth, 'mfg_work_order', {
+          q: args.workOrderKeyword,
+          page: 1,
+          pageSize: 3,
+        });
+        const first = found.items[0];
+        if (first) {
+          const wo = await this.records.getDetail(ctx.auth, 'mfg_work_order', first.id);
+          workOrder = {
+            id: wo.id,
+            title: wo.title ?? wo.serialNo ?? args.workOrderKeyword,
+            data: wo.data,
+          };
+        }
+      } catch {
+        workOrder = null;
+      }
+    }
+
+    const synthesizedText = [
+      typeof args.rawText === 'string' ? args.rawText : '',
+      typeof args.summary === 'string' ? args.summary : '',
+      typeof args.line === 'string' ? `${args.line}` : '',
+      typeof args.amount === 'number' ? `${args.amount} 元` : '',
+      typeof args.days === 'number' ? `${args.days} 天` : '',
+      typeof args.goodQty === 'number' ? `合格 ${args.goodQty}` : '',
+      typeof args.defectQty === 'number' ? `不良 ${args.defectQty}` : '',
+      typeof args.defectReason === 'string' ? args.defectReason : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    const schema = detail.schema as FormSchema;
+    const built = buildAction({
+      objectCode,
+      objectName: detail.name,
+      schema,
+      text: synthesizedText || detail.name,
+      userId: ctx.auth.user.id,
+      orgId: null,
+      workOrder,
+    });
+
+    // 把模型显式抽取的结构化参数回填进 data / subtables，覆盖正则抽不出的中文数字或口语字段
+    const extraFields =
+      args.fields && typeof args.fields === 'object' && !Array.isArray(args.fields)
+        ? (args.fields as Record<string, unknown>)
+        : {};
+    const mergedData: Record<string, unknown> = { ...built.data, ...extraFields };
+    const mergedSubtables: Record<string, Array<Record<string, unknown>>> = { ...built.subtables };
+    const fieldCodes = new Set(schema.fields.map((f) => f.code));
+
+    if (typeof args.date === 'string') {
+      const dateField = ['expense_date', 'report_date', 'apply_date', 'start_date'].find((c) =>
+        fieldCodes.has(c),
+      );
+      if (dateField) mergedData[dateField] = args.date;
+    }
+    if (typeof args.amount === 'number') {
+      if (fieldCodes.has('total_amount')) mergedData.total_amount = args.amount;
+      if (fieldCodes.has('amount')) mergedData.amount = args.amount;
+      if (mergedSubtables.expense_lines?.[0]) {
+        mergedSubtables.expense_lines[0] = {
+          ...mergedSubtables.expense_lines[0],
+          amount: args.amount,
+        };
+      }
+    }
+    if (typeof args.days === 'number' && fieldCodes.has('days')) {
+      mergedData.days = args.days;
+    }
+    if (typeof args.goodQty === 'number' && fieldCodes.has('good_qty')) {
+      mergedData.good_qty = args.goodQty;
+    }
+    if (typeof args.defectQty === 'number' && fieldCodes.has('defect_qty')) {
+      mergedData.defect_qty = args.defectQty;
+    }
+    if (typeof args.defectReason === 'string' && fieldCodes.has('defect_reason')) {
+      mergedData.defect_reason = args.defectReason;
+    }
+    if (typeof args.line === 'string' && fieldCodes.has('line')) {
+      mergedData.line = args.line;
+    }
+    if (typeof args.summary === 'string') {
+      const reasonField = ['reason', 'title', 'remark', 'description'].find((c) => fieldCodes.has(c));
+      if (reasonField) mergedData[reasonField] = args.summary;
+    }
+
+    const summaryParts = [
+      detail.name,
+      typeof args.amount === 'number' ? `${args.amount} 元` : '',
+      typeof args.days === 'number' ? `${args.days} 天` : '',
+      typeof args.line === 'string' ? args.line : '',
+      typeof args.goodQty === 'number' ? `合格 ${args.goodQty}` : '',
+      typeof args.defectQty === 'number' ? `不良 ${args.defectQty}` : '',
+      typeof args.summary === 'string' ? args.summary : '',
+    ].filter(Boolean);
+    const summary = summaryParts.length > 1 ? summaryParts.join(' · ') : built.summary;
+
+    const draftId = randomUUID();
+    const expiresAt = new Date(Date.now() + DRAFT_TTL_MS);
+    const card: Record<string, unknown> = {
+      type: 'action_draft',
+      draftId,
+      intent: 'create_record',
+      objectCode,
+      objectName: detail.name,
+      summary,
+      missingFields: built.missingFields,
+      expiresAt: expiresAt.toISOString(),
+      confirmPath: `/api/v1/agent/action-drafts/${draftId}/confirm`,
+    };
+    await this.drafts.create({
+      id: draftId,
+      tenantId: ctx.auth.tenant.id,
+      userId: ctx.auth.user.id,
+      conversationId: ctx.conversationId,
+      intent: 'create_record',
+      objectCode,
+      payload: {
+        objectCode,
+        objectName: detail.name,
+        data: mergedData,
+        subtables: mergedSubtables,
+      },
+      card,
+      expiresAt,
+    });
+    ctx.card = card;
+    return JSON.stringify({
+      ok: true,
+      draftId,
+      objectName: detail.name,
+      summary,
+      missingFields: built.missingFields,
+      note: '草稿已生成，必须由用户点击确认或回复「确认」才会提交。',
+    });
+  }
+
+  private async runUpdateRecordDraft(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const pending = await this.drafts.latestPending(
+      ctx.auth.tenant.id,
+      ctx.auth.user.id,
+      ctx.conversationId,
+    );
+    if (!pending) {
+      return JSON.stringify({
+        ok: false,
+        error: '当前对话里没有待确认的草稿，请先说明要发起哪类单据。',
+      });
+    }
+    const payload = (pending.payloadJson ?? {}) as Record<string, unknown>;
+    const data = { ...((payload.data as Record<string, unknown>) ?? {}) };
+    const subtables = {
+      ...((payload.subtables as Record<string, Array<Record<string, unknown>>>) ?? {}),
+    };
+    if (args.fields && typeof args.fields === 'object' && !Array.isArray(args.fields)) {
+      Object.assign(data, args.fields);
+    }
+    if (typeof args.amount === 'number') {
+      if ('total_amount' in data) data.total_amount = args.amount;
+      if ('amount' in data || !('total_amount' in data)) data.amount = args.amount;
+      if (subtables.expense_lines?.[0]) {
+        subtables.expense_lines[0] = { ...subtables.expense_lines[0], amount: args.amount };
+      }
+    }
+    if (typeof args.days === 'number') data.days = args.days;
+    if (typeof args.goodQty === 'number') data.good_qty = args.goodQty;
+    if (typeof args.defectQty === 'number') data.defect_qty = args.defectQty;
+    if (typeof args.defectReason === 'string') data.defect_reason = args.defectReason;
+    if (typeof args.summary === 'string') data.reason = args.summary;
+    if (typeof args.date === 'string') data.expense_date = args.date;
+
+    const prevCard = (pending.cardJson ?? {}) as Record<string, unknown>;
+    const objectName = String(prevCard.objectName ?? payload.objectName ?? '业务单据');
+    const summaryParts = [
+      objectName,
+      typeof args.amount === 'number' ? `已改金额 ${args.amount} 元` : '',
+      typeof args.days === 'number' ? `已改天数 ${args.days} 天` : '',
+      typeof args.summary === 'string' ? args.summary : '',
+    ].filter(Boolean);
+    const expiresAt = new Date(Date.now() + DRAFT_TTL_MS);
+    const nextCard: Record<string, unknown> = {
+      ...prevCard,
+      summary: summaryParts.length > 1 ? summaryParts.join(' · ') : prevCard.summary,
+      expiresAt: expiresAt.toISOString(),
+    };
+    await this.drafts.updatePayload(pending.id, ctx.auth.tenant.id, ctx.auth.user.id, {
+      payload: { ...payload, data, subtables },
+      card: nextCard,
+      expiresAt,
+    });
+    ctx.card = nextCard;
+    return JSON.stringify({ ok: true, draftId: pending.id, summary: nextCard.summary });
+  }
+
+  private async runSearchRecords(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const objectCode = String(args.objectCode);
+    const keyword = typeof args.keyword === 'string' ? args.keyword.trim() : '';
+    const limit = typeof args.limit === 'number' ? args.limit : 5;
+    const result = await this.records.query(ctx.auth, objectCode, {
+      ...(keyword.length >= 2 ? { q: keyword } : {}),
+      page: 1,
+      pageSize: limit,
+    });
+    const items = result.items.map((item) => ({
+      id: item.id,
+      title: item.title,
+      serialNo: item.serialNo,
+      status: item.status,
+      flowStatus: item.flowStatus,
+    }));
+    return wrapUntrusted({ ok: true, total: result.total, items });
+  }
+
+  private async runGetRecordDetail(
+    ctx: ToolExecutionContext,
+    objectCode: string,
+    recordId: string,
+  ): Promise<string> {
+    const record = await this.records.getDetail(ctx.auth, objectCode, recordId);
+    return wrapUntrusted({
+      ok: true,
+      id: record.id,
+      title: record.title,
+      serialNo: record.serialNo,
+      status: record.status,
+      flowStatus: record.flowStatus,
+      flowSummary: record.flowSummary,
+      data: record.data,
+    });
+  }
+
+  private async runQueryReport(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const objectCode = String(args.objectCode);
+    const detail = await this.meta.getObject(ctx.auth, objectCode);
+    const schema = detail.schema as FormSchema;
+    const fieldCodes = new Set(schema.fields.map((f) => f.code));
+    const dateField = ['report_date', 'apply_date', 'expense_date', 'created_at'].find((c) =>
+      fieldCodes.has(c),
+    );
+    const range = dateWindow(
+      args.dateRange as 'today' | 'this_week' | 'last_7_days' | 'last_30_days' | 'this_month' | undefined,
+      ctx.auth.tenant.timezone || 'Asia/Shanghai',
+    );
+    const metrics: Array<{ op: 'count' | 'sum'; field?: string }> = [];
+    if (fieldCodes.has('good_qty')) metrics.push({ op: 'sum', field: 'good_qty' });
+    if (fieldCodes.has('defect_qty')) metrics.push({ op: 'sum', field: 'defect_qty' });
+    if (fieldCodes.has('total_amount')) metrics.push({ op: 'sum', field: 'total_amount' });
+    if (metrics.length === 0) metrics.push({ op: 'count' });
+
+    const conditions: Array<Record<string, unknown>> = [];
+    if (typeof args.line === 'string' && fieldCodes.has('line')) {
+      conditions.push({ field: 'line', op: 'eq', value: args.line });
+    }
+    const wantsChart = args.chartType && args.chartType !== 'none';
+    const dimensions = wantsChart
+      ? fieldCodes.has('line')
+        ? [{ field: 'line' }]
+        : dateField
+          ? [{ field: dateField, bucket: 'day' as const }]
+          : []
+      : [];
+
+    const result = await this.reports.query(ctx.auth, {
+      objectCode,
+      dimensions,
+      metrics: metrics as never,
+      ...(conditions.length > 0 ? { filterAst: { logic: 'and', conditions } } : {}),
+      ...(dateField ? { dateRange: { field: dateField, from: range.from, to: range.to } } : {}),
+      limit: 100,
+    });
+
+    if (wantsChart && result.rowCount > 0 && dimensions.length > 0) {
+      const chartType = args.chartType === 'line' || args.chartType === 'pie' ? args.chartType : 'bar';
+      const dimKey =
+        result.columns.find((col) => col.kind === 'dimension')?.key ?? dimensions[0]?.field ?? 'line';
+      const categories = result.rows.map((row) => String(row[dimKey] ?? '未分类'));
+      const wantsRate =
+        args.passRate === true && fieldCodes.has('good_qty') && fieldCodes.has('defect_qty');
+      let series: Array<{ name: string; data: number[] }>;
+      let unit = '';
+      if (wantsRate) {
+        const goodKey =
+          result.columns.find((c) => c.kind === 'metric' && c.field === 'good_qty')?.key ??
+          'sum_good_qty';
+        const defectKey =
+          result.columns.find((c) => c.kind === 'metric' && c.field === 'defect_qty')?.key ??
+          'sum_defect_qty';
+        series = [
+          {
+            name: '合格率',
+            data: result.rows.map((row) => {
+              const g = Number(row[goodKey] ?? 0);
+              const d = Number(row[defectKey] ?? 0);
+              return g + d > 0 ? Math.round((g / (g + d)) * 10_000) / 100 : 0;
+            }),
+          },
+        ];
+        unit = '%';
+      } else {
+        series = result.columns
+          .filter((col) => col.kind === 'metric')
+          .map((col) => ({
+            name: col.label,
+            data: result.rows.map((row) => Number(row[col.key] ?? 0)),
+          }));
+      }
+      const title = `${range.label}${detail.name}${wantsRate ? '合格率' : '统计'}`;
+      ctx.card = {
+        type: 'chart',
+        chartType,
+        title,
+        categories,
+        series,
+        unit,
+        rows: result.rows,
+        source: {
+          objectCode,
+          objectName: detail.name,
+          dateRange: { from: range.from, to: range.to },
+          rowCount: result.rowCount,
+        },
+      };
+      this.runs.recordStep({ type: 'chart_query', objectCode, chartType, rowCount: result.rowCount });
+    }
+    return wrapUntrusted({
+      ok: true,
+      objectName: detail.name,
+      range: range.label,
+      rowCount: result.rowCount,
+      rows: result.rows.slice(0, 20),
+    });
+  }
+
+  private async runListMyTasks(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const result = await this.flow.listTasks(ctx.auth, {
+      tab: 'pending',
+      ...(typeof args.keyword === 'string' && args.keyword.trim() ? { q: args.keyword.trim() } : {}),
+      page: 1,
+      pageSize: typeof args.limit === 'number' ? args.limit : 5,
+    });
+    const items = (result.items as unknown as PendingTaskRow[]).map((item) => ({
+      taskId: item.task.id,
+      title: item.recordTitle,
+      serialNo: item.recordSerialNo,
+      nodeName: item.task.nodeName,
+      objectCode: item.instance.objectCode,
+    }));
+    return wrapUntrusted({ ok: true, total: result.total, items });
+  }
+
+  private async runPrepareTaskDecision(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const decision = args.decision === 'reject' ? 'reject' : 'approve';
+    const verb = decision === 'approve' ? '同意' : '驳回';
+    const keyword = typeof args.keyword === 'string' ? args.keyword.trim() : '';
+    const result = await this.flow.listTasks(ctx.auth, {
+      tab: 'pending',
+      ...(keyword ? { q: keyword } : {}),
+      page: 1,
+      pageSize: 5,
+    });
+    const pending = result.items as unknown as PendingTaskRow[];
+    if (pending.length === 0) {
+      return JSON.stringify({ ok: true, total: 0, message: '当前没有匹配的待审批任务。' });
+    }
+    const matched =
+      typeof args.taskId === 'string'
+        ? pending.find((item) => item.task.id === args.taskId)
+        : pending.length === 1
+          ? pending[0]
+          : undefined;
+
+    if (!matched) {
+      ctx.card = {
+        type: 'record_choices',
+        intent: decision,
+        items: pending.map((item) => ({
+          taskId: item.task.id,
+          recordTitle: item.recordTitle,
+          recordSerialNo: item.recordSerialNo,
+          nodeName: item.task.nodeName,
+          objectCode: item.instance.objectCode,
+        })),
+      };
+      return wrapUntrusted({
+        ok: true,
+        needsSelection: true,
+        total: result.total,
+        items: pending.map((item, idx) => ({
+          index: idx + 1,
+          title: item.recordTitle,
+          serialNo: item.recordSerialNo,
+          nodeName: item.task.nodeName,
+        })),
+      });
+    }
+
+    const comment = typeof args.comment === 'string' ? args.comment.trim() : undefined;
+    const title = matched.recordTitle ?? '待审批单据';
+    const draftId = randomUUID();
+    const expiresAt = new Date(Date.now() + DRAFT_TTL_MS);
+    const summary = [
+      `操作：${verb}`,
+      `单据：${title}${matched.recordSerialNo ? `（${matched.recordSerialNo}）` : ''}`,
+      `节点：${matched.task.nodeName}`,
+      ...(comment ? [`意见：${comment}`] : []),
+    ].join(' · ');
+    const card: Record<string, unknown> = {
+      type: 'action_draft',
+      draftId,
+      intent: decision,
+      objectCode: matched.instance.objectCode,
+      objectName: `${verb}：${title}`,
+      summary,
+      missingFields: [],
+      expiresAt: expiresAt.toISOString(),
+      confirmPath: `/api/v1/agent/action-drafts/${draftId}/confirm`,
+      taskId: matched.task.id,
+      recordTitle: matched.recordTitle,
+      recordSerialNo: matched.recordSerialNo,
+      nodeName: matched.task.nodeName,
+    };
+    await this.drafts.create({
+      id: draftId,
+      tenantId: ctx.auth.tenant.id,
+      userId: ctx.auth.user.id,
+      conversationId: ctx.conversationId,
+      intent: decision,
+      objectCode: matched.instance.objectCode,
+      payload: {
+        kind: 'flow_decision',
+        decision,
+        taskId: matched.task.id,
+        objectCode: matched.instance.objectCode,
+        recordTitle: matched.recordTitle,
+        recordSerialNo: matched.recordSerialNo,
+        nodeName: matched.task.nodeName,
+        ...(comment ? { comment } : {}),
+      },
+      card,
+      expiresAt,
+    });
+    ctx.card = card;
+    return JSON.stringify({
+      ok: true,
+      draftId,
+      summary,
+      note: '已生成审批待确认卡片，用户点击确认后才会真正执行审批。',
+    });
+  }
+
+  private async runLoadExternalTools(ctx: ToolExecutionContext, query: string): Promise<string> {
+    const result = await this.mcpClient.loadTools(ctx.auth, query, 8);
+    const loadedCacheKey = `mcp:loaded:${ctx.auth.tenant.id}:${ctx.auth.user.id}:${ctx.conversationId}`;
+    await this.cache.set(
+      loadedCacheKey,
+      result.tools.map((t) => ({
+        serverCode: t.serverCode,
+        name: t.name,
+        qualifiedName: t.qualifiedName,
+        readOnlyHint: t.readOnlyHint === true,
+      })),
+      600,
+    );
+    if (result.tools.length > 0) {
+      ctx.card = {
+        type: 'external_tools',
+        tools: result.tools,
+        totalCandidates: result.totalCandidates,
+        limit: result.limit,
+      };
+    }
+    return JSON.stringify({ ok: true, tools: result.tools });
+  }
+
+  private async runCallExternalTool(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const serverCode = String(args.serverCode);
+    const toolName = String(args.toolName);
+    const toolArgs =
+      args.arguments && typeof args.arguments === 'object' && !Array.isArray(args.arguments)
+        ? (args.arguments as Record<string, unknown>)
+        : {};
+    const loadedCacheKey = `mcp:loaded:${ctx.auth.tenant.id}:${ctx.auth.user.id}:${ctx.conversationId}`;
+    const loaded =
+      (await this.cache.get<
+        Array<{ serverCode: string; name: string; qualifiedName: string; readOnlyHint: boolean }>
+      >(loadedCacheKey)) ?? [];
+    const matched = loaded.find(
+      (item) =>
+        item.serverCode === serverCode &&
+        (item.name === toolName || item.qualifiedName === toolName),
+    );
+    if (!matched) {
+      return JSON.stringify({ ok: false, error: '请先调用 load_external_tools 加载该外部工具。' });
+    }
+    if (!matched.readOnlyHint) {
+      const draftKey = `mcp:extdraft:${ctx.auth.tenant.id}:${ctx.auth.user.id}:${ctx.conversationId}`;
+      await this.cache.set(draftKey, { serverCode, toolName: matched.name, arguments: toolArgs }, 900);
+      ctx.card = {
+        type: 'external_tool_draft',
+        serverCode,
+        toolName: matched.name,
+        arguments: toolArgs,
+        requiresConfirmation: true,
+      };
+      return JSON.stringify({
+        ok: true,
+        requiresConfirmation: true,
+        note: '该外部工具涉及写入，已生成待确认草稿，用户回复「确认」后执行。',
+      });
+    }
+    const invoked = await this.mcpClient.invokeTool(ctx.auth, {
+      serverCode,
+      toolName: matched.name,
+      arguments: toolArgs,
+    });
+    ctx.card = {
+      type: 'external_tool_result',
+      serverCode,
+      toolName: matched.name,
+      result: invoked.result,
+    };
+    return wrapUntrusted({ ok: true, result: invoked.result });
+  }
+
+  private runSuggestNextActions(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): string {
+    const reason = String(args.reason ?? 'clarify');
+    if (reason === 'permission_denied') {
+      ctx.card = {
+        type: 'permission_denied',
+        reason: 'config_admin_required',
+        title: String(args.title ?? '需要管理员权限'),
+        options: args.options,
+      };
+    } else {
+      ctx.card = {
+        type: 'suggestion_card',
+        reason,
+        title: String(args.title ?? '你可以这样开始'),
+        options: args.options,
+      };
+    }
+    return JSON.stringify({
+      ok: true,
+      shown: true,
+      message: String(args.message ?? ''),
+    });
+  }
+
+  // ===== 配置管理员专属工具（12 号文档 §4.3） =====
+
+  private async runGetProfile(ctx: ToolExecutionContext): Promise<string> {
+    const row = await this.guideRepo.getProfile(ctx.auth.tenant.id);
+    return JSON.stringify({ ok: true, profile: row?.profileJson ?? {} });
+  }
+
+  private async runUpdateProfile(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const row = await this.guideRepo.getProfile(ctx.auth.tenant.id);
+    const prev = (row?.profileJson ?? {}) as Record<string, unknown>;
+    const next = {
+      ...prev,
+      ...(args.industry ? { industry: args.industry } : {}),
+      ...(args.scale ? { size: args.scale } : {}),
+      ...(Array.isArray(args.departments) ? { departments: args.departments } : {}),
+      ...(Array.isArray(args.priorities) ? { priorities: args.priorities } : {}),
+    };
+    await this.guideRepo.saveProfile(ctx.auth.tenant.id, next);
+    return JSON.stringify({ ok: true, profile: next });
+  }
+
+  private async runGetGuideMap(ctx: ToolExecutionContext): Promise<string> {
+    const map = await this.guides.getMap(ctx.auth);
+    ctx.card = { type: 'config_guide_map', map };
+    return JSON.stringify({
+      ok: true,
+      modules: map.modules,
+      next: map.next.slice(0, 5),
+    });
+  }
+
+  private async runCompleteGuideTask(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const code = String(args.taskCode);
+    if (args.action === 'skip') {
+      const skipped = await this.guides.skipTask(ctx.auth, code);
+      ctx.card = { type: 'config_guide_map', map: skipped.map };
+      return JSON.stringify({ ok: true, skipped: code });
+    }
+    const map = await this.guides.getMap(ctx.auth);
+    return JSON.stringify({ ok: true, modules: map.modules });
+  }
+
+  private async runSearchConfig(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const kw = typeof args.keyword === 'string' ? args.keyword.trim().toLowerCase() : '';
+    const kind = String(args.kind ?? 'all');
+    const out: Record<string, unknown> = { ok: true };
+    if (kind === 'all' || kind === 'object') {
+      const objs = await this.meta.listObjects(ctx.auth, false);
+      const list = (objs.items as Array<{ code: string; name: string }>).filter(
+        (item) => !kw || item.name.toLowerCase().includes(kw) || item.code.toLowerCase().includes(kw),
+      );
+      out.objects = list.slice(0, 15);
+    }
+    if (kind === 'all' || kind === 'flow') {
+      const flows = await this.flow.listDefinitions(ctx.auth, false);
+      const list = flows.items
+        .map((f) => ({ code: f.code, name: f.name, objectCode: f.objectCode }))
+        .filter(
+          (item) =>
+            !kw || item.name.toLowerCase().includes(kw) || item.code.toLowerCase().includes(kw),
+        );
+      out.flows = list.slice(0, 15);
+    }
+    if (kind === 'all' || kind === 'template') {
+      const tpls = await this.templates.list(ctx.auth);
+      out.templates = tpls.items
+        .filter((t) => !kw || t.name.toLowerCase().includes(kw) || t.code.toLowerCase().includes(kw))
+        .map((t) => ({ code: t.code, name: t.name, installed: t.installed }));
+    }
+    return JSON.stringify(out);
+  }
+
+  private async runGetConfig(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const kind = String(args.kind);
+    const code = String(args.code);
+    if (kind === 'object') {
+      const obj = await this.meta.getObject(ctx.auth, code);
+      const schema = obj.schema as FormSchema;
+      return JSON.stringify({
+        ok: true,
+        code: obj.code,
+        name: obj.name,
+        fields: schema.fields.map((f) => ({
+          code: f.code,
+          name: f.name,
+          type: f.type,
+          required: Boolean(f.required),
+        })),
+      });
+    }
+    const flow = await this.flow.getDefinition(ctx.auth, code);
+    return JSON.stringify({
+      ok: true,
+      code: flow.code,
+      name: flow.name,
+      objectCode: flow.objectCode,
+      definition: flow.definition,
+    });
+  }
+
+  private async runGetUsageStats(ctx: ToolExecutionContext): Promise<string> {
+    const tenantId = ctx.auth.tenant.id;
+    const [counts, slowFlows, rejectedObjects, repeatedMisses] = await Promise.all([
+      this.guideRepo.counts(tenantId),
+      this.guideRepo.slowFlows(tenantId),
+      this.guideRepo.rejectedObjects(tenantId),
+      this.guideRepo.repeatedMisses(tenantId),
+    ]);
+    return JSON.stringify({
+      ok: true,
+      counts,
+      slowFlows,
+      rejectedObjects,
+      repeatedMisses,
+    });
+  }
+
+  private async runExplainPermission(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const result = await this.iam.explain(ctx.auth, {
+      userId: typeof args.userId === 'string' ? args.userId : ctx.auth.user.id,
+      objectCode: typeof args.permission === 'string' ? args.permission : 'office_expense',
+      action: 'read',
+    });
+    return JSON.stringify({ ok: true, result });
+  }
+
+  private async runExplainFlowInstance(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const detail = await this.records.getDetail(
+      ctx.auth,
+      String(args.objectCode),
+      String(args.recordId),
+    );
+    const summary = detail.flowSummary as Record<string, unknown> | null;
+    const instanceId = summary && typeof summary.instanceId === 'string' ? summary.instanceId : null;
+    if (!instanceId) {
+      return JSON.stringify({ ok: true, message: '该单据当前没有运行中的审批实例。' });
+    }
+    const instance = await this.flow.getInstance(ctx.auth, instanceId);
+    return wrapUntrusted({ ok: true, instance });
+  }
+
+  private async runListTemplates(ctx: ToolExecutionContext): Promise<string> {
+    const list = await this.templates.list(ctx.auth);
+    ctx.card = {
+      type: 'config_templates',
+      installed: list.installed.map((i) => i.templateCode),
+      items: list.items.map((i) => ({
+        code: i.code,
+        name: i.name,
+        category: i.category,
+        installed: i.installed,
+      })),
+    };
+    return JSON.stringify({
+      ok: true,
+      installedCount: list.installed.length,
+      items: list.items.map((i) => ({ code: i.code, name: i.name, installed: i.installed })),
+    });
+  }
+
+  private async runExpandTemplate(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const res = await this.templates.install(ctx.auth, String(args.templateCode), {
+      params: Array.isArray(args.extraDepartments)
+        ? { extraDepartments: args.extraDepartments }
+        : {},
+    });
+    const cs = (res as { changeset?: { id: string; title: string; impactJson?: unknown } }).changeset;
+    if (cs) {
+      ctx.card = {
+        type: 'config_changeset',
+        changesetId: cs.id,
+        title: cs.title,
+        source: 'agent',
+        impact: cs.impactJson ?? {},
+        publishPath: `/api/v1/config/changesets/${cs.id}/apply`,
+      };
+    }
+    return JSON.stringify({
+      ok: true,
+      changesetId: cs?.id,
+      title: cs?.title,
+      note: '已生成安装修改草稿，需管理员确认发布后生效。',
+    });
+  }
+
+  private async runProposeChangeset(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const kind = String(args.kind);
+    const title = String(args.title);
+    let ops: AtomicOp[] = [];
+
+    if (kind === 'custom_ops' && Array.isArray(args.ops)) {
+      ops = args.ops as unknown as AtomicOp[];
+    } else if (kind === 'org_unit_create' && typeof args.orgUnitName === 'string') {
+      const unitName = args.orgUnitName.trim();
+      const typeCode =
+        typeof args.orgUnitType === 'string'
+          ? args.orgUnitType
+          : /车间/.test(unitName)
+            ? 'workshop'
+            : /产线|线$/.test(unitName)
+              ? 'line'
+              : /仓/.test(unitName)
+                ? 'warehouse'
+                : 'dept';
+      ops = [
+        {
+          op: 'org.unit.create',
+          code: slugOrgCode(unitName),
+          name: unitName,
+          typeCode,
+        } as unknown as AtomicOp,
+      ];
+    } else if (kind === 'field_change') {
+      const objectCode =
+        typeof args.objectCode === 'string'
+          ? args.objectCode
+          : ctx.focus?.type === 'object' && typeof ctx.focus.code === 'string'
+            ? ctx.focus.code
+            : 'office_expense';
+      const obj = await this.meta.getObject(ctx.auth, objectCode);
+      const schema = obj.schema as FormSchema;
+      const needle = typeof args.fieldName === 'string' ? args.fieldName.trim() : '';
+      const matched = schema.fields.find(
+        (f) => f.name === needle || f.code === needle || (needle && f.name.includes(needle)),
+      );
+      if (!matched) {
+        return JSON.stringify({
+          ok: false,
+          error: `在「${obj.name}」中没有找到「${needle || '指定'}」字段。当前字段：${schema.fields.map((f) => f.name).join('、')}`,
+        });
+      }
+      const action = args.fieldAction === 'hide' || args.fieldAction === 'rename' ? args.fieldAction : 'required';
+      if (action === 'hide') {
+        ops = [{ op: 'field.hide', objectCode, fieldCode: matched.code } as unknown as AtomicOp];
+      } else if (action === 'required') {
+        ops = [
+          {
+            op: 'field.update',
+            objectCode,
+            fieldCode: matched.code,
+            patch: { required: true },
+          } as unknown as AtomicOp,
+        ];
+      } else {
+        const newName = typeof args.newFieldName === 'string' ? args.newFieldName.trim() : '';
+        if (!newName) {
+          return JSON.stringify({ ok: false, error: '请提供字段的新名称。' });
+        }
+        ops = [
+          {
+            op: 'field.update',
+            objectCode,
+            fieldCode: matched.code,
+            patch: { name: newName },
+          } as unknown as AtomicOp,
+        ];
+      }
+    } else if (kind === 'purchase_threshold') {
+      const flows = await this.flow.listDefinitions(ctx.auth, false);
+      const targetFlow =
+        flows.items.find((f) => f.objectCode === 'office_purchase_req' || f.code.includes('purchase')) ??
+        flows.items[0];
+      if (!targetFlow) {
+        return JSON.stringify({
+          ok: false,
+          error: '尚未安装采购审批流程，请先查看可用功能包并安装。',
+        });
+      }
+      const detail = await this.flow.getDefinition(ctx.auth, targetFlow.code);
+      const defRoot = (detail.definition as { root?: Record<string, unknown> })?.root;
+      const findGateway = (node: Record<string, unknown> | undefined): Record<string, unknown> | null => {
+        if (!node) return null;
+        if (node.type === 'condition_gateway' && Array.isArray(node.branches)) return node;
+        if (Array.isArray(node.branches)) {
+          for (const branch of node.branches as Array<{ first?: Record<string, unknown> }>) {
+            const hit = findGateway(branch.first);
+            if (hit) return hit;
+          }
+        }
+        return findGateway(node.next as Record<string, unknown> | undefined);
+      };
+      const gateway = findGateway(defRoot);
+      if (!gateway || !Array.isArray(gateway.branches)) {
+        return JSON.stringify({
+          ok: false,
+          error: `流程「${detail.name}」当前未包含金额条件分支，建议前往流程设计器新增分支。`,
+        });
+      }
+      const threshold =
+        args.restoreGeneralManager === true
+          ? 0.01
+          : typeof args.thresholdAmount === 'number'
+            ? args.thresholdAmount
+            : 5000;
+      const nextBranches = (gateway.branches as Array<Record<string, unknown>>).map((branch, idx) =>
+        idx === 0
+          ? {
+              ...branch,
+              condition: {
+                logic: 'and',
+                conditions: [{ field: 'total_amount', op: 'gt', value: threshold }],
+              },
+            }
+          : branch,
+      );
+      ops = [
+        {
+          op: 'flow.node.update',
+          flowCode: detail.code,
+          nodeId: String(gateway.id ?? ''),
+          patch: { branches: nextBranches },
+        } as unknown as AtomicOp,
+      ];
+    } else {
+      return JSON.stringify({
+        ok: false,
+        error: '该复杂流程调整建议在可视化流程设计器中配置，或补充更具体的字段/门槛要求。',
+      });
+    }
+
+    // 永远强制 source='agent' 且 autoApply=false（守住 D5 与 12 号文档红线）
+    const created = await this.config.create(
+      ctx.auth,
+      {
+        title,
+        ops,
+        autoApply: false,
+      },
+      'agent',
+    );
+    const cs = created.changeset;
+    const impact = created.impact as unknown as Record<string, unknown>;
+    ctx.card = {
+      type: 'config_changeset',
+      changesetId: cs.id,
+      title: cs.title,
+      source: 'agent',
+      impact,
+      publishPath: `/api/v1/config/changesets/${cs.id}/apply`,
+    };
+    return JSON.stringify({
+      ok: true,
+      changesetId: cs.id,
+      title: cs.title,
+      impact,
+      note: '已生成待发布修改草稿，确认发布前不会影响线上使用。',
+    });
+  }
+
+  private async runSimulateFlow(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const res = await this.flow.simulate(ctx.auth, {
+      flowCode: String(args.flowCode),
+      formData:
+        args.sampleData && typeof args.sampleData === 'object'
+          ? (args.sampleData as Record<string, unknown>)
+          : {},
+    });
+    return JSON.stringify({ ok: true, simulation: res });
+  }
+
+  private async runPrepareRollback(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const versions = await this.config.listVersions(ctx.auth);
+    const targetVersion =
+      typeof args.targetVersion === 'number'
+        ? args.targetVersion
+        : versions.items.length >= 2
+          ? versions.items[1]?.version
+          : undefined;
+    if (!targetVersion) {
+      return JSON.stringify({ ok: false, error: '当前还没有可恢复的历史版本。' });
+    }
+    const created = await this.config.rollback(ctx.auth, targetVersion);
+    const cs = created.changeset;
+    const impact = created.impact as unknown as Record<string, unknown>;
+    ctx.card = {
+      type: 'config_changeset',
+      changesetId: cs.id,
+      title: cs.title,
+      source: 'rollback',
+      impact,
+      publishPath: `/api/v1/config/changesets/${cs.id}/apply`,
+    };
+    return JSON.stringify({
+      ok: true,
+      changesetId: cs.id,
+      title: cs.title,
+      targetVersion,
+      note: '已生成恢复草稿，确认发布后即可还原。',
+    });
+  }
+}

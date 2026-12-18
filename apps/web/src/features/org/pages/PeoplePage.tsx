@@ -88,7 +88,7 @@ export default function PeoplePage() {
     <div className="space-y-5">
       <PageHeader
         title="人员与任职"
-        description="工号是人员主键；组织、岗位、账号绑定与状态都在同一行维护。"
+        description="维护员工工号、所属部门、岗位与账号状态，工号不可重复。"
         actions={
           <>
             <Button variant="outline" onClick={() => toast.success('模板已下载（演示）')}>
@@ -102,8 +102,7 @@ export default function PeoplePage() {
       />
 
       <div className="rounded-control border border-line bg-muted/40 px-4 py-3 text-xs leading-6 text-ink-2">
-        导入先校验后落库：工号重复、组织不存在、手机号格式错误会整批回滚；真实环境由服务端 `WP-06`
-        人员导入接口执行，前端只负责预览和错误定位。
+        批量导入前会先检查表格格式：如存在工号重复、部门不存在或手机号格式有误，本次导入不会写入任何数据，修正后重新上传即可。
       </div>
 
       <DataTable

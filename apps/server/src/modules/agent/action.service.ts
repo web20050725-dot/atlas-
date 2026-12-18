@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import type { FormSchema } from '@atlas/form-core';
@@ -13,6 +13,9 @@ import { RecordService } from '../record/record.service';
 import { ReportService } from '../report/report.service';
 import { AgentActionRepository, type AgentActionDraftRow } from './agent.action.repository';
 import { AgentRunService } from './agent-run.service';
+import { AgentToolLoopService } from './agent-tool-loop.service';
+import { buildModelUnavailableFallback } from './agent-tools.catalog';
+import { ModelService } from './model.service';
 import { extractToolKeywords } from './tool-turn-buffer';
 import {
   buildAction,
@@ -22,6 +25,7 @@ import {
   type WorkOrderHit,
 } from './agent.action.extract';
 import { aliasForObject, routeAction, type ActionRoute } from './agent.action.router';
+import { isConfigEditRequest } from './agent.channel.router';
 import { AgentRepository } from './agent.repository';
 
 export interface ActionCard {
@@ -32,7 +36,9 @@ export interface ActionCard {
     | 'chart'
     | 'external_tools'
     | 'external_tool_draft'
-    | 'external_tool_result';
+    | 'external_tool_result'
+    | 'permission_denied'
+    | 'suggestion_card';
   [key: string]: unknown;
 }
 
@@ -41,7 +47,13 @@ export interface ActionChatResult {
   answer: string;
   citations: Array<{ index: number; docId: string; title: string; sectionTitle: string }>;
   images?: Array<{ url: string; docId: string; title: string; sectionTitle: string; alt?: string }>;
-  usage: null;
+  usage: {
+    promptTokens: number;
+    completionTokens: number;
+    latencyMs: number;
+    model: string;
+    failoverUsed?: boolean;
+  } | null;
   degraded: boolean;
   guardHits: { invalidCitations: number[]; redactedTitles: string[] };
   card?: ActionCard;
@@ -61,12 +73,26 @@ interface PendingTaskItem {
   recordSerialNo: string | null;
 }
 
-interface DraftPayload {
+interface RecordDraftPayload {
+  kind?: 'create_record';
   objectCode: string;
   objectName: string;
   data: Record<string, unknown>;
   subtables: Record<string, Array<Record<string, unknown>>>;
 }
+
+interface FlowDecisionDraftPayload {
+  kind: 'flow_decision';
+  decision: 'approve' | 'reject';
+  taskId: string;
+  objectCode: string;
+  recordTitle: string | null;
+  recordSerialNo: string | null;
+  nodeName: string;
+  comment?: string;
+}
+
+type DraftPayload = RecordDraftPayload | FlowDecisionDraftPayload;
 
 const DRAFT_TTL_MS = 15 * 60 * 1000;
 
@@ -127,6 +153,8 @@ export class ActionService {
     @Inject(McpClientService) private readonly mcpClient: McpClientService,
     @Inject(PermissionCacheService) private readonly cache: PermissionCacheService,
     @Inject(AgentRunService) private readonly runs: AgentRunService,
+    @Optional() @Inject(AgentToolLoopService) private readonly toolLoop?: AgentToolLoopService,
+    @Optional() @Inject(ModelService) private readonly model?: ModelService,
   ) {}
 
   async chat(
@@ -186,13 +214,45 @@ export class ActionService {
       }
     }
 
+    // WP-40 / ADR-009 方案 C：已配置模型网关时，自然语言全量交由大模型工具调用循环处理（不再走正则路由）
+    if (this.toolLoop && this.model && (await this.model.isConfigured(auth.tenant.id))) {
+      const looped = await this.toolLoop.run({
+        auth,
+        conversationId,
+        mode: 'action',
+        content,
+        focus: input.focus ?? null,
+        channel: conversation.channel,
+        userMessageSaved: true,
+      });
+      return {
+        messageId: looped.messageId,
+        answer: looped.answer,
+        citations: looped.citations,
+        ...(looped.images ? { images: looped.images } : {}),
+        usage: looped.usage,
+        degraded: looped.degraded,
+        guardHits: looped.guardHits,
+        ...(looped.card ? { card: looped.card as ActionCard } : {}),
+      };
+    }
+
+    // UX-011 / UX-T04：普通员工在办事对话框发送修改流程/字段/权限请求时礼貌拦截，绝不误建单据。
+    if (!auth.currentUser.isConfigAdmin && isConfigEditRequest(content)) {
+      return this.reply(
+        conversationId,
+        '修改审批流程、表单或权限需要管理员权限，你可以联系公司管理员处理。',
+        { type: 'permission_denied', reason: 'config_admin_required' },
+      );
+    }
+
     const route = routeAction(content);
     switch (route.intent) {
       case 'approve':
       case 'reject':
         return this.handleApproval(auth, conversationId, content, route);
       case 'progress':
-        return this.handleProgress(auth, conversationId, content);
+        return this.handleProgress(auth, conversationId, content, route);
       case 'query':
         return this.handleQuery(auth, conversationId, content);
       case 'create_record':
@@ -294,9 +354,25 @@ export class ActionService {
     }
     try {
       const result = await this.executeClaimedDraft(auth, claimed);
+      if ('decision' in result && result.decision) {
+        const decision = result.decision;
+        const verb = decision.action === 'approve' ? '同意' : '驳回';
+        return this.reply(
+          conversationId,
+          `已${verb}「${decision.recordTitle ?? '待审批单据'}」${decision.recordSerialNo ? `（${decision.recordSerialNo}）` : ''}的当前节点。`,
+          {
+            type: 'task_result',
+            action: decision.action,
+            taskId: decision.taskId,
+            recordTitle: decision.recordTitle,
+            recordSerialNo: decision.recordSerialNo,
+            nodeName: decision.nodeName,
+          },
+        );
+      }
       return this.reply(
         conversationId,
-        `已确认并创建「${result.record.title ?? result.record.objectCode}」，单号 ${result.record.serialNo ?? '待生成'}。`,
+        `已确认并提交「${result.record.title ?? result.record.objectCode}」，单号 ${result.record.serialNo ?? '待生成'}。`,
         {
           type: 'task_result',
           action: 'create_record',
@@ -309,7 +385,7 @@ export class ActionService {
       if (error instanceof AppException) {
         return this.reply(
           conversationId,
-          `草稿提交失败：${error.message}。请补充或修正信息后重新发起。`,
+          `提交失败：${error.message}。请补充或修正信息后再试。`,
         );
       }
       throw error;
@@ -319,6 +395,44 @@ export class ActionService {
   private async executeClaimedDraft(auth: AuthContext, draft: AgentActionDraftRow) {
     const payload = draft.payloadJson as unknown as DraftPayload;
     try {
+      if (payload.kind === 'flow_decision') {
+        if (payload.decision === 'approve') {
+          await this.flow.approve(
+            auth,
+            payload.taskId,
+            payload.comment ? { comment: payload.comment } : {},
+          );
+        } else {
+          await this.flow.reject(auth, payload.taskId, {
+            comment: payload.comment ?? '对话驳回',
+            returnTarget: 'starter',
+          });
+        }
+        await this.drafts.markConfirmed(draft.id);
+        await this.audit.record({
+          tenantId: auth.tenant.id,
+          userId: auth.user.id,
+          channel: auth.via,
+          action: 'agent.action.confirm',
+          targetType: 'flow_task',
+          targetId: payload.taskId,
+          detail: { draftId: draft.id, decision: payload.decision, objectCode: payload.objectCode },
+          result: 'ok',
+          ip: auth.session.ip,
+        });
+        return {
+          draftId: draft.id,
+          status: 'confirmed' as const,
+          objectCode: payload.objectCode,
+          decision: {
+            action: payload.decision,
+            taskId: payload.taskId,
+            recordTitle: payload.recordTitle,
+            recordSerialNo: payload.recordSerialNo,
+            nodeName: payload.nodeName,
+          },
+        };
+      }
       const record = await this.records.create(auth, payload.objectCode, {
         data: payload.data,
         subtables: payload.subtables,
@@ -372,14 +486,14 @@ export class ActionService {
     if (!object) {
       return this.reply(
         conversationId,
-        '我没有匹配到可发起的业务对象。请说明要办的事，例如“报销昨天打车 86 元”或“A 线报工 480 件、不良 6 件划伤”。如果模板尚未安装，请先让配置管理员安装对应模板。',
+        '我没有匹配到可办理的业务单据。你可以直接说要办的事，例如「报销昨天打车 86 元」「请假 2 天」或「A 线报工 480 件、不良 6 件划伤」；如果公司尚未开启对应功能，请联系管理员开通。',
       );
     }
     const detail = await this.meta.getObject(auth, object.code);
     if (!detail.permissions.create) {
       throw new AppException(
         ERROR_CODES.IAM_FORBIDDEN,
-        `缺少功能权限：obj:${object.code}:create`,
+        `你暂时没有发起「${object.name}」的权限，请联系管理员开通`,
         403,
         { permission: `obj:${object.code}:create` },
       );
@@ -515,26 +629,57 @@ export class ActionService {
         .replace(/[，,。！!]/g, '')
         .trim() || undefined;
 
-    if (route.intent === 'approve') {
-      await this.flow.approve(auth, item.task.id, comment ? { comment } : {});
-    } else {
-      await this.flow.reject(auth, item.task.id, {
-        comment: comment ?? '对话驳回',
-        returnTarget: 'starter',
-      });
-    }
-    const verb = route.intent === 'approve' ? '同意' : '驳回';
-    return this.reply(
+    // UX-001 / UX-T01：即使仅有一条待办，也先生成 15 分钟待确认草稿，用户明确确认后再执行审批。
+    const decision = route.intent === 'approve' ? 'approve' : 'reject';
+    const verb = decision === 'approve' ? '同意' : '驳回';
+    const title = item.recordTitle ?? '待审批单据';
+    const draftId = randomUUID();
+    const expiresAt = new Date(Date.now() + DRAFT_TTL_MS);
+    const summaryParts = [
+      `操作：${verb}`,
+      `单据：${title}${item.recordSerialNo ? `（${item.recordSerialNo}）` : ''}`,
+      `节点：${item.task.nodeName}`,
+      ...(comment ? [`意见：${comment}`] : []),
+    ];
+    const card: ActionCard = {
+      type: 'action_draft',
+      draftId,
+      intent: decision,
+      objectCode: item.instance.objectCode,
+      objectName: `${verb}：${title}`,
+      summary: summaryParts.join(' · '),
+      missingFields: [],
+      expiresAt: expiresAt.toISOString(),
+      confirmPath: `/api/v1/agent/action-drafts/${draftId}/confirm`,
+      taskId: item.task.id,
+      recordTitle: item.recordTitle,
+      recordSerialNo: item.recordSerialNo,
+      nodeName: item.task.nodeName,
+    };
+    await this.drafts.create({
+      id: draftId,
+      tenantId: auth.tenant.id,
+      userId: auth.user.id,
       conversationId,
-      `已${verb}「${item.recordTitle ?? '待审批记录'}」${item.recordSerialNo ? `（${item.recordSerialNo}）` : ''}的当前节点。`,
-      {
-        type: 'task_result',
-        action: route.intent,
+      intent: decision,
+      objectCode: item.instance.objectCode,
+      payload: {
+        kind: 'flow_decision',
+        decision,
         taskId: item.task.id,
+        objectCode: item.instance.objectCode,
         recordTitle: item.recordTitle,
         recordSerialNo: item.recordSerialNo,
         nodeName: item.task.nodeName,
+        ...(comment ? { comment } : {}),
       },
+      card,
+      expiresAt,
+    });
+    return this.reply(
+      conversationId,
+      `已找到待审批单据「${title}」${item.recordSerialNo ? `（${item.recordSerialNo}）` : ''}，当前节点「${item.task.nodeName}」。确认要「${verb}」吗？请核对后点击确认或回复「确认」，确认后才会生效。`,
+      card,
     );
   }
 
@@ -542,8 +687,9 @@ export class ActionService {
     auth: AuthContext,
     conversationId: string,
     content: string,
+    route: ActionRoute,
   ): Promise<ActionChatResult> {
-    const object = await this.resolveObject(auth, content, []);
+    const object = await this.resolveObject(auth, content, route.preferredObjectCodes);
     if (!object) {
       return this.reply(
         conversationId,
@@ -1001,17 +1147,17 @@ export class ActionService {
   }
 
   private async handleHelp(conversationId: string): Promise<ActionChatResult> {
+    const fallback = buildModelUnavailableFallback({ mode: 'action', isConfigAdmin: false });
     return this.reply(
       conversationId,
       [
-        '我是办事智能体，可以直接帮你：',
-        '1. 一句话报工：例如“A 线工单 0312 今天合格 480、不良 6 划伤”。',
-        '2. 一句话发单：例如“报销昨天打车去机场 86 元”“请假 2 天”。',
-        '3. 查进度：例如“我的报销到哪了”。',
-        '4. 对话问数：例如“今天 A 线合格多少、不良多少”，或“统计近 7 天各产线合格率并画柱状图”。',
-        '5. 一句话审批：例如“同意”“驳回 价格超预算”。',
-        '涉及写入的操作都会先生成草稿，确认后才落库。',
+        '我是办事助手，可以直接帮你报工、发单、查进度、查数据出图或审批待办。你可以直接点击下方快捷按钮，或按示例说一句话：',
+        '1. 报销：报销昨天打车去机场 86 元',
+        '2. 请假：请假 2 天',
+        '3. 报工：A 线工单 0312 今天合格 480 不良 6 划伤',
+        '所有提交和审批都会先生成确认卡片，经过你确认后才会生效。',
       ].join('\n'),
+      { ...fallback.card, reason: 'greeting', title: '你可以直接点击试试' },
     );
   }
 

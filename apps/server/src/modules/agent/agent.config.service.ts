@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import type { AtomicOp } from '@atlas/changeset';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import { getTemplatePack } from '@atlas/templates';
@@ -7,6 +7,7 @@ import type { AuthContext } from '../auth/auth.types';
 import { ConfigService } from '../config/config.service';
 import { TemplateService } from '../template/template.service';
 import { AgentRepository, type AgentConversationRow } from './agent.repository';
+import { AgentToolLoopService } from './agent-tool-loop.service';
 import { ModelService } from './model.service';
 import type { ModelUsage } from './model.types';
 import {
@@ -124,6 +125,7 @@ export class ConfigAgentService {
     @Inject(TemplateService) private readonly templates: TemplateService,
     @Inject(AuditService) private readonly audit: AuditService,
     @Inject(ModelService) private readonly model: ModelService,
+    @Optional() @Inject(AgentToolLoopService) private readonly toolLoop?: AgentToolLoopService,
   ) {}
 
   async getProfile(auth: AuthContext): Promise<{
@@ -196,6 +198,54 @@ export class ConfigAgentService {
     const profile = profileRow?.profileJson ?? {};
     const onboarding = readOnboarding(profile);
     const focus = input.focus ?? readFocus(conversation);
+    // WP-40 / ADR-009 方案 C：引导完成后且已配置模型网关，配置对话全量交由大模型工具调用循环处理
+    if (
+      onboarding.status === 'completed' &&
+      !/重新引导|重新开始引导|重新配置企业|从头再来|重新走一遍/.test(input.content) &&
+      this.toolLoop &&
+      (await this.model.isConfigured(auth.tenant.id))
+    ) {
+      const looped = await this.toolLoop.run({
+        auth,
+        conversationId,
+        mode: 'config',
+        content: input.content,
+        focus: focus ?? null,
+        channel: conversation.channel,
+        userMessageSaved: true,
+      });
+      const latestProfile =
+        (await this.guideRepository.getProfile(auth.tenant.id))?.profileJson ?? profile;
+      await this.guideRepository.updateConversation(conversationId, {
+        summary: buildSummary(latestProfile, readOnboarding(latestProfile), looped.answer),
+        ...(focus ? { focus } : {}),
+      });
+      await this.audit.record({
+        tenantId: auth.tenant.id,
+        userId: auth.currentUser.id,
+        channel: auth.via,
+        action: 'agent.config.chat',
+        targetType: 'agent_conversation',
+        targetId: conversationId,
+        result: 'ok',
+        detail: {
+          intent: typeof looped.card?.type === 'string' ? looped.card.type : 'tool_loop',
+          question: input.content.slice(0, 200),
+          tools: looped.executedTools.map((t) => t.name),
+        },
+        ip: auth.session.ip,
+      });
+      return {
+        messageId: looped.messageId,
+        answer: looped.answer,
+        citations: [],
+        usage: looped.usage,
+        degraded: looped.degraded,
+        guardHits: looped.guardHits,
+        ...(looped.card ? { card: looped.card as ConfigAgentCard } : {}),
+      };
+    }
+
     // 「跳过引导」交给 onboardingTurn 处理（它内部会把状态置为 completed 并回执）；
     // 旧写法在这里直接排除该指令，导致跳过分支永远不执行，引导状态卡在 not_started。
     const result =

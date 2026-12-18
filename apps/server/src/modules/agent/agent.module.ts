@@ -15,6 +15,8 @@ import { ConfigAgentService } from './agent.config.service';
 import { AgentActionRepository } from './agent.action.repository';
 import { AgentController } from './agent.controller';
 import { AgentRepository } from './agent.repository';
+import { AgentToolExecutorService } from './agent-tool-executor.service';
+import { AgentToolLoopService } from './agent-tool-loop.service';
 import { AgentUiController, GuestSupportController } from './agent-ui.controller';
 import { AgentUiService } from './agent-ui.service';
 import { GuestSupportRepository } from './guest-support.repository';
@@ -44,6 +46,8 @@ import { QaService } from './qa.service';
     ActionService,
     AgentChannelService,
     AgentRepository,
+    AgentToolExecutorService,
+    AgentToolLoopService,
     AgentUiService,
     ConfigAgentService,
     GuestSupportRepository,
@@ -55,6 +59,8 @@ import { QaService } from './qa.service';
   exports: [
     ActionService,
     AgentChannelService,
+    AgentToolExecutorService,
+    AgentToolLoopService,
     AgentUiService,
     ConfigAgentService,
     GuestSupportService,

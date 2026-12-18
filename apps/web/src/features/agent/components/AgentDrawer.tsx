@@ -1,15 +1,44 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { queryKeys } from '@/lib/query';
 import { cn } from '@/lib/utils';
+import { useSessionStore } from '@/stores/session';
 import { focusForPage } from '../agent-context';
 import type { AgentMode } from '../api';
 import { AgentChatPanel } from './AgentChatPanel';
 
 export { focusForPage };
+
+const MODE_OPTIONS: Array<{ value: AgentMode; label: string; adminOnly?: boolean }> = [
+  { value: 'action', label: '办事助手' },
+  { value: 'qa', label: '制度问答' },
+  { value: 'config', label: '配置助手', adminOnly: true },
+];
+
+function resolveInitialMode(
+  pathname: string,
+  modeOverride: 'auto' | AgentMode,
+  isConfigAdmin: boolean,
+): AgentMode {
+  if (modeOverride !== 'auto') {
+    if (modeOverride === 'config' && !isConfigAdmin) return 'action';
+    return modeOverride;
+  }
+  if (
+    isConfigAdmin &&
+    (pathname.startsWith('/meta') ||
+      pathname.startsWith('/flow/definitions') ||
+      pathname.startsWith('/automation') ||
+      pathname.startsWith('/templates') ||
+      pathname.startsWith('/studio/chat'))
+  ) {
+    return 'config';
+  }
+  return 'action';
+}
 
 export function AgentDrawer({
   open,
@@ -23,20 +52,35 @@ export function AgentDrawer({
   const location = useLocation();
   const [params] = useSearchParams();
   const queryClient = useQueryClient();
+  const isConfigAdmin = Boolean(useSessionStore((state) => state.user?.isConfigAdmin));
   const focus = useMemo(() => focusForPage(location.pathname, params), [location.pathname, params]);
-  const mode: AgentMode = useMemo(() => {
-    if (modeOverride !== 'auto') return modeOverride;
-    if (
-      location.pathname.startsWith('/meta') ||
-      location.pathname.startsWith('/flow/definitions') ||
-      location.pathname.startsWith('/automation') ||
-      location.pathname.startsWith('/templates') ||
-      location.pathname.startsWith('/studio/chat')
-    ) {
-      return 'config';
+
+  const suggestedMode = useMemo(
+    () => resolveInitialMode(location.pathname, modeOverride, isConfigAdmin),
+    [location.pathname, modeOverride, isConfigAdmin],
+  );
+  const [manualMode, setManualMode] = useState<AgentMode | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setManualMode(null);
+      return;
     }
-    return 'action';
-  }, [location.pathname, modeOverride]);
+    if (modeOverride !== 'auto') {
+      setManualMode(modeOverride === 'config' && !isConfigAdmin ? 'action' : modeOverride);
+    }
+  }, [open, modeOverride, isConfigAdmin]);
+
+  const mode: AgentMode = useMemo(() => {
+    const chosen = manualMode ?? suggestedMode;
+    if (chosen === 'config' && !isConfigAdmin) return 'action';
+    return chosen;
+  }, [manualMode, suggestedMode, isConfigAdmin]);
+
+  const availableModes = useMemo(
+    () => MODE_OPTIONS.filter((item) => !item.adminOnly || isConfigAdmin),
+    [isConfigAdmin],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -62,26 +106,55 @@ export function AgentDrawer({
           'relative flex h-full w-full max-w-[460px] flex-col border-l border-line bg-canvas shadow-2xl',
         )}
       >
-        <header className="flex items-center justify-between gap-2 border-b border-line bg-surface px-4 py-3">
-          <div className="flex items-center gap-2">
-            <span className="grid h-7 w-7 place-items-center rounded-control bg-primary text-primary-foreground">
-              <Sparkles className="h-4 w-4" />
-            </span>
-            <div>
-              <h2 className="text-sm font-semibold text-ink">Atlas 智能体</h2>
-              <p className="text-[10px] text-ink-3">自动带入当前页面上下文 · ⌘K 开关</p>
+        <header className="space-y-3 border-b border-line bg-surface px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="grid h-7 w-7 place-items-center rounded-control bg-primary text-primary-foreground">
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-semibold text-ink">Atlas 智能体</h2>
+                <p className="text-[11px] text-ink-3">
+                  支持对话办事、查制度{isConfigAdmin ? '与改配置' : ''} · ⌘K 开关
+                </p>
+              </div>
             </div>
+            <Button variant="ghost" size="sm" aria-label="关闭" onClick={onClose}>
+              <X className="h-4 w-4" />
+            </Button>
           </div>
-          <Button variant="ghost" size="sm" aria-label="关闭" onClick={onClose}>
-            <X className="h-4 w-4" />
-          </Button>
+          <div
+            role="tablist"
+            aria-label="切换智能体模式"
+            className="grid gap-1 rounded-control bg-muted p-1"
+            style={{ gridTemplateColumns: `repeat(${availableModes.length}, minmax(0, 1fr))` }}
+          >
+            {availableModes.map((item) => {
+              const active = mode === item.value;
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setManualMode(item.value)}
+                  className={cn(
+                    'rounded-[8px] px-2 py-1.5 text-xs font-medium transition',
+                    active ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink',
+                  )}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
         </header>
         <div className="min-h-0 flex-1 p-3">
           <AgentChatPanel
             key={`${mode}:${location.pathname}:${JSON.stringify(focus)}`}
             mode={mode}
             focus={focus}
-            allowPublish={mode === 'config'}
+            allowPublish={mode === 'config' && isConfigAdmin}
             onPublished={() => {
               void queryClient.invalidateQueries({ queryKey: queryKeys.config.flows });
               void queryClient.invalidateQueries({ queryKey: queryKeys.config.forms });

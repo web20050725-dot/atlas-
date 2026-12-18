@@ -1,0 +1,156 @@
+{
+  "suite": "01-standard",
+  "title": "标准句（文档示例同款说法）",
+  "cases": [
+    {
+      "id": "01-001",
+      "text": "报销昨天打车去机场 86 元",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_expense"
+      ]
+    },
+    {
+      "id": "01-002",
+      "text": "请假 2 天",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_leave"
+      ]
+    },
+    {
+      "id": "01-003",
+      "text": "A 线工单 0312 今天合格 480 不良 6 划伤",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.create:mfg_production_report"
+      ]
+    },
+    {
+      "id": "01-004",
+      "text": "我的报销到哪了",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.progress:office_expense"
+      ]
+    },
+    {
+      "id": "01-005",
+      "text": "今天 A 线合格多少、不良多少",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P4",
+      "expect": [
+        "action.query:mfg_production_report"
+      ]
+    },
+    {
+      "id": "01-006",
+      "text": "驳回 价格超预算",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P4",
+      "expect": [
+        "action.reject"
+      ]
+    },
+    {
+      "id": "01-007",
+      "text": "同意",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P4",
+      "expect": [
+        "action.approve"
+      ]
+    },
+    {
+      "id": "01-008",
+      "text": "发起采购申请 买打印机两台",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_purchase_req"
+      ]
+    },
+    {
+      "id": "01-009",
+      "text": "出差申请 下周去上海三天",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_travel"
+      ]
+    },
+    {
+      "id": "01-010",
+      "text": "加班申请 周六加班 8 小时",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.create:office_overtime"
+      ]
+    },
+    {
+      "id": "01-011",
+      "text": "年假有几天？",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "qa"
+      ]
+    },
+    {
+      "id": "01-012",
+      "text": "报销标准是什么？",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "qa"
+      ]
+    },
+    {
+      "id": "01-013",
+      "text": "采购 5000 元以下别给总经理批",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.threshold"
+      ]
+    },
+    {
+      "id": "01-014",
+      "text": "把付款凭证号字段设为必填",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.field"
+      ]
+    },
+    {
+      "id": "01-015",
+      "text": "看完善度地图",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.guide_map"
+      ]
+    }
+  ]
+}

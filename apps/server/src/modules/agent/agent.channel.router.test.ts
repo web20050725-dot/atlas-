@@ -35,8 +35,16 @@ describe('OpenClaw 微信智能体统一路由', () => {
     });
   });
 
-  it('普通员工说改流程不会被路由到配置智能体', () => {
-    expect(routeChannelAgent('把采购流程改一下', false).mode).toBe('action');
+  it('普通员工说改流程会被礼貌拦截且不进入配置智能体（UX-011）', () => {
+    expect(routeChannelAgent('把采购流程改一下', false)).toMatchObject({
+      mode: 'action',
+      reason: 'config_denied',
+      denied: true,
+    });
+    expect(routeChannelAgent('配置：采购5000以下别给总经理', false)).toMatchObject({
+      reason: 'config_denied',
+      denied: true,
+    });
   });
 
   it('一句话报工与查进度走办事智能体', () => {

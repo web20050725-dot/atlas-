@@ -1,0 +1,94 @@
+{
+  "suite": "04-multi-intent",
+  "title": "一句话包含多件事（理想：逐件确认或追问）",
+  "cases": [
+    {
+      "id": "04-001",
+      "text": "请两天假，顺便把上周的报销提了",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_leave",
+        "action.create:office_expense"
+      ]
+    },
+    {
+      "id": "04-002",
+      "text": "报销86打车费，再查下我请假批了没",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_expense",
+        "action.progress:office_leave"
+      ]
+    },
+    {
+      "id": "04-003",
+      "text": "今天合格480，另外明天请假",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.create:mfg_production_report",
+        "action.create:office_leave"
+      ]
+    },
+    {
+      "id": "04-004",
+      "text": "帮我买台打印机，然后报销上次的快递费",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.create:office_purchase_req",
+        "action.create:office_expense"
+      ]
+    },
+    {
+      "id": "04-005",
+      "text": "同意第一个，驳回第二个",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P4",
+      "expect": [
+        "action.approve",
+        "action.reject"
+      ]
+    },
+    {
+      "id": "04-006",
+      "text": "把采购5000以下不找老板，再把凭证号隐藏",
+      "entry": "web_config",
+      "role": "admin",
+      "persona": "P1",
+      "expect": [
+        "config.threshold",
+        "config.field"
+      ]
+    },
+    {
+      "id": "04-007",
+      "text": "看看今天产量，顺便报个工 480",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P2",
+      "expect": [
+        "action.query:mfg_production_report",
+        "action.create:mfg_production_report"
+      ]
+    },
+    {
+      "id": "04-008",
+      "text": "查下我的报销和请假",
+      "entry": "wechat",
+      "role": "employee",
+      "persona": "P3",
+      "expect": [
+        "action.progress:office_expense",
+        "action.progress:office_leave"
+      ]
+    }
+  ]
+}

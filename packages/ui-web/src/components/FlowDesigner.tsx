@@ -46,13 +46,32 @@ const diffLabel: Record<FlowDiffStatus, string> = {
   same: '',
 };
 
+const ROLE_NAME_MAP: Record<string, string> = {
+  super_admin: '超级管理员',
+  config_admin: '配置管理员',
+  general_manager: '总经理',
+  finance_manager: '财务经理',
+  dept_manager: '部门负责人',
+  employee: '普通员工',
+  warehouse_keeper: '仓库管理员',
+  sales_rep: '销售专员',
+  sales_manager: '销售经理',
+  hr_admin: '人事管理员',
+  hr_supervisor: '考勤主管',
+  hr_employee: '员工',
+};
+
+function formatRoleLabel(code: string): string {
+  return ROLE_NAME_MAP[code] ?? code;
+}
+
 function assigneeSummary(strategy: AssigneeStrategy | undefined): string {
   if (!strategy) return '未配置处理人';
   switch (strategy.type) {
     case 'users':
       return `指定 ${strategy.userIds.length} 人`;
     case 'role':
-      return `角色 ${strategy.roleCodes.join('、')}`;
+      return `角色 ${strategy.roleCodes.map(formatRoleLabel).join('、')}`;
     case 'position':
       return `岗位（${strategy.scope === 'all' ? '全公司' : strategy.scope === 'starter_org' ? '发起人组织' : '发起人工厂'}）`;
     case 'direct_manager':

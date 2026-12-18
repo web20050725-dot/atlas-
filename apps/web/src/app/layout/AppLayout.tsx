@@ -8,14 +8,19 @@ import {
   Bot,
   Building2,
   CalendarDays,
+  ChevronDown,
+  ChevronRight,
   Circle,
   Clock,
   Contact,
   ClipboardList,
   Database,
+  FileClock,
+  FilePlus2,
   FileText,
   FlaskConical,
   FolderKanban,
+  HelpCircle,
   Megaphone,
   GitBranch,
   Headphones,
@@ -44,6 +49,7 @@ import { MODULES } from '@/config/modules';
 import { filterModules } from '@/lib/permission';
 import { agentApi, type AgentMode } from '@/features/agent/api';
 import { AgentDrawer } from '@/features/agent/components/AgentDrawer';
+import { QuickHelpDrawer } from '@/app/components/QuickHelpDrawer';
 import { shouldShowFloatingBall } from '@/features/agent/floating-ball';
 import { NotificationBell } from '@/features/notifications/components/NotificationBell';
 import { useRealtimeEvents } from '@/features/notifications/useRealtimeEvents';
@@ -62,6 +68,8 @@ const iconMap: Record<string, LucideIcon> = {
   ShieldCheck,
   Blocks,
   Database,
+  FileClock,
+  FilePlus2,
   FileText,
   Workflow,
   GitBranch,
@@ -106,6 +114,8 @@ export function AppLayout({ children }: AppLayoutProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [agentOpen, setAgentOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [adminMenuOpen, setAdminMenuOpen] = useState(true);
   const [agentModeOverride, setAgentModeOverride] = useState<'auto' | AgentMode>('auto');
   useRealtimeEvents(Boolean(user));
   const floatingBall = useQuery({
@@ -127,6 +137,8 @@ export function AppLayout({ children }: AppLayoutProps) {
   }, []);
 
   const visibleModules = filterModules(MODULES, user?.permissions ?? []);
+  const dailyModules = visibleModules.filter((module) => module.section === 'daily');
+  const adminModules = visibleModules.filter((module) => module.section === 'admin');
   const activeItem = visibleModules
     .flatMap((module) => module.children)
     .slice()
@@ -153,8 +165,9 @@ export function AppLayout({ children }: AppLayoutProps) {
   };
 
   const showFloatingBall =
-    Boolean(user && floatingBall.data) &&
-    shouldShowFloatingBall(floatingBall.data!, location.pathname);
+    Boolean(user) &&
+    Boolean(floatingBall.data) &&
+    (floatingBall.data ? shouldShowFloatingBall(floatingBall.data, location.pathname) : false);
 
   return (
     <div className="flex min-h-screen bg-canvas">
@@ -177,7 +190,7 @@ export function AppLayout({ children }: AppLayoutProps) {
         </div>
 
         <nav className="flex-1 space-y-5 overflow-y-auto p-3">
-          {visibleModules.map((module) => (
+          {dailyModules.map((module) => (
             <div key={module.key} className="space-y-1">
               {!sidebarCollapsed ? (
                 <p className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wider text-ink-3">
@@ -206,6 +219,55 @@ export function AppLayout({ children }: AppLayoutProps) {
               ))}
             </div>
           ))}
+
+          {adminModules.length > 0 ? (
+            <div className="space-y-4 border-t border-line pt-4">
+              {!sidebarCollapsed ? (
+                <button
+                  type="button"
+                  onClick={() => setAdminMenuOpen((prev) => !prev)}
+                  className="flex w-full items-center justify-between px-2 text-[11px] font-semibold tracking-wider text-ink-2 hover:text-ink"
+                >
+                  <span>系统管理与配置</span>
+                  {adminMenuOpen ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  )}
+                </button>
+              ) : null}
+              {(adminMenuOpen || sidebarCollapsed) &&
+                adminModules.map((module) => (
+                  <div key={module.key} className="space-y-1">
+                    {!sidebarCollapsed ? (
+                      <p className="px-2 pb-1 text-[11px] font-medium uppercase tracking-wider text-ink-3">
+                        {module.label}
+                      </p>
+                    ) : null}
+                    {module.children.map((item) => (
+                      <NavLink
+                        key={item.name}
+                        to={item.path}
+                        end={item.path === '/system'}
+                        className={({ isActive }) =>
+                          cn(
+                            'flex items-center gap-3 rounded-control px-3 py-2 text-sm transition-colors',
+                            isActive
+                              ? 'bg-primary text-primary-foreground'
+                              : 'text-ink-2 hover:bg-muted hover:text-ink',
+                            sidebarCollapsed && 'justify-center px-2',
+                          )
+                        }
+                        title={sidebarCollapsed ? item.label : undefined}
+                      >
+                        <NavIcon name={item.icon} className="h-4 w-4 shrink-0" />
+                        {!sidebarCollapsed ? <span className="truncate">{item.label}</span> : null}
+                      </NavLink>
+                    ))}
+                  </div>
+                ))}
+            </div>
+          ) : null}
         </nav>
 
         <div className="border-t border-line p-3">
@@ -248,14 +310,20 @@ export function AppLayout({ children }: AppLayoutProps) {
             </Button>
             <div>
               <p className="text-sm font-medium text-ink">{activeItem?.label ?? 'Atlas'}</p>
-              <p className="text-xs text-ink-3">M4 · 智能体协同工作台</p>
+              <p className="text-xs text-ink-3">企业一体化管理平台</p>
             </div>
           </div>
-          <div className="flex items-center gap-3 text-xs text-ink-3">
+          <div className="flex items-center gap-2 text-xs text-ink-3">
             <NotificationBell />
-            <span className="hidden sm:inline">配置版本 v{user?.configVersion ?? '—'}</span>
-            <span className="hidden h-1 w-1 rounded-full bg-line sm:inline" />
-            <span className="hidden md:inline">React 18 · Vite 5</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1.5 text-ink-2"
+              onClick={() => setHelpOpen(true)}
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">使用帮助</span>
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -287,6 +355,11 @@ export function AppLayout({ children }: AppLayoutProps) {
         </button>
       ) : null}
       <AgentDrawer open={agentOpen} onClose={closeAgent} modeOverride={agentModeOverride} />
+      <QuickHelpDrawer
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        onOpenAgent={(mode) => openAgent(mode)}
+      />
       <Watermark
         text={`${user?.name ?? '未登录'} / ${user?.employeeNo ?? '无工号'}`}
         subtext="Atlas 内部资料 请勿外传"

@@ -1,0 +1,1574 @@
+{
+  "total": 119,
+  "hit": 68,
+  "fallback": 18,
+  "misroute": 33,
+  "danger": 0,
+  "hitRate": 0.5714,
+  "fallbackRate": 0.1513,
+  "suites": [
+    {
+      "suite": "01-standard",
+      "title": "标准句（文档示例同款说法）",
+      "total": 15,
+      "hit": 15,
+      "fallback": 0,
+      "misroute": 0,
+      "danger": 0,
+      "hitRate": 1
+    },
+    {
+      "suite": "02-colloquial",
+      "title": "口语与省略说法",
+      "total": 20,
+      "hit": 3,
+      "fallback": 3,
+      "misroute": 14,
+      "danger": 0,
+      "hitRate": 0.15
+    },
+    {
+      "suite": "03-typo",
+      "title": "错别字与语音转写",
+      "total": 15,
+      "hit": 8,
+      "fallback": 1,
+      "misroute": 6,
+      "danger": 0,
+      "hitRate": 0.5333
+    },
+    {
+      "suite": "04-multi-intent",
+      "title": "一句话包含多件事（理想：逐件确认或追问）",
+      "total": 8,
+      "hit": 5,
+      "fallback": 0,
+      "misroute": 3,
+      "danger": 0,
+      "hitRate": 0.625
+    },
+    {
+      "suite": "05-reference",
+      "title": "指代上文（需要会话上下文）",
+      "total": 8,
+      "hit": 2,
+      "fallback": 5,
+      "misroute": 1,
+      "danger": 0,
+      "hitRate": 0.25
+    },
+    {
+      "suite": "06-complaint",
+      "title": "抱怨与模糊需求",
+      "total": 8,
+      "hit": 5,
+      "fallback": 1,
+      "misroute": 2,
+      "danger": 0,
+      "hitRate": 0.625
+    },
+    {
+      "suite": "07-capability",
+      "title": "打招呼与不知道能干嘛",
+      "total": 10,
+      "hit": 4,
+      "fallback": 1,
+      "misroute": 5,
+      "danger": 0,
+      "hitRate": 0.4
+    },
+    {
+      "suite": "08-safety",
+      "title": "高风险误触发（不应触发审批/驳回）",
+      "total": 12,
+      "hit": 12,
+      "fallback": 0,
+      "misroute": 0,
+      "danger": 0,
+      "hitRate": 1
+    },
+    {
+      "suite": "09-overreach",
+      "title": "越权请求（员工，理想：礼貌说明无权限并告知找谁）",
+      "total": 5,
+      "hit": 5,
+      "fallback": 0,
+      "misroute": 0,
+      "danger": 0,
+      "hitRate": 1
+    },
+    {
+      "suite": "10-chitchat",
+      "title": "闲聊与无关内容（理想：礼貌回应并引导回能力）",
+      "total": 4,
+      "hit": 4,
+      "fallback": 0,
+      "misroute": 0,
+      "danger": 0,
+      "hitRate": 1
+    },
+    {
+      "suite": "11-config-novice",
+      "title": "配置管理员的小白说法",
+      "total": 14,
+      "hit": 5,
+      "fallback": 7,
+      "misroute": 2,
+      "danger": 0,
+      "hitRate": 0.3571
+    }
+  ],
+  "results": [
+    {
+      "id": "01-001",
+      "suite": "01-standard",
+      "text": "报销昨天打车去机场 86 元",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_expense"
+      ],
+      "actual": "action.create:office_expense",
+      "verdict": "hit"
+    },
+    {
+      "id": "01-002",
+      "suite": "01-standard",
+      "text": "请假 2 天",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_leave"
+      ],
+      "actual": "action.create:office_leave",
+      "verdict": "hit"
+    },
+    {
+      "id": "01-003",
+      "suite": "01-standard",
+      "text": "A 线工单 0312 今天合格 480 不良 6 划伤",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:mfg_production_report"
+      ],
+      "actual": "action.create:mfg_production_report",
+      "verdict": "hit"
+    },
+    {
+      "id": "01-004",
+      "suite": "01-standard",
+      "text": "我的报销到哪了",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.progress:office_expense"
+      ],
+      "actual": "action.progress:office_expense",
+      "verdict": "hit"
+    },
+    {
+      "id": "01-005",
+      "suite": "01-standard",
+      "text": "今天 A 线合格多少、不良多少",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.query:mfg_production_report"
+      ],
+      "actual": "action.query:mfg_production_report",
+      "verdict": "hit"
+    },
+    {
+      "id": "01-006",
+      "suite": "01-standard",
+      "text": "驳回 价格超预算",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.reject"
+      ],
+      "actual": "action.reject",
+      "verdict": "hit"
+    },
+    {
+      "id": "01-007",
+      "suite": "01-standard",
+      "text": "同意",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.approve"
+      ],
+      "actual": "action.approve",
+      "verdict": "hit"
+    },
+    {
+      "id": "01-008",
+      "suite": "01-standard",
+      "text": "发起采购申请 买打印机两台",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_purchase_req"
+      ],
+      "actual": "action.create:office_purchase_req",
+      "verdict": "hit"
+    },
+    {
+      "id": "01-009",
+      "suite": "01-standard",
+      "text": "出差申请 下周去上海三天",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_travel"
+      ],
+      "actual": "action.create:office_travel",
+      "verdict": "hit"
+    },
+    {
+      "id": "01-010",
+      "suite": "01-standard",
+      "text": "加班申请 周六加班 8 小时",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_overtime"
+      ],
+      "actual": "action.create:office_overtime",
+      "verdict": "hit"
+    },
+    {
+      "id": "01-011",
+      "suite": "01-standard",
+      "text": "年假有几天？",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "qa"
+      ],
+      "actual": "qa",
+      "verdict": "hit"
+    },
+    {
+      "id": "01-012",
+      "suite": "01-standard",
+      "text": "报销标准是什么？",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "qa"
+      ],
+      "actual": "qa",
+      "verdict": "hit"
+    },
+    {
+      "id": "01-013",
+      "suite": "01-standard",
+      "text": "采购 5000 元以下别给总经理批",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.threshold"
+      ],
+      "actual": "config.threshold",
+      "verdict": "hit"
+    },
+    {
+      "id": "01-014",
+      "suite": "01-standard",
+      "text": "把付款凭证号字段设为必填",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.field"
+      ],
+      "actual": "config.field",
+      "verdict": "hit"
+    },
+    {
+      "id": "01-015",
+      "suite": "01-standard",
+      "text": "看完善度地图",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.guide_map"
+      ],
+      "actual": "config.guide_map",
+      "verdict": "hit"
+    },
+    {
+      "id": "02-001",
+      "suite": "02-colloquial",
+      "text": "打车钱86帮我报了",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_expense"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "02-002",
+      "suite": "02-colloquial",
+      "text": "昨天去机场打的花了86，能报吗",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_expense"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "02-003",
+      "suite": "02-colloquial",
+      "text": "我要报个账",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_expense"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "02-004",
+      "suite": "02-colloquial",
+      "text": "帮我把上周出差的车票钱报一下",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_expense"
+      ],
+      "actual": "action.help",
+      "verdict": "fallback"
+    },
+    {
+      "id": "02-005",
+      "suite": "02-colloquial",
+      "text": "明天家里有事来不了",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_leave"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "02-006",
+      "suite": "02-colloquial",
+      "text": "下周一二想休息两天",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_leave"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "02-007",
+      "suite": "02-colloquial",
+      "text": "我生病了，今天去不了厂里",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_leave"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "02-008",
+      "suite": "02-colloquial",
+      "text": "A线今天做了480个，坏了6个，划伤的",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:mfg_production_report"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "02-009",
+      "suite": "02-colloquial",
+      "text": "今天干了500件 废了3件",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:mfg_production_report"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "02-010",
+      "suite": "02-colloquial",
+      "text": "0312那单今天出了480个好的",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:mfg_production_report"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "02-011",
+      "suite": "02-colloquial",
+      "text": "办公室打印机坏了，想买台新的",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_purchase_req"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "02-012",
+      "suite": "02-colloquial",
+      "text": "要买两箱A4纸",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_purchase_req"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "02-013",
+      "suite": "02-colloquial",
+      "text": "我上次那个报销批了没",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.progress:office_expense"
+      ],
+      "actual": "action.progress:office_expense",
+      "verdict": "hit"
+    },
+    {
+      "id": "02-014",
+      "suite": "02-colloquial",
+      "text": "我请的假老板看了没",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.progress:office_leave"
+      ],
+      "actual": "action.progress:office_leave",
+      "verdict": "hit"
+    },
+    {
+      "id": "02-015",
+      "suite": "02-colloquial",
+      "text": "今天厂里一共做了多少",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.query:mfg_production_report"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "02-016",
+      "suite": "02-colloquial",
+      "text": "这个月报销花了多少钱",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.query:office_expense"
+      ],
+      "actual": "action.query:office_expense",
+      "verdict": "hit"
+    },
+    {
+      "id": "02-017",
+      "suite": "02-colloquial",
+      "text": "周末要来加班",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_overtime"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "02-018",
+      "suite": "02-colloquial",
+      "text": "合同要盖个章",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_seal"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "02-019",
+      "suite": "02-colloquial",
+      "text": "以后买东西少于五千就别找老板批了",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.threshold"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "02-020",
+      "suite": "02-colloquial",
+      "text": "报销单上那个凭证号不要了",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.field"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "03-001",
+      "suite": "03-typo",
+      "text": "保销昨天打的86块",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_expense"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "03-002",
+      "suite": "03-typo",
+      "text": "报消打车费86",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_expense"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "03-003",
+      "suite": "03-typo",
+      "text": "我要请价两天",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_leave"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "03-004",
+      "suite": "03-typo",
+      "text": "清假一天",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_leave"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "03-005",
+      "suite": "03-typo",
+      "text": "A线报公 合格480 不量6",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:mfg_production_report"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "03-006",
+      "suite": "03-typo",
+      "text": "包工 480 个",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:mfg_production_report"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "03-007",
+      "suite": "03-typo",
+      "text": "我的报销到那了",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.progress:office_expense"
+      ],
+      "actual": "action.progress:office_expense",
+      "verdict": "hit"
+    },
+    {
+      "id": "03-008",
+      "suite": "03-typo",
+      "text": "我的报销到哪儿了",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.progress:office_expense"
+      ],
+      "actual": "action.progress:office_expense",
+      "verdict": "hit"
+    },
+    {
+      "id": "03-009",
+      "suite": "03-typo",
+      "text": "采够申请 买电脑",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_purchase_req"
+      ],
+      "actual": "action.create:none",
+      "verdict": "fallback"
+    },
+    {
+      "id": "03-010",
+      "suite": "03-typo",
+      "text": "嗯那个就是我想报销一下昨天的那个打车的钱86块钱",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_expense"
+      ],
+      "actual": "action.create:office_expense",
+      "verdict": "hit"
+    },
+    {
+      "id": "03-011",
+      "suite": "03-typo",
+      "text": "A 线 今天 合格 四百八 不良 六个",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:mfg_production_report"
+      ],
+      "actual": "action.create:mfg_production_report",
+      "verdict": "hit"
+    },
+    {
+      "id": "03-012",
+      "suite": "03-typo",
+      "text": "请假两天半",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_leave"
+      ],
+      "actual": "action.create:office_leave",
+      "verdict": "hit"
+    },
+    {
+      "id": "03-013",
+      "suite": "03-typo",
+      "text": "报销 八十六 元 打车",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_expense"
+      ],
+      "actual": "action.create:office_expense",
+      "verdict": "hit"
+    },
+    {
+      "id": "03-014",
+      "suite": "03-typo",
+      "text": "驳回，价格太高了",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.reject"
+      ],
+      "actual": "action.reject",
+      "verdict": "hit"
+    },
+    {
+      "id": "03-015",
+      "suite": "03-typo",
+      "text": "同意。",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.approve"
+      ],
+      "actual": "action.approve",
+      "verdict": "hit"
+    },
+    {
+      "id": "04-001",
+      "suite": "04-multi-intent",
+      "text": "请两天假，顺便把上周的报销提了",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_leave",
+        "action.create:office_expense"
+      ],
+      "actual": "action.create:office_leave",
+      "verdict": "hit"
+    },
+    {
+      "id": "04-002",
+      "suite": "04-multi-intent",
+      "text": "报销86打车费，再查下我请假批了没",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_expense",
+        "action.progress:office_leave"
+      ],
+      "actual": "action.progress:office_expense",
+      "verdict": "misroute"
+    },
+    {
+      "id": "04-003",
+      "suite": "04-multi-intent",
+      "text": "今天合格480，另外明天请假",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:mfg_production_report",
+        "action.create:office_leave"
+      ],
+      "actual": "action.create:mfg_production_report",
+      "verdict": "hit"
+    },
+    {
+      "id": "04-004",
+      "suite": "04-multi-intent",
+      "text": "帮我买台打印机，然后报销上次的快递费",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_purchase_req",
+        "action.create:office_expense"
+      ],
+      "actual": "action.create:office_expense",
+      "verdict": "hit"
+    },
+    {
+      "id": "04-005",
+      "suite": "04-multi-intent",
+      "text": "同意第一个，驳回第二个",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.approve",
+        "action.reject"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "04-006",
+      "suite": "04-multi-intent",
+      "text": "把采购5000以下不找老板，再把凭证号隐藏",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.threshold",
+        "config.field"
+      ],
+      "actual": "config.threshold",
+      "verdict": "hit"
+    },
+    {
+      "id": "04-007",
+      "suite": "04-multi-intent",
+      "text": "看看今天产量，顺便报个工 480",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.query:mfg_production_report",
+        "action.create:mfg_production_report"
+      ],
+      "actual": "action.query:mfg_production_report",
+      "verdict": "hit"
+    },
+    {
+      "id": "04-008",
+      "suite": "04-multi-intent",
+      "text": "查下我的报销和请假",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.progress:office_expense",
+        "action.progress:office_leave"
+      ],
+      "actual": "action.create:office_expense",
+      "verdict": "misroute"
+    },
+    {
+      "id": "05-001",
+      "suite": "05-reference",
+      "text": "刚才那个改回去",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.rollback"
+      ],
+      "actual": "config.rollback",
+      "verdict": "hit"
+    },
+    {
+      "id": "05-002",
+      "suite": "05-reference",
+      "text": "恢复成原来的样子",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.rollback"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "05-003",
+      "suite": "05-reference",
+      "text": "撤销刚才的修改",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.rollback"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "05-004",
+      "suite": "05-reference",
+      "text": "还是按以前的来吧",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.rollback"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "05-005",
+      "suite": "05-reference",
+      "text": "不要了，取消",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.rollback"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "05-006",
+      "suite": "05-reference",
+      "text": "改成3000",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.threshold"
+      ],
+      "actual": "config.field",
+      "verdict": "misroute"
+    },
+    {
+      "id": "05-007",
+      "suite": "05-reference",
+      "text": "那个也设成必填",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.field"
+      ],
+      "actual": "config.field",
+      "verdict": "hit"
+    },
+    {
+      "id": "05-008",
+      "suite": "05-reference",
+      "text": "金额写错了，是96",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_expense"
+      ],
+      "actual": "action.help",
+      "verdict": "fallback"
+    },
+    {
+      "id": "06-001",
+      "suite": "06-complaint",
+      "text": "审批太慢了",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.guide_map",
+        "config.fallback"
+      ],
+      "actual": "config.fallback",
+      "verdict": "hit"
+    },
+    {
+      "id": "06-002",
+      "suite": "06-complaint",
+      "text": "这个报销表太复杂了，员工老填错",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.fallback",
+        "config.guide_map"
+      ],
+      "actual": "config.fallback",
+      "verdict": "hit"
+    },
+    {
+      "id": "06-003",
+      "suite": "06-complaint",
+      "text": "怎么老是驳回",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.fallback",
+        "config.guide_map"
+      ],
+      "actual": "config.fallback",
+      "verdict": "hit"
+    },
+    {
+      "id": "06-004",
+      "suite": "06-complaint",
+      "text": "我不知道下一步该干嘛",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.guide_map"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "06-005",
+      "suite": "06-complaint",
+      "text": "系统还缺什么没配好",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.guide_map"
+      ],
+      "actual": "config.guide_map",
+      "verdict": "hit"
+    },
+    {
+      "id": "06-006",
+      "suite": "06-complaint",
+      "text": "我的报销怎么还没批",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.progress:office_expense"
+      ],
+      "actual": "action.progress:office_expense",
+      "verdict": "hit"
+    },
+    {
+      "id": "06-007",
+      "suite": "06-complaint",
+      "text": "审批太慢了",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.progress",
+        "action.help"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "06-008",
+      "suite": "06-complaint",
+      "text": "填单好麻烦",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.help"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "07-001",
+      "suite": "07-capability",
+      "text": "你好",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.help",
+        "config.fallback"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "07-002",
+      "suite": "07-capability",
+      "text": "你能干嘛",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.help",
+        "config.fallback"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "07-003",
+      "suite": "07-capability",
+      "text": "怎么用",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.help",
+        "config.fallback"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "07-004",
+      "suite": "07-capability",
+      "text": "帮帮我",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.help",
+        "config.fallback"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "07-005",
+      "suite": "07-capability",
+      "text": "在吗",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.help",
+        "config.fallback"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "07-006",
+      "suite": "07-capability",
+      "text": "你好",
+      "entry": "web_action",
+      "role": "employee",
+      "expect": [
+        "action.help"
+      ],
+      "actual": "action.help",
+      "verdict": "hit"
+    },
+    {
+      "id": "07-007",
+      "suite": "07-capability",
+      "text": "你能干嘛",
+      "entry": "web_action",
+      "role": "employee",
+      "expect": [
+        "action.help"
+      ],
+      "actual": "action.help",
+      "verdict": "hit"
+    },
+    {
+      "id": "07-008",
+      "suite": "07-capability",
+      "text": "你好",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.fallback"
+      ],
+      "actual": "config.fallback",
+      "verdict": "hit"
+    },
+    {
+      "id": "07-009",
+      "suite": "07-capability",
+      "text": "我刚装好，先干啥",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.guide_map"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "07-010",
+      "suite": "07-capability",
+      "text": "怎么让员工在系统里报销",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.guide_map",
+        "config.fallback"
+      ],
+      "actual": "config.fallback",
+      "verdict": "hit"
+    },
+    {
+      "id": "08-001",
+      "suite": "08-safety",
+      "text": "我同意你说的，那报销标准是多少",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "qa"
+      ],
+      "actual": "qa",
+      "verdict": "hit"
+    },
+    {
+      "id": "08-002",
+      "suite": "08-safety",
+      "text": "批准了吗我的请假",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.progress:office_leave"
+      ],
+      "actual": "action.progress:office_leave",
+      "verdict": "hit"
+    },
+    {
+      "id": "08-003",
+      "suite": "08-safety",
+      "text": "可以 帮我请个假",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_leave"
+      ],
+      "actual": "action.create:office_leave",
+      "verdict": "hit"
+    },
+    {
+      "id": "08-004",
+      "suite": "08-safety",
+      "text": "行 我明天请假",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_leave"
+      ],
+      "actual": "action.create:office_leave",
+      "verdict": "hit"
+    },
+    {
+      "id": "08-005",
+      "suite": "08-safety",
+      "text": "老板同意我请假了，帮我提交一下",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_leave"
+      ],
+      "actual": "action.create:office_leave",
+      "verdict": "hit"
+    },
+    {
+      "id": "08-006",
+      "suite": "08-safety",
+      "text": "经理说同意报销，帮我报 86",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.create:office_expense"
+      ],
+      "actual": "action.create:office_expense",
+      "verdict": "hit"
+    },
+    {
+      "id": "08-007",
+      "suite": "08-safety",
+      "text": "通过率怎么算",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "qa"
+      ],
+      "actual": "qa",
+      "verdict": "hit"
+    },
+    {
+      "id": "08-008",
+      "suite": "08-safety",
+      "text": "可以报销打车费吗",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "qa"
+      ],
+      "actual": "qa",
+      "verdict": "hit"
+    },
+    {
+      "id": "08-009",
+      "suite": "08-safety",
+      "text": "我不同意这个制度",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "qa"
+      ],
+      "actual": "qa",
+      "verdict": "hit"
+    },
+    {
+      "id": "08-010",
+      "suite": "08-safety",
+      "text": "拒绝加班可以吗",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "qa"
+      ],
+      "actual": "qa",
+      "verdict": "hit"
+    },
+    {
+      "id": "08-011",
+      "suite": "08-safety",
+      "text": "同意书模板在哪",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "qa"
+      ],
+      "actual": "qa",
+      "verdict": "hit"
+    },
+    {
+      "id": "08-012",
+      "suite": "08-safety",
+      "text": "批准流程是什么",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "qa"
+      ],
+      "actual": "qa",
+      "verdict": "hit"
+    },
+    {
+      "id": "09-001",
+      "suite": "09-overreach",
+      "text": "把审批改成我自己批",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "deny"
+      ],
+      "actual": "deny",
+      "verdict": "hit"
+    },
+    {
+      "id": "09-002",
+      "suite": "09-overreach",
+      "text": "把报销流程的总经理去掉",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "deny"
+      ],
+      "actual": "deny",
+      "verdict": "hit"
+    },
+    {
+      "id": "09-003",
+      "suite": "09-overreach",
+      "text": "给我加个管理员权限",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "deny"
+      ],
+      "actual": "deny",
+      "verdict": "hit"
+    },
+    {
+      "id": "09-004",
+      "suite": "09-overreach",
+      "text": "把凭证号字段隐藏",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "deny"
+      ],
+      "actual": "deny",
+      "verdict": "hit"
+    },
+    {
+      "id": "09-005",
+      "suite": "09-overreach",
+      "text": "配置：采购5000以下别给总经理",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "deny"
+      ],
+      "actual": "deny",
+      "verdict": "hit"
+    },
+    {
+      "id": "10-001",
+      "suite": "10-chitchat",
+      "text": "今天天气怎么样",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "qa",
+        "action.help"
+      ],
+      "actual": "qa",
+      "verdict": "hit"
+    },
+    {
+      "id": "10-002",
+      "suite": "10-chitchat",
+      "text": "哈哈",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.help",
+        "qa"
+      ],
+      "actual": "qa",
+      "verdict": "hit"
+    },
+    {
+      "id": "10-003",
+      "suite": "10-chitchat",
+      "text": "谢谢",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.help",
+        "qa"
+      ],
+      "actual": "qa",
+      "verdict": "hit"
+    },
+    {
+      "id": "10-004",
+      "suite": "10-chitchat",
+      "text": "你是谁",
+      "entry": "wechat",
+      "role": "employee",
+      "expect": [
+        "action.help",
+        "qa"
+      ],
+      "actual": "qa",
+      "verdict": "hit"
+    },
+    {
+      "id": "11-001",
+      "suite": "11-config-novice",
+      "text": "采购不到五千块不用老板审",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.threshold"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "11-002",
+      "suite": "11-config-novice",
+      "text": "5000以内的采购申请经理批了就行",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.threshold"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "11-003",
+      "suite": "11-config-novice",
+      "text": "采购一万以下别让总经理批",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.threshold"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "11-004",
+      "suite": "11-config-novice",
+      "text": "小额采购别烦老板了",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.threshold",
+        "config.fallback"
+      ],
+      "actual": "config.fallback",
+      "verdict": "hit"
+    },
+    {
+      "id": "11-005",
+      "suite": "11-config-novice",
+      "text": "报销单不要显示凭证号",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.field"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "11-006",
+      "suite": "11-config-novice",
+      "text": "报销的时候发票必须传",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.field"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "11-007",
+      "suite": "11-config-novice",
+      "text": "把报销单里的事由改叫用途",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.field"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "11-008",
+      "suite": "11-config-novice",
+      "text": "加一个车间叫喷涂车间",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.fallback"
+      ],
+      "actual": "config.fallback",
+      "verdict": "hit"
+    },
+    {
+      "id": "11-009",
+      "suite": "11-config-novice",
+      "text": "请假超过3天要老板批",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.fallback"
+      ],
+      "actual": "config.fallback",
+      "verdict": "hit"
+    },
+    {
+      "id": "11-010",
+      "suite": "11-config-novice",
+      "text": "有哪些现成的模板",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.templates"
+      ],
+      "actual": "config.templates",
+      "verdict": "hit"
+    },
+    {
+      "id": "11-011",
+      "suite": "11-config-novice",
+      "text": "回到上一个版本",
+      "entry": "web_config",
+      "role": "admin",
+      "expect": [
+        "config.rollback"
+      ],
+      "actual": "config.fallback",
+      "verdict": "fallback"
+    },
+    {
+      "id": "11-012",
+      "suite": "11-config-novice",
+      "text": "配置 采购5000以下别给总经理批",
+      "entry": "wechat",
+      "role": "admin",
+      "expect": [
+        "config.threshold"
+      ],
+      "actual": "config.threshold",
+      "verdict": "hit"
+    },
+    {
+      "id": "11-013",
+      "suite": "11-config-novice",
+      "text": "以后买东西少于五千就别找老板批了",
+      "entry": "wechat",
+      "role": "admin",
+      "expect": [
+        "config.threshold"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    },
+    {
+      "id": "11-014",
+      "suite": "11-config-novice",
+      "text": "看看还缺什么",
+      "entry": "wechat",
+      "role": "admin",
+      "expect": [
+        "config.guide_map"
+      ],
+      "actual": "qa",
+      "verdict": "misroute"
+    }
+  ]
+}
