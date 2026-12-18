@@ -22,9 +22,11 @@ import {
   conversationCreateSchema,
   usageQuerySchema,
   actionDraftIdSchema,
+  actionDraftPatchSchema,
   profilePatchSchema,
   guideTaskCodeSchema,
   runIdSchema,
+  type ActionDraftPatchDto,
   type AgentRunsQueryDto,
   type ConversationChatDto,
   type ConversationCreateDto,
@@ -162,6 +164,24 @@ export class AgentController {
     @Param('id', new ZodValidationPipe(actionDraftIdSchema)) id: string,
   ) {
     return this.action.confirmDraft(auth, id);
+  }
+
+  @Patch('action-drafts/:id')
+  async updateActionDraft(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', new ZodValidationPipe(actionDraftIdSchema)) id: string,
+    @Body(new ZodValidationPipe(actionDraftPatchSchema)) body: ActionDraftPatchDto,
+  ) {
+    return this.action.updateDraft(auth, id, body);
+  }
+
+  @Post('action-drafts/:id/recreate')
+  @HttpCode(201)
+  async recreateActionDraft(
+    @CurrentAuth() auth: AuthContext,
+    @Param('id', new ZodValidationPipe(actionDraftIdSchema)) id: string,
+  ) {
+    return this.action.recreateDraft(auth, id);
   }
 
   @Get('usage')

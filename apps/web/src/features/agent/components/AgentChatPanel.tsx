@@ -4,19 +4,32 @@ import type { EChartsOption } from 'echarts';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowRight,
   BookOpen,
   Building2,
   CheckCircle2,
   Loader2,
+  Paperclip,
+  Pencil,
+  Plug,
+  RotateCcw,
   Send,
   Sparkles,
   Wand2,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { EChart, StatusTag } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
 import { designTokens } from '@/design/tokens';
-import { agentApi, type AgentCard, type AgentChatResult, type AgentMode } from '../api';
+import {
+  agentApi,
+  type AgentCard,
+  type AgentChatResult,
+  type AgentMode,
+  type DraftAttachment,
+  type DraftEditableField,
+} from '../api';
 import { cn } from '@/lib/utils';
 
 type AgentUiMessage = {
@@ -77,15 +90,20 @@ function ChartCardView({ card }: { card: AgentCard }) {
   const title = cardText(card, 'title') ?? '数据图表';
   const chartType = card.chartType === 'line' || card.chartType === 'pie' ? card.chartType : 'bar';
   const unit = cardText(card, 'unit') ?? '';
-  const categories = Array.isArray(card.categories) ? card.categories.map((item) => String(item)) : [];
-  const rawSeries = Array.isArray(card.series)
-    ? (card.series as Array<{ name?: unknown; data?: unknown }>)
-        .map((item) => ({
-          name: String(item.name ?? ''),
-          data: Array.isArray(item.data) ? item.data.map((value) => Number(value ?? 0)) : [],
-        }))
-        .filter((item) => item.data.length > 0)
-    : [];
+  const { categories, rawSeries } = useMemo(() => {
+    const nextCategories = Array.isArray(card.categories)
+      ? card.categories.map((item) => String(item))
+      : [];
+    const nextSeries = Array.isArray(card.series)
+      ? (card.series as Array<{ name?: unknown; data?: unknown }>)
+          .map((item) => ({
+            name: String(item.name ?? ''),
+            data: Array.isArray(item.data) ? item.data.map((value) => Number(value ?? 0)) : [],
+          }))
+          .filter((item) => item.data.length > 0)
+      : [];
+    return { categories: nextCategories, rawSeries: nextSeries };
+  }, [card]);
 
   const option = useMemo<EChartsOption>(() => {
     if (categories.length === 0 || rawSeries.length === 0) return {};
@@ -157,7 +175,7 @@ function ChartCardView({ card }: { card: AgentCard }) {
         data: item.data,
       })),
     };
-  }, [card]);
+  }, [categories, chartType, rawSeries, unit]);
 
   if (categories.length === 0 || rawSeries.length === 0) {
     return (
@@ -178,20 +196,309 @@ function ChartCardView({ card }: { card: AgentCard }) {
   );
 }
 
+function parseEditableFields(card: AgentCard): DraftEditableField[] {
+  if (!Array.isArray(card.fields)) return [];
+  return (card.fields as Array<Record<string, unknown>>)
+    .filter((item) => typeof item?.code === 'string' && typeof item?.label === 'string')
+    .map((item) => ({
+      code: String(item.code),
+      label: String(item.label),
+      type: item.type === 'number' || item.type === 'date' ? item.type : 'text',
+      value:
+        typeof item.value === 'number' || typeof item.value === 'string'
+          ? item.value
+          : '',
+      ...(item.required === true ? { required: true } : {}),
+    }));
+}
+
+function parseAttachments(card: AgentCard): DraftAttachment[] {
+  if (!Array.isArray(card.attachments)) return [];
+  return (card.attachments as Array<Record<string, unknown>>)
+    .filter((item) => typeof item?.fileId === 'string' && typeof item?.filename === 'string')
+    .map((item) => ({
+      fileId: String(item.fileId),
+      filename: String(item.filename),
+      ...(typeof item.size === 'number' ? { size: item.size } : {}),
+      ...(typeof item.mimeType === 'string' ? { mimeType: item.mimeType } : {}),
+    }));
+}
+
+function ActionDraftCardView({
+  card,
+  confirmed,
+  expired,
+  busy,
+  onConfirm,
+  onUpdate,
+  onRecreate,
+}: {
+  card: AgentCard;
+  confirmed: boolean;
+  expired: boolean;
+  busy: boolean;
+  onConfirm: () => void;
+  onUpdate: (patch: { data?: Record<string, unknown>; attachments?: DraftAttachment[] }) => Promise<void>;
+  onRecreate: () => void;
+}) {
+  const fields = useMemo(() => parseEditableFields(card), [card]);
+  const attachments = useMemo(() => parseAttachments(card), [card]);
+  const missing = stringList(card.missingFields);
+  const isApprovalDraft = card.intent === 'approve' || card.intent === 'reject';
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [draftValues, setDraftValues] = useState<Record<string, string>>({});
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const expiresAtText = cardText(card, 'expiresAt');
+  const isExpired =
+    expired ||
+    card.expired === true ||
+    (expiresAtText ? Date.parse(expiresAtText) <= Date.now() : false);
+
+  const startEdit = () => {
+    const initial: Record<string, string> = {};
+    for (const field of fields) {
+      initial[field.code] = String(field.value ?? '');
+    }
+    setDraftValues(initial);
+    setEditing(true);
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const data: Record<string, unknown> = {};
+      for (const field of fields) {
+        const raw = draftValues[field.code] ?? '';
+        if (field.type === 'number') {
+          const parsed = raw.trim() === '' ? '' : Number(raw);
+          if (raw.trim() !== '' && !Number.isFinite(parsed)) {
+            toast.error(`「${field.label}」请输入有效数字`);
+            setSaving(false);
+            return;
+          }
+          data[field.code] = parsed;
+        } else {
+          data[field.code] = raw.trim();
+        }
+      }
+      await onUpdate({ data });
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setUploading(true);
+    try {
+      const uploaded = await agentApi.uploadFile(file);
+      const nextAttachments: DraftAttachment[] = [
+        ...attachments,
+        {
+          fileId: uploaded.id,
+          filename: uploaded.filename || file.name,
+          size: uploaded.size ?? file.size,
+          mimeType: uploaded.mimeType ?? file.type,
+        },
+      ];
+      await onUpdate({ attachments: nextAttachments });
+      toast.success(`已附带文件「${uploaded.filename || file.name}」`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '附件上传失败，请稍后重试');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleRemoveAttachment = async (fileId: string) => {
+    const next = attachments.filter((item) => item.fileId !== fileId);
+    await onUpdate({ attachments: next });
+  };
+
+  return (
+    <div
+      className={cn(
+        'mt-2 rounded-control border p-3',
+        isExpired
+          ? 'border-warning/40 bg-warning/5'
+          : 'border-primary/20 bg-primary/5',
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm font-medium text-ink">
+          <Wand2 className="h-4 w-4 text-primary" />
+          {cardText(card, 'objectName') ?? '办事草稿'}
+        </div>
+        {isExpired ? (
+          <StatusTag label="已过期" tone="warning" />
+        ) : confirmed ? (
+          <StatusTag label="已提交" tone="success" />
+        ) : (
+          <StatusTag label="待确认" tone="info" />
+        )}
+      </div>
+
+      {cardText(card, 'summary') && (
+        <p className="mt-1 text-xs leading-5 text-ink-2">{cardText(card, 'summary')}</p>
+      )}
+
+      {missing.length > 0 && !confirmed && (
+        <p className="mt-1 text-xs text-warning">还缺：{missing.join('、')}</p>
+      )}
+
+      {!editing && fields.length > 0 && (
+        <div className="mt-2 grid gap-1 rounded-control border border-line/70 bg-surface/80 p-2 text-xs">
+          {fields.map((field) => (
+            <div key={field.code} className="flex items-center justify-between gap-2">
+              <span className="text-ink-3">{field.label}</span>
+              <span className="font-medium text-ink">
+                {field.value === '' ? '未填写' : String(field.value)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {editing && !confirmed && !isExpired && (
+        <div className="mt-2 space-y-2 rounded-control border border-line bg-surface p-2.5">
+          {fields.map((field) => (
+            <label key={field.code} className="block space-y-1 text-xs text-ink-2">
+              <span>
+                {field.label}
+                {field.required ? <span className="ml-0.5 text-danger">*</span> : null}
+              </span>
+              <input
+                aria-label={field.label}
+                type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'}
+                step={field.type === 'number' ? 'any' : undefined}
+                value={draftValues[field.code] ?? ''}
+                onChange={(event) =>
+                  setDraftValues((prev) => ({ ...prev, [field.code]: event.target.value }))
+                }
+                className="h-8 w-full rounded-control border border-line bg-surface px-2.5 text-xs text-ink outline-none focus:border-primary"
+              />
+            </label>
+          ))}
+          <div className="flex items-center justify-end gap-1.5 pt-1">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={saving}
+              onClick={() => setEditing(false)}
+            >
+              取消
+            </Button>
+            <Button size="sm" disabled={saving} onClick={() => void handleSave()}>
+              {saving ? '保存中…' : '保存修改'}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {attachments.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {attachments.map((att) => (
+            <span
+              key={att.fileId}
+              className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-2"
+            >
+              <Paperclip className="h-3 w-3 text-ink-3" />
+              <span className="max-w-[160px] truncate">{att.filename}</span>
+              {!confirmed && !isExpired && (
+                <button
+                  type="button"
+                  aria-label={`移除附件 ${att.filename}`}
+                  onClick={() => void handleRemoveAttachment(att.fileId)}
+                  className="text-ink-3 hover:text-danger"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {isExpired && !confirmed ? (
+        <div className="mt-2.5 space-y-2">
+          <p className="text-[11px] leading-5 text-warning">
+            草稿已超过 15 分钟有效期，原填写内容与附件均已保留，无需重说。
+          </p>
+          <Button size="sm" disabled={busy} onClick={onRecreate}>
+            <RotateCcw className="h-3.5 w-3.5" />
+            {busy ? '正在生成…' : '一键重新生成'}
+          </Button>
+        </div>
+      ) : (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <Button size="sm" disabled={confirmed || busy || editing} onClick={onConfirm}>
+            {confirmed ? '已提交' : '确认提交'}
+          </Button>
+          {!confirmed && !isApprovalDraft && fields.length > 0 && !editing && (
+            <Button size="sm" variant="outline" disabled={busy} onClick={startEdit}>
+              <Pencil className="h-3.5 w-3.5" /> 修改内容
+            </Button>
+          )}
+          {!confirmed && !isApprovalDraft && (
+            <>
+              <input
+                ref={fileInputRef}
+                type="file"
+                aria-label="上传发票或附件"
+                className="hidden"
+                onChange={(event) => void handleFileChange(event)}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || uploading}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Paperclip className="h-3.5 w-3.5" />
+                {uploading ? '上传中…' : '上传附件'}
+              </Button>
+            </>
+          )}
+          {!confirmed && (
+            <span className="text-[11px] text-ink-3">确认后才会真实写入；也可直接对话改金额</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CardView({
   card,
   confirmed,
+  expired,
+  draftBusy,
   allowPublish,
   publishPending,
   onConfirmDraft,
+  onUpdateDraft,
+  onRecreateDraft,
   onChooseText,
   onPublish,
 }: {
   card: AgentCard;
   confirmed: boolean;
+  expired: boolean;
+  draftBusy: boolean;
   allowPublish: boolean;
   publishPending: boolean;
   onConfirmDraft: () => void;
+  onUpdateDraft: (patch: {
+    data?: Record<string, unknown>;
+    attachments?: DraftAttachment[];
+  }) => Promise<void>;
+  onRecreateDraft: () => void;
   onChooseText: (text: string) => void;
   onPublish: () => void;
 }) {
@@ -200,26 +507,16 @@ function CardView({
   }
 
   if (card.type === 'action_draft') {
-    const missing = stringList(card.missingFields);
     return (
-      <div className="mt-2 rounded-control border border-primary/20 bg-primary/5 p-3">
-        <div className="flex items-center gap-2 text-sm font-medium text-ink">
-          <Wand2 className="h-4 w-4 text-primary" />
-          {cardText(card, 'objectName') ?? '办事草稿'}
-        </div>
-        {cardText(card, 'summary') && (
-          <p className="mt-1 text-xs leading-5 text-ink-2">{cardText(card, 'summary')}</p>
-        )}
-        {missing.length > 0 && (
-          <p className="mt-1 text-xs text-warning">还缺：{missing.join('、')}</p>
-        )}
-        <div className="mt-2 flex items-center gap-2">
-          <Button size="sm" disabled={confirmed} onClick={onConfirmDraft}>
-            {confirmed ? '已提交' : '确认提交'}
-          </Button>
-          {!confirmed && <span className="text-[11px] text-ink-3">确认后才会真实写入业务记录</span>}
-        </div>
-      </div>
+      <ActionDraftCardView
+        card={card}
+        confirmed={confirmed}
+        expired={expired}
+        busy={draftBusy}
+        onConfirm={onConfirmDraft}
+        onUpdate={onUpdateDraft}
+        onRecreate={onRecreateDraft}
+      />
     );
   }
 
@@ -387,6 +684,13 @@ function CardView({
     const impact = (card.impact ?? {}) as Record<string, unknown>;
     const warnings = stringList(impact.warnings);
     const published = card.published === true;
+    const rawChanges = Array.isArray(card.changes)
+      ? (card.changes as Array<{ label?: unknown; before?: unknown; after?: unknown }>)
+      : [];
+    const changes = rawChanges.filter(
+      (item): item is { label: string; before?: string; after: string } =>
+        typeof item?.label === 'string' && typeof item?.after === 'string',
+    );
     return (
       <div className="mt-2 rounded-control border border-warning/30 bg-warning/5 p-3">
         <div className="flex items-center justify-between gap-2">
@@ -399,10 +703,35 @@ function CardView({
           />
         </div>
         <p className="mt-1 text-xs leading-5 text-ink-2">
-          修改编号 {cardText(card, 'changesetId') ?? ''}；
-          {published ? '已发布并生效，如需恢复可随时说「改回上一版」。' : '确认发布前不会影响线上配置。'}
+          {published
+            ? '已发布并生效，如需恢复可随时点击「一键撤回」或直接说「改回上一版」。'
+            : '确认发布前不会影响线上配置；发布后若改错可随时一键撤回。'}
         </p>
-        <div className="mt-1 grid grid-cols-3 gap-1 text-[11px] text-ink-2">
+        {changes.length > 0 && (
+          <div className="mt-2 space-y-1 rounded-control border border-line/80 bg-surface p-2 text-[11px]">
+            <p className="font-medium text-ink-2">本次改动前后对比</p>
+            {changes.map((item, idx) => (
+              <div
+                key={`${item.label}-${idx}`}
+                className="flex flex-wrap items-center justify-between gap-1.5 border-t border-line/50 pt-1 first:border-t-0 first:pt-0"
+              >
+                <span className="text-ink-2">{item.label}</span>
+                <span className="flex items-center gap-1">
+                  {item.before ? (
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-ink-3 line-through">
+                      {item.before}
+                    </span>
+                  ) : null}
+                  {item.before ? <ArrowRight className="h-3 w-3 text-ink-3" /> : null}
+                  <span className="rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
+                    {item.after}
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="mt-2 grid grid-cols-3 gap-1 text-[11px] text-ink-2">
           <span>影响记录 {String(impact.affectedRecords ?? 0)}</span>
           <span>在途审批 {String(impact.runningFlows ?? 0)}</span>
           <span>影响人员 {String(impact.affectedUsers ?? 0)}</span>
@@ -412,7 +741,7 @@ function CardView({
             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> {warnings.join('；')}
           </p>
         )}
-        <div className="mt-2 flex flex-wrap items-center gap-2">
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
           <Link to="/system/changesets" className="text-xs text-primary hover:underline">
             去配置版本查看
           </Link>
@@ -421,7 +750,102 @@ function CardView({
               {publishPending ? '发布中…' : '确认发布'}
             </Button>
           )}
+          {published && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={publishPending}
+              onClick={() => onChooseText('改回上一版')}
+            >
+              <RotateCcw className="h-3.5 w-3.5" /> 一键撤回
+            </Button>
+          )}
         </div>
+      </div>
+    );
+  }
+
+  if (card.type === 'external_tools') {
+    const tools = Array.isArray(card.tools)
+      ? (card.tools as Array<{
+          serverCode?: unknown;
+          name?: unknown;
+          description?: unknown;
+          readOnlyHint?: unknown;
+        }>)
+      : [];
+    return (
+      <div className="mt-2 space-y-2 rounded-control border border-line bg-surface p-3">
+        <div className="flex items-center gap-1.5 text-xs font-medium text-ink">
+          <Plug className="h-3.5 w-3.5 text-primary" /> 可用外部扩展工具（点击即可调用）
+        </div>
+        {tools.length === 0 ? (
+          <p className="text-xs text-ink-3">暂未接入外部扩展工具，管理员可在「MCP 网关」添加。</p>
+        ) : (
+          <div className="space-y-1.5">
+            {tools.map((tool, index) => {
+              const serverCode = String(tool.serverCode ?? '');
+              const name = String(tool.name ?? '');
+              const desc = typeof tool.description === 'string' && tool.description ? tool.description : '外部扩展能力';
+              return (
+                <div
+                  key={`${serverCode}-${name}-${index}`}
+                  className="flex items-center justify-between gap-2 rounded-control border border-line/70 bg-canvas px-2.5 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-ink">{name}</p>
+                    <p className="truncate text-[11px] text-ink-3">{desc}</p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onChooseText(`call_tool ${serverCode} ${name} {}`)}
+                  >
+                    使用此工具
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (card.type === 'external_tool_draft') {
+    const toolName = cardText(card, 'toolName') ?? '外部工具';
+    return (
+      <div className="mt-2 rounded-control border border-warning/30 bg-warning/5 p-3">
+        <div className="flex items-center gap-1.5 text-xs font-medium text-ink">
+          <Plug className="h-3.5 w-3.5 text-warning" /> 待确认执行：{toolName}
+        </div>
+        <p className="mt-1 text-[11px] text-ink-2">该外部操作可能产生写入变更，确认后才会执行。</p>
+        <div className="mt-2">
+          <Button size="sm" onClick={() => onChooseText('确认')}>
+            确认执行
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (card.type === 'external_tool_result') {
+    const toolName = cardText(card, 'toolName') ?? '外部工具';
+    const raw = card.result;
+    const summary =
+      typeof raw === 'string'
+        ? raw
+        : raw && typeof raw === 'object'
+          ? JSON.stringify(raw, null, 2)
+          : '执行成功';
+    return (
+      <div className="mt-2 rounded-control border border-success/30 bg-success/5 p-3 text-xs">
+        <div className="flex items-center gap-1.5 font-medium text-ink">
+          <CheckCircle2 className="h-3.5 w-3.5 text-success" /> 已完成调用：{toolName}
+        </div>
+        <pre className="mt-1.5 max-h-36 overflow-auto whitespace-pre-wrap rounded bg-surface p-2 text-[11px] text-ink-2">
+          {summary}
+        </pre>
       </div>
     );
   }
@@ -526,6 +950,7 @@ export function AgentChatPanel({
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [confirmedCards, setConfirmedCards] = useState<Record<string, boolean>>({});
+  const [expiredCards, setExpiredCards] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
   const focusRef = useRef(focus);
   focusRef.current = focus;
@@ -622,8 +1047,57 @@ export function AgentChatPanel({
       ]);
       toast.success('已提交并写入业务记录');
     },
+    onError: (error: Error & { status?: number }, draftId) => {
+      if (error.status === 410 || /15 分钟|过期/.test(error.message)) {
+        setExpiredCards((prev) => ({ ...prev, [draftId]: true }));
+        toast.warning('草稿已超过 15 分钟有效期，点击「一键重新生成」即可保留原内容继续提交');
+        return;
+      }
+      toast.error(error.message);
+    },
+  });
+
+  const draftRecreate = useMutation({
+    mutationFn: (draftId: string) => agentApi.recreateActionDraft(draftId),
+    onSuccess: (result, oldDraftId) => {
+      setExpiredCards((prev) => ({ ...prev, [oldDraftId]: true }));
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `recreate-${result.draftId}`,
+          role: 'assistant',
+          content: result.answer,
+          card: result.card,
+        },
+      ]);
+      toast.success('已重新生成草稿，原填写内容与附件均已保留');
+    },
     onError: (error: Error) => toast.error(error.message),
   });
+
+  async function handleUpdateDraft(
+    draftId: string,
+    patch: { data?: Record<string, unknown>; attachments?: DraftAttachment[] },
+  ) {
+    try {
+      const updated = await agentApi.updateActionDraft(draftId, patch);
+      setMessages((prev) =>
+        prev.map((message) =>
+          message.card?.type === 'action_draft' && String(message.card.draftId) === draftId
+            ? { ...message, card: updated.card }
+            : message,
+        ),
+      );
+      toast.success('草稿已更新');
+    } catch (error) {
+      const err = error as Error & { status?: number };
+      if (err.status === 410 || /15 分钟|过期/.test(err.message)) {
+        setExpiredCards((prev) => ({ ...prev, [draftId]: true }));
+      }
+      toast.error(err.message || '保存失败，请稍后重试');
+      throw error;
+    }
+  }
 
   function submit(text: string) {
     const content = text.trim();
@@ -749,11 +1223,25 @@ export function AgentChatPanel({
                   confirmed={Boolean(
                     message.card.draftId && confirmedCards[String(message.card.draftId)],
                   )}
+                  expired={Boolean(
+                    message.card.draftId && expiredCards[String(message.card.draftId)],
+                  )}
+                  draftBusy={draftConfirm.isPending || draftRecreate.isPending}
                   allowPublish={allowPublish}
                   publishPending={chat.isPending}
                   onConfirmDraft={() => {
                     const draftId = message.card?.draftId;
                     if (typeof draftId === 'string') draftConfirm.mutate(draftId);
+                  }}
+                  onUpdateDraft={async (patch) => {
+                    const draftId = message.card?.draftId;
+                    if (typeof draftId === 'string') {
+                      await handleUpdateDraft(draftId, patch);
+                    }
+                  }}
+                  onRecreateDraft={() => {
+                    const draftId = message.card?.draftId;
+                    if (typeof draftId === 'string') draftRecreate.mutate(draftId);
                   }}
                   onChooseText={submit}
                   onPublish={() => submit('确认发布')}
@@ -793,13 +1281,25 @@ export function AgentChatPanel({
             <Send className="h-4 w-4" />
           </Button>
         </div>
-        <p className="mt-1.5 text-[10px] text-ink-3">
-          {mode === 'config'
-            ? '所有配置修改均需你预览确认后才生效，改错随时可撤回。'
-            : mode === 'qa'
-              ? '回答来自公司制度文档并附带出处，未命中会自动提醒管理员补充。'
-              : '所有提交和审批都会先弹出确认卡片，经过你确认后才会生效。'}
-        </p>
+        <div className="mt-1.5 flex items-center justify-between gap-2">
+          <p className="text-[10px] text-ink-3">
+            {mode === 'config'
+              ? '所有配置修改均需你预览确认后才生效，改错随时可撤回。'
+              : mode === 'qa'
+                ? '回答来自公司制度文档并附带出处，未命中会自动提醒管理员补充。'
+                : '所有提交和审批都会先弹出确认卡片，支持直接修改与补传附件。'}
+          </p>
+          {mode === 'action' && (
+            <button
+              type="button"
+              disabled={!conversationId || chat.isPending}
+              onClick={() => submit('load_tools 常用')}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-canvas px-2 py-0.5 text-[10px] font-medium text-ink-2 transition hover:border-primary hover:text-primary disabled:opacity-50"
+            >
+              <Plug className="h-3 w-3" /> 外部扩展工具
+            </button>
+          )}
+        </div>
       </footer>
     </section>
   );

@@ -92,8 +92,8 @@ export default function FormDesignerPage() {
         }
       />
 
-      <div className="grid gap-4 xl:grid-cols-[220px_1fr_340px]">
-        <Card>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[200px_minmax(0,1fr)] 2xl:grid-cols-[220px_minmax(0,1fr)_320px]">
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle className="text-base">表单清单</CardTitle>
             <CardDescription>{forms.data?.length ?? 0} 个表单</CardDescription>
@@ -109,25 +109,23 @@ export default function FormDesignerPage() {
                   setSearchParams(next, { replace: true });
                 }}
                 className={cn(
-                  'w-full rounded-control px-3 py-2 text-left text-sm',
+                  'w-full rounded-control px-3 py-2 text-left text-sm transition',
                   selected === item.code ? 'bg-primary/10 text-primary' : 'text-ink hover:bg-muted',
                 )}
               >
-                <p className="font-medium">{item.name}</p>
-                <p className="mt-0.5 font-mono text-[10px] text-ink-3">
-                  {item.code} · v{item.version}
-                </p>
+                <p className="truncate font-medium">{item.name}</p>
+                <p className="mt-0.5 text-[11px] text-ink-3">版本 v{item.version}</p>
               </button>
             ))}
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle>{form.data?.definition.name ?? '表单预览'}</CardTitle>
             <CardDescription>此处仅预览填写效果，不会产生真实业务单据。</CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="overflow-x-auto">
             {form.data ? (
               <FormRenderer
                 schema={form.data.schema}
@@ -144,13 +142,13 @@ export default function FormDesignerPage() {
           </CardContent>
         </Card>
 
-        <div className="space-y-4">
-          <Card>
+        <div className="grid min-w-0 gap-4 md:grid-cols-2 lg:col-span-2 2xl:col-span-1 2xl:grid-cols-1 2xl:content-start">
+          <Card className="min-w-0">
             <CardHeader>
               <CardTitle className="text-base">条件规则</CardTitle>
               <CardDescription>金额大于阈值时要求填写大额说明</CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="overflow-x-auto">
               <ConditionBuilder
                 value={condition}
                 onChange={setCondition}
@@ -163,15 +161,15 @@ export default function FormDesignerPage() {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-0">
             <CardHeader>
               <CardTitle className="text-base">字段清单</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
               {(form.data?.definition.fields ?? []).map((field) => (
-                <div key={field.code} className="flex items-center justify-between text-xs">
-                  <span className="text-ink">{field.name}</span>
-                  <span className="text-ink-3">
+                <div key={field.code} className="flex items-center justify-between gap-2 text-xs">
+                  <span className="truncate text-ink">{field.name}</span>
+                  <span className="shrink-0 text-ink-3">
                     {FIELD_TYPE_LABEL[field.type] ?? field.type}
                     {field.required ? ' · 必填' : ''}
                   </span>

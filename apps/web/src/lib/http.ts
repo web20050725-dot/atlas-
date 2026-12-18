@@ -78,6 +78,41 @@ client.interceptors.request.use((config) => {
   return config;
 });
 
+/** 将技术栈/英文报错或原始权限码转为用户可读的大白话提示（UX-015）。 */
+export function humanizeErrorMessage(raw: string | undefined, status?: number): string {
+  const text = (raw ?? '').trim();
+  if (!text) {
+    if (status === 401) return '登录状态已过期，请重新登录';
+    if (status === 403) return '当前账号暂无此操作权限，请联系管理员开通';
+    if (status === 404) return '未找到对应内容，可能已被删除或尚未启用';
+    if (status === 429) return '操作过于频繁，请稍后再试';
+    if (status && status >= 500) return '服务暂时繁忙，请稍后重试';
+    return '网络连接异常，请稍后重试';
+  }
+  if (/Network Error|Failed to fetch|ERR_NETWORK|ECONNREFUSED/i.test(text)) {
+    return '网络连接异常，请检查网络或确认服务已启动后重试';
+  }
+  if (/timeout of \d+ms exceeded|ECONNABORTED/i.test(text)) {
+    return '请求响应超时，请稍后重试';
+  }
+  if (/^Request failed with status code (\d+)/i.test(text)) {
+    if (status === 401) return '登录状态已过期，请重新登录';
+    if (status === 403) return '当前账号暂无此操作权限，请联系管理员开通';
+    if (status === 404) return '未找到对应记录或页面功能尚未开启';
+    if (status === 410) return '内容已超过有效期，请重新生成后再试';
+    if (status === 413) return '上传文件体积过大，请压缩后重试';
+    if (status && status >= 500) return '服务暂时繁忙，请稍后再试';
+    return '请求未能完成，请检查填写内容后重试';
+  }
+  if (/缺少功能权限[：:]?\s*[a-z0-9_:*.-]+/i.test(text)) {
+    return '当前账号暂无此操作权限，请联系管理员开通';
+  }
+  if (/Unexpected token|JSON\.parse|SyntaxError/i.test(text)) {
+    return '提交的数据格式有误，请检查填写内容后重试';
+  }
+  return text;
+}
+
 client.interceptors.response.use(
   (response) => response,
   (error: unknown) => {
@@ -86,7 +121,7 @@ client.interceptors.response.use(
     const payload = axiosError.response?.data?.error;
     const apiError = new ApiError(
       payload?.code ?? ERROR_CODES.INTERNAL_ERROR,
-      payload?.message ?? axiosError.message ?? '网络请求失败',
+      humanizeErrorMessage(payload?.message ?? axiosError.message, status),
       status,
       payload?.details,
       payload?.traceId,

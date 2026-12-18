@@ -9,6 +9,21 @@ export type ConversationCreateDto = z.infer<typeof conversationCreateSchema>;
 
 export const actionDraftIdSchema = z.string().uuid('草稿 ID 格式不合法');
 
+export const actionDraftAttachmentSchema = z.object({
+  fileId: z.string().trim().min(1).max(120),
+  filename: z.string().trim().min(1).max(200),
+  size: z.number().int().nonnegative().optional(),
+  mimeType: z.string().max(120).optional(),
+});
+
+export const actionDraftPatchSchema = z
+  .object({
+    data: z.record(z.unknown()).optional(),
+    attachments: z.array(actionDraftAttachmentSchema).max(10).optional(),
+  })
+  .strict();
+export type ActionDraftPatchDto = z.infer<typeof actionDraftPatchSchema>;
+
 export const conversationChatSchema = z.object({
   content: z.string().trim().min(1, '消息不能为空').max(2_000),
   focus: z.record(z.unknown()).optional(),

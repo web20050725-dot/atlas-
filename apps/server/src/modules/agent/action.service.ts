@@ -12,6 +12,14 @@ import { MetaService } from '../meta/meta.service';
 import { RecordService } from '../record/record.service';
 import { ReportService } from '../report/report.service';
 import { AgentActionRepository, type AgentActionDraftRow } from './agent.action.repository';
+import {
+  attachFilesToRecordData,
+  buildDraftEditableFields,
+  buildDraftSummary,
+  computeDraftMissingFields,
+  parseInlineDraftCorrection,
+  type DraftAttachment,
+} from './agent-draft.utils';
 import { AgentRunService } from './agent-run.service';
 import { AgentToolLoopService } from './agent-tool-loop.service';
 import { buildModelUnavailableFallback } from './agent-tools.catalog';
@@ -79,6 +87,7 @@ interface RecordDraftPayload {
   objectName: string;
   data: Record<string, unknown>;
   subtables: Record<string, Array<Record<string, unknown>>>;
+  attachments?: DraftAttachment[];
 }
 
 interface FlowDecisionDraftPayload {
@@ -246,6 +255,10 @@ export class ActionService {
       );
     }
 
+    // UX-010 / UX-T06：未接入模型时的口语纠正草稿兜底（如「金额写错了，是 96」）。
+    const corrected = await this.tryInlineDraftCorrection(auth, conversationId, content);
+    if (corrected) return corrected;
+
     const route = routeAction(content);
     switch (route.intent) {
       case 'approve':
@@ -314,7 +327,7 @@ export class ActionService {
       await this.drafts.markExpired(draft.id);
       throw new AppException(
         ERROR_CODES.VALIDATION_FAILED,
-        '办事草稿已超过 15 分钟有效期，请重新发起',
+        '办事草稿已超过 15 分钟有效期，点击「一键重新生成」即可保留原内容继续提交',
         410,
       );
     }
@@ -336,6 +349,182 @@ export class ActionService {
     return this.executeClaimedDraft(auth, claimed);
   }
 
+  /** WP-41 / UX-010：在确认卡片内直接修改字段或补传附件，并自动续期 15 分钟。 */
+  async updateDraft(
+    auth: AuthContext,
+    draftId: string,
+    patch: { data?: Record<string, unknown>; attachments?: DraftAttachment[] },
+  ) {
+    const draft = await this.drafts.findById(auth.tenant.id, auth.user.id, draftId);
+    if (!draft) throw new AppException(ERROR_CODES.NOT_FOUND, '办事草稿不存在或已失效', 404);
+    if (draft.status === 'pending' && draft.expiresAt.getTime() <= Date.now()) {
+      await this.drafts.markExpired(draft.id);
+      throw new AppException(
+        ERROR_CODES.VALIDATION_FAILED,
+        '办事草稿已超过 15 分钟有效期，请先点击「一键重新生成」后再修改',
+        410,
+      );
+    }
+    if (draft.status !== 'pending') {
+      throw new AppException(
+        ERROR_CODES.VALIDATION_FAILED,
+        draft.status === 'confirmed' ? '该草稿已提交，不能再修改' : '该草稿已失效，请重新生成',
+        409,
+      );
+    }
+
+    const payload = (draft.payloadJson ?? {}) as unknown as DraftPayload;
+    if (payload.kind === 'flow_decision') {
+      throw new AppException(ERROR_CODES.VALIDATION_FAILED, '审批确认草稿不支持修改单据字段', 400);
+    }
+
+    const nextData: Record<string, unknown> = { ...(payload.data ?? {}) };
+    const nextSubtables: Record<string, Array<Record<string, unknown>>> = {
+      ...(payload.subtables ?? {}),
+    };
+    if (patch.data) {
+      for (const [key, raw] of Object.entries(patch.data)) {
+        if (raw === undefined) continue;
+        nextData[key] = raw;
+      }
+      const nextAmount =
+        typeof nextData.total_amount === 'number'
+          ? nextData.total_amount
+          : typeof nextData.amount === 'number'
+            ? nextData.amount
+            : undefined;
+      if (nextAmount !== undefined && nextSubtables.expense_lines?.[0]) {
+        nextSubtables.expense_lines[0] = {
+          ...nextSubtables.expense_lines[0],
+          amount: nextAmount,
+        };
+      }
+    }
+    const nextAttachments: DraftAttachment[] =
+      patch.attachments !== undefined ? patch.attachments : (payload.attachments ?? []);
+
+    const schema = await this.tryLoadObjectSchema(auth, payload.objectCode);
+    const prevCard = (draft.cardJson ?? {}) as Record<string, unknown>;
+    const objectName = String(payload.objectName ?? prevCard.objectName ?? '业务单据');
+    const fields = buildDraftEditableFields(schema, nextData);
+    const missingFields = computeDraftMissingFields(schema, nextData);
+    const summary = buildDraftSummary(objectName, fields, nextAttachments);
+    const expiresAt = new Date(Date.now() + DRAFT_TTL_MS);
+
+    const nextCard: ActionCard = {
+      ...prevCard,
+      type: 'action_draft',
+      draftId: draft.id,
+      objectCode: payload.objectCode,
+      objectName,
+      summary,
+      fields,
+      attachments: nextAttachments,
+      missingFields,
+      expired: false,
+      expiresAt: expiresAt.toISOString(),
+      confirmPath: `/api/v1/agent/action-drafts/${draft.id}/confirm`,
+    };
+
+    const updated = await this.drafts.updatePayload(draft.id, auth.tenant.id, auth.user.id, {
+      payload: {
+        ...payload,
+        data: nextData,
+        subtables: nextSubtables,
+        attachments: nextAttachments,
+      },
+      card: nextCard,
+      expiresAt,
+    });
+    if (!updated) {
+      throw new AppException(ERROR_CODES.VALIDATION_FAILED, '草稿已提交或失效，无法保存修改', 409);
+    }
+
+    return {
+      draftId: draft.id,
+      status: 'pending' as const,
+      card: nextCard,
+    };
+  }
+
+  /** WP-41 / UX-010：草稿过期后一键重新生成，完整保留原字段与附件，无需重新输入。 */
+  async recreateDraft(auth: AuthContext, draftId: string) {
+    const original = await this.drafts.findById(auth.tenant.id, auth.user.id, draftId);
+    if (!original) throw new AppException(ERROR_CODES.NOT_FOUND, '原办事草稿不存在', 404);
+    if (original.status === 'confirmed') {
+      throw new AppException(ERROR_CODES.VALIDATION_FAILED, '该草稿已成功提交，无需重新生成', 409);
+    }
+
+    const payload = (original.payloadJson ?? {}) as Record<string, unknown>;
+    const prevCard = (original.cardJson ?? {}) as Record<string, unknown>;
+    const nextDraftId = randomUUID();
+    const expiresAt = new Date(Date.now() + DRAFT_TTL_MS);
+
+    const nextCard: ActionCard = {
+      ...prevCard,
+      type: 'action_draft',
+      draftId: nextDraftId,
+      expired: false,
+      recreatedFrom: original.id,
+      expiresAt: expiresAt.toISOString(),
+      confirmPath: `/api/v1/agent/action-drafts/${nextDraftId}/confirm`,
+    };
+
+    await this.drafts.create({
+      id: nextDraftId,
+      tenantId: auth.tenant.id,
+      userId: auth.user.id,
+      conversationId: original.conversationId,
+      intent: original.intent,
+      objectCode: original.objectCode,
+      payload,
+      card: nextCard,
+      expiresAt,
+    });
+
+    const objectName = String(nextCard.objectName ?? '办事草稿');
+    return {
+      draftId: nextDraftId,
+      status: 'pending' as const,
+      answer: `已为你重新生成「${objectName}」草稿，原填写内容和附件均已完整保留，15 分钟内有效。`,
+      card: nextCard,
+    };
+  }
+
+  private async tryInlineDraftCorrection(
+    auth: AuthContext,
+    conversationId: string,
+    content: string,
+  ): Promise<ActionChatResult | null> {
+    const pending = await this.drafts.latestPending(auth.tenant.id, auth.user.id, conversationId);
+    if (!pending) return null;
+    if (pending.expiresAt.getTime() <= Date.now()) return null;
+    const payload = (pending.payloadJson ?? {}) as unknown as DraftPayload;
+    if (payload.kind === 'flow_decision') return null;
+
+    const parsed = parseInlineDraftCorrection(content, payload.data ?? {});
+    if (!parsed) return null;
+
+    const updated = await this.updateDraft(auth, pending.id, { data: parsed.patch });
+    return this.reply(
+      conversationId,
+      `已帮你更新草稿（${parsed.changes.join('、')}），请核对确认卡片后点击「确认提交」。`,
+      updated.card,
+    );
+  }
+
+  private async tryLoadObjectSchema(
+    auth: AuthContext,
+    objectCode: string,
+  ): Promise<FormSchema | null> {
+    try {
+      const detail = await this.meta.getObject(auth, objectCode);
+      return detail.schema as FormSchema;
+    } catch {
+      return null;
+    }
+  }
+
   private async executeDraftAndReply(
     auth: AuthContext,
     draft: AgentActionDraftRow,
@@ -343,9 +532,16 @@ export class ActionService {
   ): Promise<ActionChatResult> {
     if (draft.expiresAt.getTime() <= Date.now()) {
       await this.drafts.markExpired(draft.id);
+      const prevCard = (draft.cardJson ?? {}) as Record<string, unknown>;
       return this.reply(
         conversationId,
-        '这张办事草稿已经超过 15 分钟有效期，请重新说一遍要办的事。',
+        '这张办事草稿已超过 15 分钟有效期，原填写内容已为你保留，点击下方「一键重新生成」即可继续提交。',
+        {
+          ...prevCard,
+          type: 'action_draft',
+          draftId: draft.id,
+          expired: true,
+        },
       );
     }
     const claimed = await this.drafts.claimPending(draft.id, auth.tenant.id, auth.user.id);
@@ -433,8 +629,14 @@ export class ActionService {
           },
         };
       }
+      const schema = await this.tryLoadObjectSchema(auth, payload.objectCode);
+      const recordData = attachFilesToRecordData(
+        schema,
+        payload.data,
+        payload.attachments ?? [],
+      );
       const record = await this.records.create(auth, payload.objectCode, {
-        data: payload.data,
+        data: recordData,
         subtables: payload.subtables,
         submit: true,
       });
@@ -524,6 +726,7 @@ export class ActionService {
 
     const draftId = randomUUID();
     const expiresAt = new Date(Date.now() + DRAFT_TTL_MS);
+    const editableFields = buildDraftEditableFields(detail.schema as FormSchema, built.data);
     const card: ActionCard = {
       type: 'action_draft',
       draftId,
@@ -531,7 +734,10 @@ export class ActionService {
       objectCode: object.code,
       objectName: object.name,
       summary: built.summary,
+      fields: editableFields,
+      attachments: [],
       missingFields: built.missingFields,
+      expired: false,
       expiresAt: expiresAt.toISOString(),
       confirmPath: `/api/v1/agent/action-drafts/${draftId}/confirm`,
     };
@@ -547,6 +753,7 @@ export class ActionService {
         objectName: object.name,
         data: built.data,
         subtables: built.subtables,
+        attachments: [],
       },
       card,
       expiresAt,
@@ -1129,12 +1336,9 @@ export class ActionService {
       600,
     );
     const answer = [
-      `已按需发现 ${result.tools.length} 个与「${query}」相关的外部工具：`,
-      ...result.tools.map(
-        (tool) =>
-          `- ${tool.serverCode}/${tool.name}（${tool.qualifiedName}）：${tool.description || '无描述'}`,
-      ),
-      '如需调用，请发送：call_tool <serverCode> <toolName> <JSON 参数>。',
+      `已为你找到 ${result.tools.length} 个与「${query}」相关的外部扩展工具：`,
+      ...result.tools.map((tool) => `- ${tool.name}：${tool.description || '外部扩展能力'}`),
+      '请直接点击下方工具卡片上的「使用此工具」按钮即可调用。',
     ].join('\n');
     return this.reply(conversationId, answer, {
       type: 'external_tools',

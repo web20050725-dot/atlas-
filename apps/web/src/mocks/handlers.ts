@@ -32,11 +32,65 @@ let loggedIn = globalThis.localStorage?.getItem(MOCK_SESSION_KEY) === '1';
 let initialized = false;
 let mockConfigVersion = demoUser.configVersion;
 
+type MockDraftField = {
+  code: string;
+  label: string;
+  type: 'text' | 'number' | 'date';
+  value: string | number;
+  required?: boolean;
+};
+
+type MockDraftAttachment = {
+  fileId: string;
+  filename: string;
+  size?: number;
+  mimeType?: string;
+};
+
+type MockDraftEntry = {
+  draftId: string;
+  conversationId: string;
+  objectCode: string;
+  objectName: string;
+  summary: string;
+  serialPrefix: string;
+  fields: MockDraftField[];
+  attachments: MockDraftAttachment[];
+  expiresAt: string;
+  expired?: boolean;
+};
+
+function buildMockDraftSummary(entry: Pick<MockDraftEntry, 'objectName' | 'fields' | 'attachments'>) {
+  const parts = [entry.objectName];
+  for (const field of entry.fields) {
+    if (field.value === '' || field.value === null || field.value === undefined) continue;
+    if (/amount/.test(field.code)) parts.push(`金额 ${field.value} 元`);
+    else if (field.code === 'days') parts.push(`${field.value} 天`);
+    else parts.push(`${field.label}：${field.value}`);
+  }
+  if (entry.attachments.length > 0) parts.push(`附件 ${entry.attachments.length} 个`);
+  return parts.join(' · ');
+}
+
+function toMockDraftCard(entry: MockDraftEntry) {
+  return {
+    type: 'action_draft',
+    draftId: entry.draftId,
+    intent: entry.serialPrefix === 'SP' ? 'approve' : 'create_record',
+    objectCode: entry.objectCode,
+    objectName: entry.objectName,
+    summary: entry.summary,
+    fields: entry.fields,
+    attachments: entry.attachments,
+    missingFields: [],
+    expired: Boolean(entry.expired),
+    expiresAt: entry.expiresAt,
+  };
+}
+
 const conversationModes = new Map<string, 'qa' | 'action' | 'config'>();
-const pendingMockDrafts = new Map<
-  string,
-  { objectCode: string; objectName: string; summary: string; serialPrefix: string }
->();
+const pendingMockDrafts = new Map<string, MockDraftEntry>();
+const latestDraftByConversation = new Map<string, string>();
 const submittedMockRecords: Array<{
   serialNo: string;
   objectName: string;
@@ -856,6 +910,28 @@ export const handlers = [
           guardHits: emptyGuard,
         });
       }
+      if (/确认发布/.test(content)) {
+        const latestDraftCs = mockChangesets.find((item) => item.status === 'draft');
+        if (latestDraftCs) {
+          mockConfigVersion += 1;
+          latestDraftCs.status = 'applied';
+          latestDraftCs.appliedAt = new Date().toISOString().slice(0, 16).replace('T', ' ');
+          latestDraftCs.targetVersion = mockConfigVersion;
+          return ok({
+            messageId: `m-${Date.now()}`,
+            answer: `已发布「${latestDraftCs.title}」（当前版本 v${mockConfigVersion}），刷新相关页面即可生效；如需恢复可点击「一键撤回」。`,
+            citations: [],
+            usage: null,
+            degraded: false,
+            guardHits: emptyGuard,
+            card: {
+              type: 'config_published',
+              changesetId: latestDraftCs.id,
+              configVersion: mockConfigVersion,
+            },
+          });
+        }
+      }
       if (/改回|撤回|回滚|恢复|退回上一版/.test(content)) {
         const rbId = `c-rb-${Date.now().toString().slice(-4)}`;
         const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
@@ -885,6 +961,7 @@ export const handlers = [
             changesetId: rbId,
             title: `恢复至上一版本（v${rbTarget}）`,
             source: 'rollback',
+            changes: [{ label: '恢复目标版本', before: `当前 v${mockConfigVersion}`, after: `历史版本 v${rbTarget}` }],
             impact: { affectedRecords: 0, runningFlows: 2, affectedUsers: 5, warnings: [] },
           },
         });
@@ -903,11 +980,23 @@ export const handlers = [
         const csId = `c-${Date.now().toString().slice(-4)}`;
         const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
         const isUndo = /改掉|取消.*不用|恢复.*总经理/.test(content);
+        const isField = /字段|凭证号|隐藏|必填/.test(content);
         const title = isUndo
           ? '采购审批流：恢复 5000 元以下由总经理审批'
-          : /字段|凭证号|隐藏|必填/.test(content)
-            ? '费用报销单：调整字段配置'
+          : isField
+            ? '费用报销单：调整付款凭证号字段'
             : '采购审批流：5000 元以下不经过总经理';
+        const changes = isUndo
+          ? [{ label: '采购金额 < 5000 元', before: '跳过总经理审批', after: '需要总经理审批' }]
+          : isField
+            ? [
+                {
+                  label: '付款凭证号字段',
+                  before: /隐藏/.test(content) ? '显示' : '选填',
+                  after: /隐藏/.test(content) ? '隐藏' : '必填',
+                },
+              ]
+            : [{ label: '采购金额 < 5000 元', before: '部门经理 → 总经理', after: '仅部门经理审批' }];
         mockChangesets.unshift({
           id: csId,
           title,
@@ -933,6 +1022,7 @@ export const handlers = [
             changesetId: csId,
             title,
             source: 'agent',
+            changes,
             impact: { affectedRecords: 12, runningFlows: 3, affectedUsers: 5, warnings: [] },
           },
         });
@@ -949,6 +1039,51 @@ export const handlers = [
     }
 
     if (mode === 'action') {
+      if (/^load_tools(?:\s+|$)/i.test(content)) {
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer: '已为你找到 2 个可用的外部扩展工具，直接点击按钮即可调用，无需输入命令。',
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+          card: {
+            type: 'external_tools',
+            tools: [
+              {
+                serverCode: 'erp_sync',
+                name: '查询供应商开票信息',
+                description: '从财务 ERP 实时拉取供应商税号与开票抬头',
+                readOnlyHint: true,
+              },
+              {
+                serverCode: 'wms_query',
+                name: '查询原料实时库存',
+                description: '按物料编码查看各仓库可用库存余额',
+                readOnlyHint: true,
+              },
+            ],
+          },
+        });
+      }
+      if (/^call_tool\s+(\S+)\s+(\S+)/i.test(content)) {
+        const matched = /^call_tool\s+(\S+)\s+(\S+)/i.exec(content);
+        const toolName = matched?.[2] ?? '外部工具';
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer: `已完成「${toolName}」查询。`,
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+          card: {
+            type: 'external_tool_result',
+            serverCode: matched?.[1] ?? 'erp_sync',
+            toolName,
+            result: { 状态: '正常', 查询结果: '当前可用库存 420 件，供应商开票抬头已校验' },
+          },
+        });
+      }
       if (isGreeting) {
         return ok({
           messageId: `m-${Date.now()}`,
@@ -958,6 +1093,37 @@ export const handlers = [
           usage: null,
           degraded: false,
           guardHits: emptyGuard,
+        });
+      }
+      const latestConvDraftId = latestDraftByConversation.get(convId);
+      const latestConvDraft = latestConvDraftId ? pendingMockDrafts.get(latestConvDraftId) : undefined;
+      if (
+        latestConvDraft &&
+        /(写错了|填错了|弄错了|不对|改成|改为|换成|调整为|其实是|应该是)/.test(content)
+      ) {
+        const amtMatch = /(\d+(?:\.\d+)?)\s*(?:元|块)?/.exec(content);
+        const reasonMatch = /(?:事由|原因|备注)\s*(?:写错了|改成|改为|是|为)\s*[，,：:]?\s*(?:是|为)?\s*([^，,。！!]+)/.exec(
+          content,
+        );
+        if (amtMatch?.[1]) {
+          const field = latestConvDraft.fields.find((f) => /amount/.test(f.code));
+          if (field) field.value = Number(amtMatch[1]);
+        }
+        if (reasonMatch?.[1]) {
+          const field = latestConvDraft.fields.find((f) => f.code === 'reason' || f.code === 'title');
+          if (field) field.value = reasonMatch[1].trim();
+        }
+        latestConvDraft.expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+        latestConvDraft.expired = false;
+        latestConvDraft.summary = buildMockDraftSummary(latestConvDraft);
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer: `已帮你更新草稿内容（${latestConvDraft.summary}），请核对后点击「确认提交」。`,
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+          card: toMockDraftCard(latestConvDraft),
         });
       }
       if (/进度|到哪|批了没|批准了吗|BX-/.test(content)) {
@@ -984,12 +1150,19 @@ export const handlers = [
         const verb = isReject ? '驳回' : '同意';
         const draftId = `draft-approve-${Date.now()}`;
         const summary = `操作：${verb} · 单据：12 月客户拜访差旅报销（BX-20261208-0012） · 节点：财务复核`;
-        pendingMockDrafts.set(draftId, {
+        const entry: MockDraftEntry = {
+          draftId,
+          conversationId: convId,
           objectCode: 'expense_reimbursement',
           objectName: `${verb}：12 月客户拜访差旅报销`,
           summary,
           serialPrefix: 'SP',
-        });
+          fields: [],
+          attachments: [],
+          expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+        };
+        pendingMockDrafts.set(draftId, entry);
+        latestDraftByConversation.set(convId, draftId);
         return ok({
           messageId: `m-${Date.now()}`,
           answer: `已找到待审批单据「12 月客户拜访差旅报销」（BX-20261208-0012），确认要「${verb}」吗？请核对后点击确认，确认后才会生效。`,
@@ -997,52 +1170,65 @@ export const handlers = [
           usage: null,
           degraded: false,
           guardHits: emptyGuard,
-          card: {
-            type: 'action_draft',
-            draftId,
-            objectName: `${verb}：12 月客户拜访差旅报销`,
-            summary,
-            missingFields: [],
-          },
+          card: toMockDraftCard(entry),
         });
       }
       if (/报销|打车|报了|车票/.test(content)) {
         const amountMatch = /(\d+(?:\.\d+)?)\s*(?:元|块)?/.exec(content);
-        const amount = amountMatch?.[1] ?? '86';
+        const amount = Number(amountMatch?.[1] ?? '86');
         const category = /打车|打的|机场|车票|高铁/.test(content) ? '交通费' : '日常费用';
         const draftId = `draft-${Date.now()}`;
-        const summary = `${category} · ${amount} 元 · ${content.slice(0, 24)}`;
-        pendingMockDrafts.set(draftId, {
+        const fields: MockDraftField[] = [
+          { code: 'reason', label: '报销事由', type: 'text', value: content.slice(0, 24), required: true },
+          { code: 'total_amount', label: '报销金额（元）', type: 'number', value: amount, required: true },
+          { code: 'expense_date', label: '发生日期', type: 'date', value: '2026-12-17' },
+        ];
+        const entry: MockDraftEntry = {
+          draftId,
+          conversationId: convId,
           objectCode: 'expense_reimbursement',
           objectName: '费用报销单',
-          summary,
+          summary: '',
           serialPrefix: 'BX',
-        });
+          fields,
+          attachments: [],
+          expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+        };
+        entry.summary = buildMockDraftSummary(entry);
+        pendingMockDrafts.set(draftId, entry);
+        latestDraftByConversation.set(convId, draftId);
         return ok({
           messageId: `m-${Date.now()}`,
-          answer: `已生成「费用报销单」草稿：${amount} 元（${category}）。请核对无误后点击「确认提交」，确认后才会真正提交审批。`,
+          answer: `已生成「费用报销单」草稿：${amount} 元（${category}）。你可以直接在卡片里修改金额、上传发票，或说「金额写错了，是 96」更新后再确认提交。`,
           citations: [],
           usage: null,
           degraded: false,
           guardHits: emptyGuard,
-          card: {
-            type: 'action_draft',
-            draftId,
-            objectName: '费用报销单',
-            summary,
-            missingFields: [],
-          },
+          card: toMockDraftCard(entry),
         });
       }
       if (/请假|请[\u4e00-\u9fa5\d半一二两三四五六七八九十个]{1,4}假|休假/.test(content)) {
         const draftId = `draft-${Date.now()}`;
-        const summary = `请假申请 · ${content}`;
-        pendingMockDrafts.set(draftId, {
+        const dayMatch = /(\d+(?:\.\d+)?)\s*天/.exec(content);
+        const days = dayMatch?.[1] ? Number(dayMatch[1]) : 2;
+        const fields: MockDraftField[] = [
+          { code: 'reason', label: '请假事由', type: 'text', value: content, required: true },
+          { code: 'days', label: '请假天数', type: 'number', value: days, required: true },
+        ];
+        const entry: MockDraftEntry = {
+          draftId,
+          conversationId: convId,
           objectCode: 'office_leave',
           objectName: '请假申请',
-          summary,
+          summary: '',
           serialPrefix: 'QJ',
-        });
+          fields,
+          attachments: [],
+          expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+        };
+        entry.summary = buildMockDraftSummary(entry);
+        pendingMockDrafts.set(draftId, entry);
+        latestDraftByConversation.set(convId, draftId);
         return ok({
           messageId: `m-${Date.now()}`,
           answer: '已生成「请假申请」草稿，请核对后点击确认，确认后才会提交审批。',
@@ -1050,13 +1236,7 @@ export const handlers = [
           usage: null,
           degraded: false,
           guardHits: emptyGuard,
-          card: {
-            type: 'action_draft',
-            draftId,
-            objectName: '请假申请',
-            summary,
-            missingFields: [],
-          },
+          card: toMockDraftCard(entry),
         });
       }
       if (/流程|字段|权限|总经理|老板|改回/.test(content)) {
@@ -1110,6 +1290,101 @@ export const handlers = [
       degraded: false,
       guardHits: emptyGuard,
     });
+  }),
+
+  http.patch('/api/v1/agent/action-drafts/:id', async ({ params, request }) => {
+    await delay(140);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const entry = pendingMockDrafts.get(String(params.id));
+    if (!entry) {
+      return HttpResponse.json(
+        { error: { code: 'NOT_FOUND', message: '办事草稿不存在或已失效' } },
+        { status: 404 },
+      );
+    }
+    const body = (await request.json()) as {
+      data?: Record<string, unknown>;
+      attachments?: MockDraftAttachment[];
+    };
+    if (body.data) {
+      for (const field of entry.fields) {
+        if (field.code in body.data) {
+          const val = body.data[field.code];
+          if (typeof val === 'number' || typeof val === 'string') {
+            field.value = val;
+          }
+        }
+      }
+    }
+    if (body.attachments) {
+      entry.attachments = body.attachments;
+    }
+    entry.expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+    entry.expired = false;
+    entry.summary = buildMockDraftSummary(entry);
+    return ok({ draftId: entry.draftId, status: 'pending', card: toMockDraftCard(entry) });
+  }),
+
+  http.post('/api/v1/agent/action-drafts/:id/recreate', async ({ params }) => {
+    await delay(160);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const oldEntry = pendingMockDrafts.get(String(params.id));
+    const nextId = `draft-${Date.now()}`;
+    const nextEntry: MockDraftEntry = oldEntry
+      ? {
+          ...oldEntry,
+          draftId: nextId,
+          expired: false,
+          expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+        }
+      : {
+          draftId: nextId,
+          conversationId: 'conv-action',
+          objectCode: 'expense_reimbursement',
+          objectName: '费用报销单',
+          summary: '费用报销单 · 金额 96 元',
+          serialPrefix: 'BX',
+          fields: [{ code: 'total_amount', label: '报销金额（元）', type: 'number', value: 96, required: true }],
+          attachments: [],
+          expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+        };
+    pendingMockDrafts.set(nextId, nextEntry);
+    latestDraftByConversation.set(nextEntry.conversationId, nextId);
+    return ok(
+      {
+        draftId: nextId,
+        status: 'pending',
+        answer: `已为你重新生成「${nextEntry.objectName}」草稿，原填写内容和附件均已完整保留，15 分钟内有效。`,
+        card: toMockDraftCard(nextEntry),
+      },
+      201,
+    );
+  }),
+
+  http.post('/api/v1/files/upload', async ({ request }) => {
+    await delay(140);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    let filename = '发票附件.pdf';
+    let size = 10240;
+    try {
+      const form = await request.formData();
+      const file = form.get('file');
+      if (file && typeof file === 'object' && 'name' in file) {
+        filename = String((file as File).name || filename);
+        size = Number((file as File).size || size);
+      }
+    } catch {
+      // keep fallback filename
+    }
+    return ok(
+      {
+        id: `file-${Date.now()}`,
+        filename,
+        size,
+        mimeType: 'application/octet-stream',
+      },
+      201,
+    );
   }),
 
   http.post('/api/v1/agent/action-drafts/:id/confirm', async ({ params }) => {

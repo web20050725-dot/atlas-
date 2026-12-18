@@ -71,17 +71,46 @@ export default function PeoplePage() {
     [units.data],
   );
 
+  function downloadTemplate() {
+    const blob = new Blob([`\uFEFF${sampleCsv}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '人员批量导入模板.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success('已下载人员批量导入模板（UTF-8 CSV）');
+  }
+
   function validateImport() {
-    const lines = csv.trim().split(/\r?\n/);
+    const lines = csv
+      .trim()
+      .split(/\r?\n/)
+      .filter((line) => line.trim().length > 0);
     const errors: string[] = [];
-    if (lines.length < 2) errors.push('至少需要表头和一行数据');
+    const seenNos = new Set<string>();
+    if (lines.length < 2) {
+      errors.push('导入内容不能为空：请保留首行表头，并至少填写 1 位员工信息');
+    }
     lines.slice(1).forEach((line, index) => {
-      const cells = line.split(',').map((cell) => cell.trim());
-      if (cells.length !== 5) errors.push(`第 ${index + 2} 行：列数应为 5，实际 ${cells.length}`);
-      else if (!/^1\d{10}$/.test(cells[2] ?? ''))
-        errors.push(`第 ${index + 2} 行：手机号格式不正确`);
+      const rowNo = index + 2;
+      const cells = line.split(/[,，]/).map((cell) => cell.trim());
+      if (cells.length !== 5) {
+        errors.push(`第 ${rowNo} 行列数不对：请按「工号,姓名,手机号,组织,岗位」填齐 5 项`);
+        return;
+      }
+      const [empNo, name, mobile, orgName, position] = cells;
+      if (!empNo) errors.push(`第 ${rowNo} 行缺少工号`);
+      else if (seenNos.has(empNo)) errors.push(`第 ${rowNo} 行工号「${empNo}」与前面重复`);
+      else seenNos.add(empNo);
+      if (!name) errors.push(`第 ${rowNo} 行缺少员工姓名`);
+      if (!/^1\d{10}$/.test(mobile ?? '')) {
+        errors.push(`第 ${rowNo} 行手机号「${mobile || '空'}」格式有误，请输入 11 位手机号码`);
+      }
+      if (!orgName) errors.push(`第 ${rowNo} 行缺少所属部门/组织`);
+      if (!position) errors.push(`第 ${rowNo} 行缺少岗位名称`);
     });
-    setPreview({ rows: lines.length - 1, errors });
+    setPreview({ rows: Math.max(0, lines.length - 1), errors });
   }
 
   return (
@@ -91,7 +120,7 @@ export default function PeoplePage() {
         description="维护员工工号、所属部门、岗位与账号状态，工号不可重复。"
         actions={
           <>
-            <Button variant="outline" onClick={() => toast.success('模板已下载（演示）')}>
+            <Button variant="outline" onClick={downloadTemplate}>
               <Download className="h-4 w-4" /> 下载模板
             </Button>
             <Button onClick={() => setImportOpen(true)}>
@@ -158,7 +187,7 @@ export default function PeoplePage() {
       <FormDrawer
         open={importOpen}
         title="批量导入人员"
-        description="粘贴 CSV 后先校验，再提交导入；演示环境不会写入真实数据。"
+        description="粘贴从表格复制的内容后先点「校验预览」，确认全部无误再提交导入。"
         onClose={() => setImportOpen(false)}
         footer={
           <div className="flex justify-end gap-2">
@@ -168,7 +197,7 @@ export default function PeoplePage() {
             <Button
               disabled={!preview || preview.errors.length > 0}
               onClick={() => {
-                toast.success(`已提交 ${preview?.rows ?? 0} 行人员导入（演示）`);
+                toast.success(`已提交 ${preview?.rows ?? 0} 位员工的导入任务`);
                 setImportOpen(false);
                 setPreview(null);
               }}

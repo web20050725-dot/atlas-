@@ -15,6 +15,13 @@ import { ReportService } from '../report/report.service';
 import { TemplateService } from '../template/template.service';
 import { AgentActionRepository } from './agent.action.repository';
 import { buildAction, type WorkOrderHit } from './agent.action.extract';
+import {
+  buildDraftEditableFields,
+  buildDraftSummary,
+  computeDraftMissingFields,
+  summarizeConfigDiff,
+  type DraftAttachment,
+} from './agent-draft.utils';
 import { AgentRunService } from './agent-run.service';
 import { GuideRepository } from './guide.repository';
 import { GuideService } from './guide.service';
@@ -445,6 +452,8 @@ export class AgentToolExecutorService {
 
     const draftId = randomUUID();
     const expiresAt = new Date(Date.now() + DRAFT_TTL_MS);
+    const editableFields = buildDraftEditableFields(schema, mergedData);
+    const missingFields = computeDraftMissingFields(schema, mergedData);
     const card: Record<string, unknown> = {
       type: 'action_draft',
       draftId,
@@ -452,7 +461,10 @@ export class AgentToolExecutorService {
       objectCode,
       objectName: detail.name,
       summary,
-      missingFields: built.missingFields,
+      fields: editableFields,
+      attachments: [],
+      missingFields,
+      expired: false,
       expiresAt: expiresAt.toISOString(),
       confirmPath: `/api/v1/agent/action-drafts/${draftId}/confirm`,
     };
@@ -468,6 +480,7 @@ export class AgentToolExecutorService {
         objectName: detail.name,
         data: mergedData,
         subtables: mergedSubtables,
+        attachments: [],
       },
       card,
       expiresAt,
@@ -478,7 +491,7 @@ export class AgentToolExecutorService {
       draftId,
       objectName: detail.name,
       summary,
-      missingFields: built.missingFields,
+      missingFields,
       note: '草稿已生成，必须由用户点击确认或回复「确认」才会提交。',
     });
   }
@@ -522,20 +535,31 @@ export class AgentToolExecutorService {
 
     const prevCard = (pending.cardJson ?? {}) as Record<string, unknown>;
     const objectName = String(prevCard.objectName ?? payload.objectName ?? '业务单据');
-    const summaryParts = [
-      objectName,
-      typeof args.amount === 'number' ? `已改金额 ${args.amount} 元` : '',
-      typeof args.days === 'number' ? `已改天数 ${args.days} 天` : '',
-      typeof args.summary === 'string' ? args.summary : '',
-    ].filter(Boolean);
+    const attachments = Array.isArray(payload.attachments)
+      ? (payload.attachments as DraftAttachment[])
+      : [];
+    let schema: FormSchema | null = null;
+    try {
+      const detail = await this.meta.getObject(ctx.auth, pending.objectCode);
+      schema = detail.schema as FormSchema;
+    } catch {
+      schema = null;
+    }
+    const editableFields = buildDraftEditableFields(schema, data);
+    const missingFields = computeDraftMissingFields(schema, data);
+    const summary = buildDraftSummary(objectName, editableFields, attachments);
     const expiresAt = new Date(Date.now() + DRAFT_TTL_MS);
     const nextCard: Record<string, unknown> = {
       ...prevCard,
-      summary: summaryParts.length > 1 ? summaryParts.join(' · ') : prevCard.summary,
+      summary,
+      fields: editableFields,
+      attachments,
+      missingFields,
+      expired: false,
       expiresAt: expiresAt.toISOString(),
     };
     await this.drafts.updatePayload(pending.id, ctx.auth.tenant.id, ctx.auth.user.id, {
-      payload: { ...payload, data, subtables },
+      payload: { ...payload, data, subtables, attachments },
       card: nextCard,
       expiresAt,
     });
@@ -1271,12 +1295,17 @@ export class AgentToolExecutorService {
     );
     const cs = created.changeset;
     const impact = created.impact as unknown as Record<string, unknown>;
+    const changes = summarizeConfigDiff(
+      ops as unknown as Array<Record<string, unknown>>,
+      cs.title,
+    );
     ctx.card = {
       type: 'config_changeset',
       changesetId: cs.id,
       title: cs.title,
       source: 'agent',
       impact,
+      changes,
       publishPath: `/api/v1/config/changesets/${cs.id}/apply`,
     };
     return JSON.stringify({
@@ -1325,6 +1354,7 @@ export class AgentToolExecutorService {
       title: cs.title,
       source: 'rollback',
       impact,
+      changes: [{ label: '恢复目标版本', before: '当前版本', after: `历史版本 v${targetVersion}` }],
       publishPath: `/api/v1/config/changesets/${cs.id}/apply`,
     };
     return JSON.stringify({

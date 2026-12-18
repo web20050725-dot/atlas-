@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import type { AuthContext } from '../auth/auth.types';
-import { AgentToolExecutorService } from './agent-tool-executor.service';
+import { AgentToolExecutorService, type ToolExecutionContext } from './agent-tool-executor.service';
 import { AgentToolLoopService, MAX_TOOL_LOOP_STEPS } from './agent-tool-loop.service';
 import {
   buildModelUnavailableFallback,
@@ -151,7 +151,7 @@ describe('WP-40 全量大模型工具调用安全与契约门禁（ADR-009 方�
     );
 
     // 1. 禁止工具被拦截
-    const empCtx = {
+    const empCtx: ToolExecutionContext = {
       auth: makeAuth(false),
       conversationId: 'c1',
       citations: [],
@@ -178,7 +178,7 @@ describe('WP-40 全量大模型工具调用安全与契约门禁（ADR-009 方�
     expect(empCtx.card?.type).toBe('action_draft');
 
     // 4. 配置管理员 propose_changeset 强制 source='agent' 且 autoApply=false
-    const adminCtx = {
+    const adminCtx: ToolExecutionContext = {
       auth: makeAuth(true),
       conversationId: 'c2',
       citations: [],

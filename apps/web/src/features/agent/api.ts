@@ -17,6 +17,28 @@ export interface AgentCard {
   [key: string]: unknown;
 }
 
+export interface DraftAttachment {
+  fileId: string;
+  filename: string;
+  size?: number;
+  mimeType?: string;
+}
+
+export interface DraftEditableField {
+  code: string;
+  label: string;
+  type: 'text' | 'number' | 'date';
+  value: string | number;
+  required?: boolean;
+}
+
+export interface UploadedFileResult {
+  id: string;
+  filename: string;
+  size?: number;
+  mimeType?: string;
+}
+
 export interface AgentMessage {
   id: string;
   role: 'user' | 'assistant' | 'tool';
@@ -334,6 +356,29 @@ export const agentApi = {
   },
   confirmActionDraft(draftId: string): Promise<unknown> {
     return http.post<unknown>(`/agent/action-drafts/${draftId}/confirm`);
+  },
+  updateActionDraft(
+    draftId: string,
+    input: { data?: Record<string, unknown>; attachments?: DraftAttachment[] },
+  ): Promise<{ draftId: string; status: string; card: AgentCard }> {
+    return http.patch<{ draftId: string; status: string; card: AgentCard }>(
+      `/agent/action-drafts/${draftId}`,
+      input,
+    );
+  },
+  recreateActionDraft(
+    draftId: string,
+  ): Promise<{ draftId: string; status: string; answer: string; card: AgentCard }> {
+    return http.post<{ draftId: string; status: string; answer: string; card: AgentCard }>(
+      `/agent/action-drafts/${draftId}/recreate`,
+    );
+  },
+  uploadFile(file: File): Promise<UploadedFileResult> {
+    const form = new FormData();
+    form.append('file', file);
+    return http.post<UploadedFileResult>('/files/upload', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
   },
   profile(): Promise<AgentProfile> {
     return http.get<AgentProfile>('/agent/profile');
