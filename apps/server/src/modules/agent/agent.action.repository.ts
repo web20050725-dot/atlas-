@@ -94,6 +94,14 @@ export class AgentActionRepository {
       .where(eq(agentActionDrafts.id, id));
   }
 
+  /** 字段校验失败时将草稿从 processing 恢复为 pending，允许用户补齐必填项后继续提交。 */
+  async restorePending(id: string): Promise<void> {
+    await this.db
+      .update(agentActionDrafts)
+      .set({ status: 'pending', usedAt: null })
+      .where(eq(agentActionDrafts.id, id));
+  }
+
   async markExpired(id: string): Promise<void> {
     await this.db
       .update(agentActionDrafts)

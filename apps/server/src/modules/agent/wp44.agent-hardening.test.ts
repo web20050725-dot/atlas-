@@ -6,6 +6,7 @@ import { buildSystemPrompt } from './agent-tools.catalog';
 import { AgentChannelService } from './agent.channel.service';
 import { guardAnswer } from './qa.guard';
 import { renderRecordTitle } from '../record/record.domain';
+import { searchTerms } from '../kb/kb.search';
 
 function makeAuth(isConfigAdmin: boolean): AuthContext {
   return {
@@ -502,5 +503,134 @@ describe('智能体实战训练缺陷回归防线（BUG-01 ~ BUG-08）', () => {
     );
     expect(title).toBe('打车费 · 孙小敏的报销单');
     expect(title).not.toContain('5beb5f86');
+  });
+
+  it('R4深水区防线：多主题长问句检索不截断后半句；自定义对象下拉中文映射与未知字段过滤；条件分支审批流去重并复用现存flowCode', async () => {
+    // 1. 多主题复合问句：前后两个主题的核心 bigram 必须同时被提取
+    const terms = searchTerms('我出差去深圳住酒店每晚最高报多少？如果请4天事假需要谁审批？');
+    expect(terms).toContain('深圳');
+    expect(terms).toContain('酒店');
+    expect(terms).toContain('事假');
+    expect(terms).toContain('审批');
+
+    // 2. 自定义对象字段清洗 + 下拉中文选项映射 + 过滤未知字段
+    let createdDraftPayload: Record<string, unknown> | null = null;
+    const meta = {
+      getObject: vi.fn(async () => ({
+        code: 'custom_insp',
+        name: '设备点检单',
+        permissions: { create: true },
+        schema: {
+          fields: [
+            { code: 'field_1', name: '点检日期', type: 'date', required: true },
+            { code: 'field_2', name: '设备名称', type: 'text', required: true },
+            {
+              code: 'field_3',
+              name: '点检结果',
+              type: 'select',
+              required: true,
+              config: {
+                options: [
+                  { value: 'opt_1', label: '正常' },
+                  { value: 'opt_2', label: '异常' },
+                ],
+              },
+            },
+          ],
+        },
+      })),
+    };
+    const drafts = {
+      create: vi.fn(async (input) => {
+        createdDraftPayload = input.payload;
+        return { id: input.id };
+      }),
+    };
+    const createdFlowOps: Array<Record<string, unknown>> = [];
+    const flow = {
+      listDefinitions: vi.fn(async () => ({
+        items: [{ code: 'office_leave_flow', name: '请假审批流', objectCode: 'office_leave' }],
+      })),
+    };
+    const config = {
+      create: vi.fn(async (_auth: unknown, input: { title: string; ops: Array<Record<string, unknown>> }) => {
+        createdFlowOps.push(...input.ops);
+        return { changeset: { id: 'cs-flow', title: input.title }, impact: {} };
+      }),
+    };
+    const runs = { recordStep: vi.fn(), recordToolCall: vi.fn() };
+    const executor = new AgentToolExecutorService(
+      {} as never,
+      meta as never,
+      {} as never,
+      {} as never,
+      flow as never,
+      {} as never,
+      config as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      drafts as never,
+      {} as never,
+      {} as never,
+      runs as never,
+    );
+
+    const staffCtx = makeExecCtx(false);
+    const draftOut = JSON.parse(
+      await executor.execute(
+        staffCtx,
+        'create_record_draft',
+        JSON.stringify({
+          objectCode: 'custom_insp',
+          fields: {
+            点检日期: '2026-12-18',
+            设备名称: '3号冲压机',
+            点检结果: '异常',
+            expense_date: '2026-12-18',
+          },
+        }),
+      ),
+    );
+    expect(draftOut.ok).toBe(true);
+    const d = (createdDraftPayload as unknown as { data: Record<string, unknown> }).data;
+    expect(d.field_1).toBe('2026-12-18');
+    expect(d.field_2).toBe('3号冲压机');
+    expect(d.field_3).toBe('opt_2');
+    expect(d.expense_date).toBeUndefined();
+
+    // 3. 条件分支审批流：复用 office_leave_flow 且剔除主干里与 branchCondition 重复的总经理审批节点
+    const adminCtx = makeExecCtx(true);
+    const flowOut = JSON.parse(
+      await executor.execute(
+        adminCtx,
+        'propose_changeset',
+        JSON.stringify({
+          kind: 'flow_create_or_update',
+          title: '请假超3天加总经理审批',
+          objectCode: 'office_leave',
+          flowCode: 'flow_leave',
+          flowSteps: [
+            { name: '部门主管审批', type: 'approve', assigneeType: 'direct_manager' },
+            { name: '总经理审批', type: 'approve', assigneeType: 'role', roleCode: 'general_manager' },
+          ],
+          branchCondition: {
+            field: 'days',
+            op: 'gt',
+            value: 3,
+            approverName: '总经理审批',
+            roleCode: 'general_manager',
+          },
+        }),
+      ),
+    );
+    expect(flowOut.ok).toBe(true);
+    expect(createdFlowOps[0]?.code).toBe('office_leave_flow');
+    const root = ((createdFlowOps[0]?.definition as { root: Record<string, unknown> }).root);
+    const step1 = root.next as Record<string, unknown>;
+    const afterStep1 = step1.next as Record<string, unknown>;
+    expect(step1.name).toBe('部门主管审批');
+    // 主干直接连向条件网关，不能多出一个无条件的总经理审批节点！
+    expect(afterStep1.type).toBe('condition_gateway');
   });
 });

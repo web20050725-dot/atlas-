@@ -133,6 +133,72 @@ function shiftDateString(dateStr: string, offsetDays: number): string {
   return new Date(base + offsetDays * 86_400_000).toISOString().slice(0, 10);
 }
 
+/**
+ * 按表单 schema 清洗并映射模型传入的字段：
+ * 1. 支持中文字段名自动映射为字段 code；
+ * 2. 过滤不在 schema 中定义的未知键（避免如给点检表塞入 expense_date 导致提交校验失败）；
+ * 3. 下拉字段（select / multiselect）自动把中文选项名映射为选项 value。
+ */
+function applyStructuredFields(
+  schema: FormSchema | null | undefined,
+  target: Record<string, unknown>,
+  extraFields: Record<string, unknown>,
+): void {
+  if (!schema?.fields?.length) {
+    Object.assign(target, extraFields);
+    return;
+  }
+  const byCode = new Map(schema.fields.map((f) => [f.code, f]));
+  const byName = new Map(schema.fields.map((f) => [f.name, f]));
+
+  const resolveOptionValue = (
+    field: { type: string; config?: Record<string, unknown> },
+    val: unknown,
+  ): unknown => {
+    const options =
+      (field.config?.options as Array<{ value?: unknown; label?: unknown }> | undefined) ?? [];
+    if (options.length === 0) return val;
+    const mapOne = (item: unknown): unknown => {
+      if (typeof item !== 'string') return item;
+      const trimmed = item.trim();
+      const exactVal = options.find((o) => o.value === trimmed);
+      if (exactVal) return exactVal.value;
+      const byLabel = options.find(
+        (o) =>
+          typeof o.label === 'string' &&
+          (o.label === trimmed || o.label.includes(trimmed) || trimmed.includes(o.label)),
+      );
+      return byLabel?.value ?? item;
+    };
+    if (field.type === 'multi_select' || Array.isArray(val)) {
+      return Array.isArray(val) ? val.map(mapOne) : [mapOne(val)];
+    }
+    return mapOne(val);
+  };
+
+  for (const [rawKey, rawVal] of Object.entries(extraFields)) {
+    if (rawVal === undefined || rawVal === null) continue;
+    const field =
+      byCode.get(rawKey) ??
+      byName.get(rawKey) ??
+      schema.fields.find((f) => f.name.includes(rawKey) || rawKey.includes(f.name));
+    if (!field) continue;
+    // 跳过自动填充的系统只读/公式字段，避免覆盖合法值
+    if (field.type === 'formula' || field.type === 'rollup') continue;
+    if (field.type === 'select' || field.type === 'multi_select') {
+      target[field.code] = resolveOptionValue(
+        field as { type: string; config?: Record<string, unknown> },
+        rawVal,
+      );
+    } else if (field.type === 'number' || field.type === 'money' || field.type === 'percent') {
+      const n = typeof rawVal === 'number' ? rawVal : Number(rawVal);
+      if (Number.isFinite(n)) target[field.code] = n;
+    } else {
+      target[field.code] = rawVal;
+    }
+  }
+}
+
 /** 保护高优先级业务操作卡片不被后续追问用的 suggestion_card 覆盖。 */
 const PRIMARY_CARD_TYPES = new Set([
   'action_draft',
@@ -475,17 +541,18 @@ export class AgentToolExecutorService {
       workOrder,
     });
 
-    // 把模型显式抽取的结构化参数回填进 data / subtables，覆盖正则抽不出的中文数字或口语字段
+    // 把模型显式抽取的结构化参数按 schema 清洗回填（映射中文字段名、下拉中文选项并过滤未知键）
     const extraFields =
       args.fields && typeof args.fields === 'object' && !Array.isArray(args.fields)
         ? (args.fields as Record<string, unknown>)
         : {};
-    const mergedData: Record<string, unknown> = { ...built.data, ...extraFields };
+    const mergedData: Record<string, unknown> = { ...built.data };
+    applyStructuredFields(schema, mergedData, extraFields);
     const mergedSubtables: Record<string, Array<Record<string, unknown>>> = { ...built.subtables };
     const fieldCodes = new Set(schema.fields.map((f) => f.code));
 
     if (typeof args.date === 'string') {
-      const dateField = ['expense_date', 'report_date', 'apply_date', 'start_date'].find((c) =>
+      const dateField = ['expense_date', 'check_date', 'report_date', 'apply_date', 'start_date'].find((c) =>
         fieldCodes.has(c),
       );
       if (dateField) mergedData[dateField] = args.date;
@@ -610,13 +677,9 @@ export class AgentToolExecutorService {
       schema = null;
     }
     const fieldCodes = new Set(schema?.fields?.map((f) => f.code) ?? []);
-    const fieldByName = new Map(schema?.fields?.map((f) => [f.name, f.code]) ?? []);
 
     if (args.fields && typeof args.fields === 'object' && !Array.isArray(args.fields)) {
-      for (const [k, v] of Object.entries(args.fields as Record<string, unknown>)) {
-        const mappedKey = fieldCodes.has(k) ? k : (fieldByName.get(k) ?? k);
-        data[mappedKey] = v;
-      }
+      applyStructuredFields(schema, data, args.fields as Record<string, unknown>);
     }
     if (typeof args.amount === 'number') {
       if (fieldCodes.has('total_amount') || 'total_amount' in data) data.total_amount = args.amount;
@@ -1550,10 +1613,22 @@ export class AgentToolExecutorService {
         typeof args.objectCode === 'string' && args.objectCode.trim()
           ? args.objectCode.trim()
           : 'office_leave';
-      const flowCode =
+      // 优先复用该单据已有的线上审批流编码，避免在同一单据下生成多条冲突审批流
+      let resolvedFlowCode =
         typeof args.flowCode === 'string' && args.flowCode.trim()
           ? args.flowCode.trim()
           : `flow_${objectCode}`;
+      try {
+        const existingFlows = await this.flow.listDefinitions(ctx.auth, false);
+        const exactMatch = existingFlows.items.find((f) => f.code === resolvedFlowCode);
+        if (!exactMatch) {
+          const sameObject = existingFlows.items.find((f) => f.objectCode === objectCode);
+          if (sameObject) resolvedFlowCode = sameObject.code;
+        }
+      } catch {
+        // 离线单测桩未提供 listDefinitions 时保持默认编码
+      }
+      const flowCode = resolvedFlowCode;
       const flowName =
         typeof args.flowName === 'string' && args.flowName.trim()
           ? args.flowName.trim()
@@ -1613,7 +1688,7 @@ export class AgentToolExecutorService {
         };
       }
 
-      const rawSteps = Array.isArray(args.flowSteps)
+      const inputSteps = Array.isArray(args.flowSteps)
         ? (args.flowSteps as Array<{
             name: string;
             type?: 'approve' | 'cc';
@@ -1621,6 +1696,22 @@ export class AgentToolExecutorService {
             roleCode?: string;
           }>)
         : [{ name: '部门主管审批', type: 'approve' as const, assigneeType: 'direct_manager' as const }];
+
+      // 若已配置条件分支，剔除主干 flowSteps 中与条件分支重复的审批人，防止其变成无条件必经节点
+      const filteredSteps =
+        branch && branch.field
+          ? inputSteps.filter((step) => {
+              const branchRole = branch.roleCode || 'general_manager';
+              const branchName = branch.approverName ?? '总经理审批';
+              if (step.roleCode && step.roleCode === branchRole) return false;
+              if (step.name && step.name === branchName) return false;
+              return true;
+            })
+          : inputSteps;
+      const rawSteps =
+        filteredSteps.length > 0
+          ? filteredSteps
+          : [{ name: '部门主管审批', type: 'approve' as const, assigneeType: 'direct_manager' as const }];
 
       for (let idx = rawSteps.length - 1; idx >= 0; idx -= 1) {
         const step = rawSteps[idx];

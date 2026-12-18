@@ -165,6 +165,32 @@ type DraftPayload = RecordDraftPayload | FlowDecisionDraftPayload;
 
 const DRAFT_TTL_MS = 15 * 60 * 1000;
 
+/** 把字段校验异常 details 提取为大白话中文提示，避免只报“记录字段校验失败”。 */
+function formatValidationDetails(details: unknown): string {
+  if (!details) return '';
+  if (Array.isArray(details)) {
+    const msgs = details
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object') {
+          const obj = item as Record<string, unknown>;
+          const msg = typeof obj.message === 'string' ? obj.message : '';
+          const field = typeof obj.field === 'string' ? obj.field : '';
+          return msg || field;
+        }
+        return '';
+      })
+      .filter(Boolean);
+    return msgs.slice(0, 4).join('；');
+  }
+  if (typeof details === 'object') {
+    const obj = details as Record<string, unknown>;
+    if (Array.isArray(obj.errors)) return formatValidationDetails(obj.errors);
+    if (typeof obj.message === 'string') return obj.message;
+  }
+  return '';
+}
+
 function localDateInTimeZone(timeZone: string, offsetDays = 0): string {
   let today: string;
   try {
@@ -675,9 +701,15 @@ export class ActionService {
       );
     } catch (error) {
       if (error instanceof AppException) {
+        const detailText = formatValidationDetails(error.details);
+        const card =
+          error.code === ERROR_CODES.VALIDATION_FAILED && draft.cardJson
+            ? ({ ...(draft.cardJson as Record<string, unknown>), type: 'action_draft' } as ActionCard)
+            : undefined;
         return this.reply(
           conversationId,
-          `提交失败：${error.message}。请补充或修正信息后再试。`,
+          `提交失败：${error.message}${detailText ? `（${detailText}）` : ''}。请补充或修正后再次回复「确认」。`,
+          card,
         );
       }
       throw error;
@@ -755,7 +787,17 @@ export class ActionService {
         record,
       };
     } catch (error) {
-      await this.drafts.markFailed(draft.id);
+      // 字段校验失败（如缺少必填项）时恢复草稿为 pending，允许用户补充字段后直接再次确认提交
+      const isRecoverableValidation =
+        error instanceof AppException && error.code === ERROR_CODES.VALIDATION_FAILED;
+      const repoWithRestore = this.drafts as AgentActionRepository & {
+        restorePending?: (id: string) => Promise<void>;
+      };
+      if (isRecoverableValidation && typeof repoWithRestore.restorePending === 'function') {
+        await repoWithRestore.restorePending(draft.id);
+      } else {
+        await this.drafts.markFailed(draft.id);
+      }
       await this.audit.tryRecord({
         tenantId: auth.tenant.id,
         userId: auth.user.id,

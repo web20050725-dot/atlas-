@@ -595,7 +595,8 @@ const CONFIG_TOOLS: ModelToolDefinition[] = [
       flowSteps: {
         type: 'array',
         items: { type: 'object' },
-        description: '按顺序排列的审批/抄送节点列表（name/type/assigneeType/roleCode）',
+        description:
+          '主干必经的审批/抄送节点列表（name/type/assigneeType/roleCode）。注意：仅满足条件才触发的审批人只写在 branchCondition 里，切勿重复放入 flowSteps！',
       },
       branchCondition: {
         type: 'object',
