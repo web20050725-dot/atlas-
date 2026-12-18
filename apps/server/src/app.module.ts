@@ -10,6 +10,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { ChannelModule } from './modules/channel/channel.module';
 import { AutomationModule } from './modules/automation/automation.module';
 import { ConfigModule } from './modules/config/config.module';
+import { CrmModule } from './modules/crm/crm.module';
 import { FileModule } from './modules/file/file.module';
 import { FlowModule } from './modules/flow/flow.module';
 import { HealthModule } from './modules/health/health.module';
@@ -92,6 +93,7 @@ import { SystemModule } from './modules/system/system.module';
     AutomationModule,
     NotificationModule,
     CollabModule,
+    CrmModule,
     PluginModule,
     LicenseModule,
     SystemModule,

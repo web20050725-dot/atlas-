@@ -57,7 +57,10 @@ function evaluateNode(
   }
 
   const actual = resolveValue(condition.field, data, context);
-  const expected = condition.value;
+  const expected =
+    typeof condition.valueField === 'string' && condition.valueField
+      ? resolveValue(condition.valueField, data, context)
+      : condition.value;
 
   switch (condition.op) {
     case 'eq':

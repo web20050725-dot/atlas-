@@ -83,6 +83,10 @@ export const inventoryQuerySchema = z
 export const pluginSettingsSchema = z
   .object({
     allowNegativeStock: z.boolean().optional(),
+    recycleDays: z.number().int().min(1).max(3650).optional(),
+    maxHold: z.number().int().min(1).max(1000).optional(),
+    autoRecycleEnabled: z.boolean().optional(),
+    followupReminderEnabled: z.boolean().optional(),
   })
   .strict();
 

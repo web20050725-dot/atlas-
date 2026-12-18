@@ -11,6 +11,7 @@ import { NotificationService } from '@atlas/server/dist/modules/notify/notificat
 import { GuideService } from '@atlas/server/dist/modules/agent/guide.service';
 import { CollabReportsService } from '@atlas/server/dist/modules/collab/collab-reports.service';
 import { CollabSchedulesService } from '@atlas/server/dist/modules/collab/collab-schedules.service';
+import { CrmService } from '@atlas/server/dist/modules/crm/crm.service';
 import { BackupService } from '@atlas/server/dist/modules/system/backup.service';
 import { BullQueueAdapter } from './bull.queue';
 import { KbWorkerAdapter } from './kb.queue';
@@ -34,6 +35,7 @@ export class WorkerRuntimeService implements OnApplicationBootstrap, OnApplicati
     @Inject(BackupService) private readonly backups: BackupService,
     @Inject(CollabReportsService) private readonly collabReports: CollabReportsService,
     @Inject(CollabSchedulesService) private readonly collabSchedules: CollabSchedulesService,
+    @Inject(CrmService) private readonly crm: CrmService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -81,6 +83,10 @@ export class WorkerRuntimeService implements OnApplicationBootstrap, OnApplicati
       if (scheduleReminders > 0) this.logger.log(`已发送 ${scheduleReminders} 条日程提醒`);
       const reportReminders = await this.collabReports.scanMissingReportReminders(new Date());
       if (reportReminders > 0) this.logger.log(`已发送 ${reportReminders} 条未交日报提醒`);
+      const recycledCustomers = await this.crm.scanPublicPoolRecycle(new Date());
+      if (recycledCustomers > 0) this.logger.log(`已自动回收 ${recycledCustomers} 个超期未跟进客户`);
+      const followupReminders = await this.crm.scanFollowupReminders(new Date());
+      if (followupReminders > 0) this.logger.log(`已发送 ${followupReminders} 条客户跟进提醒`);
       if (Date.now() - this.lastGuideScan >= 6 * 60 * 60 * 1_000) {
         const suggestions = await this.guides.scanAllTenants();
         this.lastGuideScan = Date.now();

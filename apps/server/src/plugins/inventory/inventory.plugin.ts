@@ -297,4 +297,13 @@ export const inventoryPlugin: AtlasPlugin = {
     '仓库档案、SKU 档案、入库单、出库单、盘点单、调拨单、形态转换单与库存余额/流水，支持安全库存预警与自动化出入库。',
   objects: objectSeeds,
   actions: actionSeeds,
+  roles: () => [
+    {
+      code: 'warehouse_keeper',
+      name: '仓库管理员',
+      description:
+        '库存插件默认仓库角色，可维护仓库、SKU、入库单、出库单、盘点单、调拨单与形态转换单。',
+    },
+  ],
+  defaultSettings: () => ({ allowNegativeStock: false }),
 };

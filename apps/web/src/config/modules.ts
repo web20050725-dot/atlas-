@@ -224,6 +224,27 @@ export const MODULES: readonly ModuleConfig[] = [
     ],
   },
   {
+    key: 'crm',
+    label: '轻量 CRM',
+    icon: 'Contact',
+    children: [
+      {
+        path: '/crm',
+        name: 'crm',
+        label: '客户与销售',
+        icon: 'Contact',
+        permission: 'obj:crm_lead:read',
+      },
+      {
+        path: '/crm/performance',
+        name: 'crm-performance',
+        label: '业绩看板',
+        icon: 'BarChart3',
+        permission: 'report:dashboard:read',
+      },
+    ],
+  },
+  {
     key: 'collab',
     label: '协同办公',
     icon: 'Megaphone',
@@ -285,6 +306,8 @@ export const IMPLEMENTED_PAGES: Record<string, () => Promise<PageModule>> = {
   'agent-guest-support': () => import('@/features/agent/pages/GuestSupportPage'),
   'agent-kb-eval': () => import('@/features/agent/pages/KbEvalPage'),
   inventory: () => import('@/features/inventory/pages/InventoryPage'),
+  crm: () => import('@/features/crm/pages/CrmPage'),
+  'crm-performance': () => import('@/features/crm/pages/CrmPerformancePage'),
   system: () => import('@/features/system/pages/SettingsPage'),
   'system-ops': () => import('@/features/system/pages/SystemOpsPage'),
   'system-changesets': () => import('@/features/system/pages/ChangesetPage'),

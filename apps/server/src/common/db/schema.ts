@@ -20,3 +20,4 @@ export * from './schema/inventory';
 export * from './schema/mcp';
 export * from './schema/notify-robot';
 export * from './schema/collab';
+export * from './schema/crm';

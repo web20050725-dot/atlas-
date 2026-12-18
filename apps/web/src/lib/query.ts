@@ -71,6 +71,13 @@ export const queryKeys = {
     mcpKeys: ['system', 'mcp', 'keys'] as const,
     mcpServers: ['config', 'mcp-servers'] as const,
   },
+  crm: {
+    all: ['crm'] as const,
+    summary: ['crm', 'summary'] as const,
+    publicPool: ['crm', 'public-pool'] as const,
+    performance: ['crm', 'performance'] as const,
+    records: (objectCode: string) => ['crm', 'records', objectCode] as const,
+  },
   h5: (token: string) => ['h5', token] as const,
   collab: {
     all: ['collab'] as const,

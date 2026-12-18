@@ -23,6 +23,8 @@ export interface FieldCondition {
   op: ConditionOperator;
   field: string;
   value?: unknown;
+  /** 第二个比较字段路径：存在时取该字段值替代 value，用于跨字段比较（如开票金额 > 合同金额）。 */
+  valueField?: string;
 }
 
 export type ConditionNode = LogicCondition | FieldCondition;

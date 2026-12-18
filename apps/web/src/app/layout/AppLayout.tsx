@@ -2,11 +2,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
+  BarChart3,
   Blocks,
   Bot,
   Building2,
   CalendarDays,
   Circle,
+  Contact,
   ClipboardList,
   Database,
   FileText,
@@ -76,6 +78,8 @@ const iconMap: Record<string, LucideIcon> = {
   CalendarDays,
   FolderKanban,
   Megaphone,
+  Contact,
+  BarChart3,
 };
 
 function NavIcon({ name, className }: { name: string; className?: string }) {

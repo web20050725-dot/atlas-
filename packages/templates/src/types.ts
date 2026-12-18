@@ -188,7 +188,7 @@ export interface TemplatePack {
   code: string;
   name: string;
   version: string;
-  category: 'office' | 'factory' | 'preset' | 'dashboard' | 'base';
+  category: 'office' | 'factory' | 'preset' | 'dashboard' | 'base' | 'crm' | 'hr';
   description?: string;
   params?: TemplateParam[];
   requires?: string[];

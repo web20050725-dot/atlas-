@@ -8,6 +8,7 @@ import type { Database } from '../../common/db/db';
 import { tenantPlugins } from '../../common/db/schema/inventory';
 import type { AuthContext } from '../auth/auth.types';
 import { ConfigService } from '../config/config.service';
+import { CrmService } from '../crm/crm.service';
 import { InventoryService } from './inventory.service';
 import { PluginRegistry } from './plugin.registry';
 import { PluginRepository } from './plugin.repository';
@@ -20,6 +21,7 @@ export class PluginService {
     @Inject(PluginRepository) private readonly repository: PluginRepository,
     @Inject(ConfigService) private readonly config: ConfigService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
+    @Inject(CrmService) private readonly crm: CrmService,
   ) {}
 
   async list(auth: AuthContext) {
@@ -64,29 +66,54 @@ export class PluginService {
       isPlugin: true,
       pluginCode: plugin.code,
     }));
-    if (!(await this.repository.hasRole(auth.tenant.id, 'warehouse_keeper'))) {
-      ops.push({
-        op: 'role.create',
-        code: 'warehouse_keeper',
-        name: '仓库管理员',
-        description: '库存插件默认仓库角色，可维护仓库、SKU、入库单、出库单、盘点单、调拨单与形态转换单。',
-      });
+    for (const roleCode of plugin.requiresTemplateRoles ?? []) {
+      if (!(await this.repository.hasRole(auth.tenant.id, roleCode))) {
+        throw new AppException(
+          ERROR_CODES.VALIDATION_FAILED,
+          '请先安装 CRM 业务模板 crm_sales，再安装 plugin_crm 插件',
+          409,
+        );
+      }
     }
-    ops.push({
-      op: 'role.perm.set',
-      roleCode: 'warehouse_keeper',
-      grant: plugin
-        .objects()
-        .flatMap((object) =>
-          (object.permissions ?? ['read', 'write']).map((action) => `obj:${object.code}:${action}`),
-        ),
-    });
+    const roles =
+      plugin.roles?.() ??
+      [
+        {
+          code: 'warehouse_keeper',
+          name: '仓库管理员',
+          description:
+            '库存插件默认仓库角色，可维护仓库、SKU、入库单、出库单、盘点单、调拨单与形态转换单。',
+        },
+      ];
+    const objectPermissions = plugin
+      .objects()
+      .flatMap((object) =>
+        (object.permissions ?? ['read', 'write']).map((action) => `obj:${object.code}:${action}`),
+      );
+    for (const role of roles) {
+      if (!(await this.repository.hasRole(auth.tenant.id, role.code))) {
+        ops.push({
+          op: 'role.create',
+          code: role.code,
+          name: role.name,
+          description: role.description,
+        });
+      }
+      const grant = [...new Set([...objectPermissions, ...(role.permissions ?? [])])];
+      if (grant.length > 0) {
+        ops.push({
+          op: 'role.perm.set',
+          roleCode: role.code,
+          grant,
+        });
+      }
+    }
     ops.push({
       op: 'plugin.enable',
       code: plugin.code,
       name: plugin.name,
       version: plugin.version,
-      settings: { allowNegativeStock: false },
+      settings: plugin.defaultSettings?.() ?? { allowNegativeStock: false },
     });
     const changeset = await this.config.create(
       auth,
@@ -136,15 +163,20 @@ export class PluginService {
     if (!this.registry.get(code)) {
       throw new AppException(ERROR_CODES.NOT_FOUND, '插件不存在', 404);
     }
-    if (!(await this.repository.findEnabled(auth.tenant.id, code))) {
+    const existing = await this.repository.findEnabled(auth.tenant.id, code);
+    if (!existing) {
       throw new AppException(ERROR_CODES.INV_PLUGIN_NOT_ENABLED, '插件尚未安装或启用', 409);
     }
+    const previous =
+      existing.settingsJson && typeof existing.settingsJson === 'object'
+        ? (existing.settingsJson as Record<string, unknown>)
+        : {};
     const changeset = await this.config.create(
       auth,
       {
         title: `插件设置：${code}`,
         reason: '插件设置更新必须走配置变更集，发布后生效',
-        ops: [{ op: 'plugin.settings.update', code, settings }],
+        ops: [{ op: 'plugin.settings.update', code, settings: { ...previous, ...settings } }],
       },
       'ui',
       { pluginCode: code },
@@ -169,7 +201,12 @@ export class PluginService {
     if (!rows[0]) {
       throw new AppException(ERROR_CODES.INV_PLUGIN_NOT_ENABLED, '插件尚未安装或启用', 409);
     }
-    return rows[0].settingsJson;
+    const defaults = this.registry.get(code)?.defaultSettings?.() ?? {};
+    const stored =
+      rows[0].settingsJson && typeof rows[0].settingsJson === 'object'
+        ? (rows[0].settingsJson as Record<string, unknown>)
+        : {};
+    return { ...defaults, ...stored };
   }
 
   /** 自动化 plugin.invoke 的唯一执行入口；所有动作复用库存服务的行锁与流水。 */
@@ -184,6 +221,9 @@ export class PluginService {
     }
     if (!(await this.repository.findEnabled(auth.tenant.id, pluginCode))) {
       throw new AppException(ERROR_CODES.INV_PLUGIN_NOT_ENABLED, '插件尚未安装或启用', 409);
+    }
+    if (pluginCode === 'plugin_crm') {
+      return this.crm.executeAction(auth, actionCode, input);
     }
     if (pluginCode !== 'plugin_inventory') {
       throw new AppException(

@@ -1,0 +1,589 @@
+{
+  "code": "crm_sales",
+  "name": "轻量 CRM 销售业务包",
+  "version": "1.0.0",
+  "category": "crm",
+  "description": "线索、客户公海池、联系人、商机、跟进记录、合同/订单、回款与开票申请，预置合同审批流、回款聚合、超额开票校验、数据范围与销售漏斗/业绩排行看板。",
+  "requires": ["org_office_base"],
+  "roles": [
+    {
+      "code": "sales_rep",
+      "name": "销售专员",
+      "description": "维护本人名下线索、客户、联系人、商机、跟进记录、合同、回款与开票申请；默认仅可见本人数据。"
+    },
+    {
+      "code": "sales_manager",
+      "name": "销售经理",
+      "description": "查看本部门及下级销售数据，审批合同并查看销售漏斗与部门/人员业绩排行。"
+    }
+  ],
+  "objects": [
+    {
+      "code": "crm_lead",
+      "name": "销售线索",
+      "groupName": "CRM 销售",
+      "icon": "target",
+      "schema": {
+        "titleTemplate": "{name}",
+        "primaryField": "name",
+        "serialRule": {
+          "prefix": "LD",
+          "dateFormat": "YYYYMMDD",
+          "seqDigits": 4,
+          "resetPolicy": "daily",
+          "separator": "-"
+        },
+        "fields": [
+          { "code": "name", "name": "线索名称", "type": "text", "required": true },
+          { "code": "company_name", "name": "公司名称", "type": "text" },
+          { "code": "contact_name", "name": "联系人", "type": "text" },
+          { "code": "phone", "name": "联系电话", "type": "text" },
+          { "code": "source", "name": "线索来源", "type": "select", "defaultValue": "other", "config": { "options": [ { "value": "web", "label": "官网表单" }, { "value": "phone", "label": "电话来电" }, { "value": "referral", "label": "老客户转介绍" }, { "value": "exhibition", "label": "展会活动" }, { "value": "ads", "label": "广告投放" }, { "value": "other", "label": "其他" } ] } },
+          { "code": "intent_level", "name": "意向等级", "type": "select", "defaultValue": "B", "config": { "options": [ { "value": "A", "label": "A 高意向" }, { "value": "B", "label": "B 中意向" }, { "value": "C", "label": "C 低意向" } ] } },
+          { "code": "status", "name": "线索状态", "type": "select", "defaultValue": "new", "config": { "options": [ { "value": "new", "label": "新线索" }, { "value": "following", "label": "跟进中" }, { "value": "converted", "label": "已转化" }, { "value": "invalid", "label": "无效线索" } ] } },
+          { "code": "owner", "name": "负责人", "type": "user", "config": { "defaultCurrentUser": true } },
+          { "code": "dept", "name": "所属部门", "type": "org", "config": { "defaultCurrentOrg": true } },
+          { "code": "converted_customer_id", "name": "转化客户", "type": "relation", "config": { "targetObject": "crm_customer", "displayField": "title" } },
+          { "code": "converted_at", "name": "转化时间", "type": "datetime" },
+          { "code": "remark", "name": "备注", "type": "textarea" }
+        ]
+      }
+    },
+    {
+      "code": "crm_customer",
+      "name": "客户档案",
+      "groupName": "CRM 销售",
+      "icon": "building",
+      "schema": {
+        "titleTemplate": "{name}",
+        "primaryField": "name",
+        "serialRule": {
+          "prefix": "CU",
+          "dateFormat": "YYYYMMDD",
+          "seqDigits": 4,
+          "resetPolicy": "daily",
+          "separator": "-"
+        },
+        "fields": [
+          { "code": "name", "name": "客户名称", "type": "text", "required": true },
+          { "code": "phone", "name": "联系电话", "type": "text" },
+          { "code": "tax_no", "name": "税号", "type": "text" },
+          { "code": "industry", "name": "所属行业", "type": "text" },
+          { "code": "source", "name": "客户来源", "type": "select", "defaultValue": "other", "config": { "options": [ { "value": "web", "label": "官网表单" }, { "value": "phone", "label": "电话来电" }, { "value": "referral", "label": "老客户转介绍" }, { "value": "exhibition", "label": "展会活动" }, { "value": "ads", "label": "广告投放" }, { "value": "other", "label": "其他" } ] } },
+          { "code": "pool_status", "name": "公海状态", "type": "select", "defaultValue": "private", "config": { "options": [ { "value": "private", "label": "私有客户" }, { "value": "public", "label": "公海池" } ] } },
+          { "code": "owner", "name": "负责人", "type": "user", "config": { "defaultCurrentUser": true } },
+          { "code": "dept", "name": "所属部门", "type": "org", "config": { "defaultCurrentOrg": true } },
+          { "code": "last_follow_at", "name": "最近跟进时间", "type": "datetime" },
+          { "code": "claimed_at", "name": "领取时间", "type": "datetime" },
+          { "code": "pool_entered_at", "name": "进入公海时间", "type": "datetime" },
+          { "code": "recycle_reason", "name": "回收/释放原因", "type": "text" },
+          { "code": "remark", "name": "备注", "type": "textarea" }
+        ]
+      }
+    },
+    {
+      "code": "crm_contact",
+      "name": "客户联系人",
+      "groupName": "CRM 销售",
+      "icon": "contact",
+      "schema": {
+        "titleTemplate": "{name}",
+        "primaryField": "name",
+        "serialRule": {
+          "prefix": "CT",
+          "dateFormat": "YYYYMMDD",
+          "seqDigits": 4,
+          "resetPolicy": "daily",
+          "separator": "-"
+        },
+        "fields": [
+          { "code": "name", "name": "联系人姓名", "type": "text", "required": true },
+          { "code": "customer_id", "name": "所属客户", "type": "relation", "required": true, "config": { "targetObject": "crm_customer", "displayField": "title" } },
+          { "code": "phone", "name": "联系电话", "type": "text" },
+          { "code": "title", "name": "职位", "type": "text" },
+          { "code": "email", "name": "邮箱", "type": "text" },
+          { "code": "is_primary", "name": "是否主联系人", "type": "boolean", "defaultValue": false },
+          { "code": "dept", "name": "所属部门", "type": "org", "config": { "defaultCurrentOrg": true } },
+          { "code": "remark", "name": "备注", "type": "textarea" }
+        ]
+      }
+    },
+    {
+      "code": "crm_opportunity",
+      "name": "商机",
+      "groupName": "CRM 销售",
+      "icon": "trending-up",
+      "schema": {
+        "titleTemplate": "{opportunity_name}",
+        "primaryField": "opportunity_name",
+        "serialRule": {
+          "prefix": "OP",
+          "dateFormat": "YYYYMMDD",
+          "seqDigits": 4,
+          "resetPolicy": "daily",
+          "separator": "-"
+        },
+        "fields": [
+          { "code": "opportunity_name", "name": "商机名称", "type": "text", "required": true },
+          { "code": "customer_id", "name": "客户", "type": "relation", "required": true, "config": { "targetObject": "crm_customer", "displayField": "title" } },
+          { "code": "stage", "name": "销售阶段", "type": "select", "defaultValue": "initial", "config": { "options": [ { "value": "initial", "label": "初步接触" }, { "value": "qualification", "label": "需求确认" }, { "value": "proposal", "label": "方案报价" }, { "value": "negotiation", "label": "商务谈判" }, { "value": "won", "label": "赢单" }, { "value": "lost", "label": "输单" } ] } },
+          { "code": "amount", "name": "预计金额", "type": "number", "defaultValue": 0, "config": { "precision": 2, "min": 0 } },
+          { "code": "win_probability", "name": "赢单概率(%)", "type": "number", "defaultValue": 20, "config": { "precision": 0, "min": 0, "max": 100 } },
+          { "code": "expected_close_date", "name": "预计成交日期", "type": "date" },
+          { "code": "owner", "name": "负责人", "type": "user", "config": { "defaultCurrentUser": true } },
+          { "code": "dept", "name": "所属部门", "type": "org", "config": { "defaultCurrentOrg": true } },
+          { "code": "remark", "name": "备注", "type": "textarea" }
+        ]
+      }
+    },
+    {
+      "code": "crm_followup",
+      "name": "跟进记录",
+      "groupName": "CRM 销售",
+      "icon": "message-square",
+      "schema": {
+        "titleTemplate": "{title}",
+        "primaryField": "title",
+        "serialRule": {
+          "prefix": "FU",
+          "dateFormat": "YYYYMMDD",
+          "seqDigits": 4,
+          "resetPolicy": "daily",
+          "separator": "-"
+        },
+        "fields": [
+          { "code": "title", "name": "跟进主题", "type": "text", "required": true },
+          { "code": "customer_id", "name": "客户", "type": "relation", "required": true, "config": { "targetObject": "crm_customer", "displayField": "title" } },
+          { "code": "follow_up_at", "name": "跟进时间", "type": "datetime", "config": { "defaultNow": true } },
+          { "code": "method", "name": "跟进方式", "type": "select", "defaultValue": "phone", "config": { "options": [ { "value": "phone", "label": "电话" }, { "value": "visit", "label": "拜访" }, { "value": "wechat", "label": "微信" }, { "value": "email", "label": "邮件" }, { "value": "other", "label": "其他" } ] } },
+          { "code": "content", "name": "跟进内容", "type": "textarea", "required": true },
+          { "code": "next_follow_at", "name": "下次跟进时间", "type": "datetime" },
+          { "code": "owner", "name": "跟进人", "type": "user", "config": { "defaultCurrentUser": true } },
+          { "code": "dept", "name": "所属部门", "type": "org", "config": { "defaultCurrentOrg": true } }
+        ]
+      }
+    },
+    {
+      "code": "crm_contract",
+      "name": "合同/订单",
+      "groupName": "CRM 销售",
+      "icon": "file-text",
+      "flowCode": "crm_contract_flow",
+      "schema": {
+        "titleTemplate": "{title}",
+        "primaryField": "title",
+        "serialRule": {
+          "prefix": "HT",
+          "dateFormat": "YYYYMMDD",
+          "seqDigits": 4,
+          "resetPolicy": "daily",
+          "separator": "-"
+        },
+        "fields": [
+          { "code": "title", "name": "合同名称", "type": "text", "required": true },
+          { "code": "customer_id", "name": "客户", "type": "relation", "required": true, "config": { "targetObject": "crm_customer", "displayField": "title" } },
+          { "code": "contract_type", "name": "类型", "type": "select", "defaultValue": "contract", "config": { "options": [ { "value": "contract", "label": "合同" }, { "value": "order", "label": "订单" } ] } },
+          { "code": "contract_amount", "name": "合同金额", "type": "number", "required": true, "config": { "precision": 2, "min": 0 } },
+          { "code": "paid_amount", "name": "已回款额", "type": "number", "defaultValue": 0, "config": { "precision": 2, "min": 0 } },
+          { "code": "unpaid_amount", "name": "待回款余额", "type": "number", "defaultValue": 0, "config": { "precision": 2, "min": 0 } },
+          { "code": "payment_status", "name": "回款状态", "type": "select", "defaultValue": "unpaid", "config": { "options": [ { "value": "unpaid", "label": "未回款" }, { "value": "partial", "label": "部分回款" }, { "value": "paid", "label": "已回款" } ] } },
+          { "code": "contract_status", "name": "合同状态", "type": "select", "defaultValue": "draft", "config": { "options": [ { "value": "draft", "label": "草稿" }, { "value": "effective", "label": "已生效" }, { "value": "completed", "label": "已完成" }, { "value": "terminated", "label": "已终止" } ] } },
+          { "code": "sign_date", "name": "签订日期", "type": "date", "config": { "defaultToday": true } },
+          { "code": "owner", "name": "负责人", "type": "user", "config": { "defaultCurrentUser": true } },
+          { "code": "dept", "name": "所属部门", "type": "org", "config": { "defaultCurrentOrg": true } },
+          { "code": "remark", "name": "备注", "type": "textarea" }
+        ]
+      }
+    },
+    {
+      "code": "crm_payment",
+      "name": "回款记录",
+      "groupName": "CRM 销售",
+      "icon": "wallet",
+      "schema": {
+        "titleTemplate": "回款 {title}",
+        "primaryField": "title",
+        "serialRule": {
+          "prefix": "PY",
+          "dateFormat": "YYYYMMDD",
+          "seqDigits": 4,
+          "resetPolicy": "daily",
+          "separator": "-"
+        },
+        "fields": [
+          { "code": "title", "name": "回款说明", "type": "text", "required": true },
+          { "code": "customer_id", "name": "客户", "type": "relation", "required": true, "config": { "targetObject": "crm_customer", "displayField": "title" } },
+          { "code": "contract_id", "name": "关联合同", "type": "relation", "required": true, "config": { "targetObject": "crm_contract", "displayField": "title" } },
+          { "code": "amount", "name": "回款金额", "type": "number", "required": true, "config": { "precision": 2, "min": 0 } },
+          { "code": "payment_date", "name": "回款日期", "type": "date", "config": { "defaultToday": true } },
+          { "code": "method", "name": "回款方式", "type": "select", "defaultValue": "bank", "config": { "options": [ { "value": "bank", "label": "银行转账" }, { "value": "wechat", "label": "微信" }, { "value": "alipay", "label": "支付宝" }, { "value": "cash", "label": "现金" }, { "value": "other", "label": "其他" } ] } },
+          { "code": "status", "name": "确认状态", "type": "select", "defaultValue": "confirmed", "config": { "options": [ { "value": "confirmed", "label": "已确认" }, { "value": "pending", "label": "待确认" } ] } },
+          { "code": "owner", "name": "经办人", "type": "user", "config": { "defaultCurrentUser": true } },
+          { "code": "dept", "name": "所属部门", "type": "org", "config": { "defaultCurrentOrg": true } },
+          { "code": "remark", "name": "备注", "type": "textarea" }
+        ]
+      }
+    },
+    {
+      "code": "crm_invoice",
+      "name": "开票申请",
+      "groupName": "CRM 销售",
+      "icon": "receipt",
+      "schema": {
+        "titleTemplate": "{invoice_title}",
+        "primaryField": "invoice_title",
+        "serialRule": {
+          "prefix": "INV",
+          "dateFormat": "YYYYMMDD",
+          "seqDigits": 4,
+          "resetPolicy": "daily",
+          "separator": "-"
+        },
+        "fields": [
+          { "code": "invoice_title", "name": "开票抬头", "type": "text", "required": true },
+          { "code": "customer_id", "name": "客户", "type": "relation", "required": true, "config": { "targetObject": "crm_customer", "displayField": "title" } },
+          { "code": "contract_id", "name": "关联合同", "type": "relation", "required": true, "config": { "targetObject": "crm_contract", "displayField": "title" } },
+          { "code": "contract_amount", "name": "合同金额", "type": "lookup", "config": { "relationField": "contract_id", "targetField": "contract_amount" } },
+          { "code": "invoice_amount", "name": "开票金额", "type": "number", "required": true, "config": { "precision": 2, "min": 0 } },
+          { "code": "invoice_type", "name": "发票类型", "type": "select", "defaultValue": "general", "config": { "options": [ { "value": "special", "label": "增值税专用发票" }, { "value": "general", "label": "增值税普通发票" }, { "value": "e_invoice", "label": "电子发票" } ] } },
+          { "code": "status", "name": "开票状态", "type": "select", "defaultValue": "pending", "config": { "options": [ { "value": "pending", "label": "待开票" }, { "value": "issued", "label": "已开票" }, { "value": "rejected", "label": "已驳回" } ] } },
+          { "code": "apply_date", "name": "申请日期", "type": "date", "config": { "defaultToday": true } },
+          { "code": "owner", "name": "申请人", "type": "user", "config": { "defaultCurrentUser": true } },
+          { "code": "dept", "name": "所属部门", "type": "org", "config": { "defaultCurrentOrg": true } },
+          { "code": "remark", "name": "备注", "type": "textarea" }
+        ]
+      }
+    }
+  ],
+  "flows": [
+    {
+      "code": "crm_contract_flow",
+      "name": "合同审批流",
+      "objectCode": "crm_contract",
+      "definition": {
+        "root": {
+          "id": "crm_contract_start",
+          "type": "start",
+          "name": "发起",
+          "next": {
+            "id": "crm_contract_manager",
+            "type": "approve",
+            "name": "销售经理审批",
+            "assigneeStrategy": {
+              "type": "role",
+              "roleCodes": ["sales_manager"]
+            },
+            "multiMode": "or",
+            "emptyStrategy": "skip",
+            "next": {
+              "id": "crm_contract_end",
+              "type": "end",
+              "name": "结束"
+            }
+          }
+        },
+        "settings": {
+          "allowWithdraw": true,
+          "withdrawRule": "before_first_approve",
+          "autoApproveIfSameAsStarter": false,
+          "dedupeConsecutiveApprover": true,
+          "notifyStarterOnApprove": true
+        }
+      }
+    }
+  ],
+  "automations": [
+    {
+      "code": "crm_followup_touch_customer",
+      "name": "跟进记录刷新客户最近跟进时间",
+      "triggerType": "record.created",
+      "triggerConfig": { "objectCode": "crm_followup" },
+      "actions": [
+        {
+          "type": "plugin.invoke",
+          "plugin": "plugin_crm",
+          "action": "crm.followup.touch",
+          "input": {
+            "customerId": "{{trigger.data.customer_id}}",
+            "followUpAt": "{{trigger.data.follow_up_at}}"
+          }
+        }
+      ]
+    },
+    {
+      "code": "crm_contract_approved_init",
+      "name": "合同审批通过后生效并初始化回款余额",
+      "triggerType": "flow.approved",
+      "triggerConfig": { "flowCode": "crm_contract_flow" },
+      "actions": [
+        {
+          "type": "plugin.invoke",
+          "plugin": "plugin_crm",
+          "action": "crm.contract.on_approved",
+          "input": { "contractId": "{{trigger.recordId}}" }
+        }
+      ]
+    },
+    {
+      "code": "crm_payment_aggregate_contract",
+      "name": "回款登记后聚合合同已回款额与待回款余额",
+      "triggerType": "record.created",
+      "triggerConfig": { "objectCode": "crm_payment" },
+      "actions": [
+        {
+          "type": "record.aggregate",
+          "sourceObject": "crm_payment",
+          "targetObject": "crm_contract",
+          "targetField": "paid_amount",
+          "agg": "sum",
+          "field": "amount",
+          "match": { "field": "id", "value": "{{trigger.data.contract_id}}" },
+          "filter": {
+            "contract_id": "{{trigger.data.contract_id}}",
+            "status": "confirmed"
+          }
+        },
+        {
+          "type": "plugin.invoke",
+          "plugin": "plugin_crm",
+          "action": "crm.contract.reconcile",
+          "input": { "contractId": "{{trigger.data.contract_id}}" }
+        }
+      ]
+    },
+    {
+      "code": "crm_payment_aggregate_contract_update",
+      "name": "回款变更后重算合同回款余额",
+      "triggerType": "record.updated",
+      "triggerConfig": {
+        "objectCode": "crm_payment",
+        "watchFields": ["contract_id", "amount", "status"]
+      },
+      "actions": [
+        {
+          "type": "record.aggregate",
+          "sourceObject": "crm_payment",
+          "targetObject": "crm_contract",
+          "targetField": "paid_amount",
+          "agg": "sum",
+          "field": "amount",
+          "match": { "field": "id", "value": "{{trigger.data.contract_id}}" },
+          "filter": {
+            "contract_id": "{{trigger.data.contract_id}}",
+            "status": "confirmed"
+          }
+        },
+        {
+          "type": "plugin.invoke",
+          "plugin": "plugin_crm",
+          "action": "crm.contract.reconcile",
+          "input": { "contractId": "{{trigger.data.contract_id}}" }
+        }
+      ]
+    },
+    {
+      "code": "crm_invoice_limit_create",
+      "name": "开票金额不得超过合同金额（新建）",
+      "triggerType": "record.before_create",
+      "triggerConfig": { "objectCode": "crm_invoice" },
+      "conditionAst": {
+        "op": "gt",
+        "field": "invoice_amount",
+        "valueField": "contract_amount"
+      },
+      "actions": [
+        {
+          "type": "data.validate",
+          "field": "invoice_amount",
+          "message": "开票金额不能超过合同金额"
+        }
+      ]
+    },
+    {
+      "code": "crm_invoice_limit_update",
+      "name": "开票金额不得超过合同金额（修改）",
+      "triggerType": "record.before_update",
+      "triggerConfig": { "objectCode": "crm_invoice" },
+      "conditionAst": {
+        "op": "gt",
+        "field": "invoice_amount",
+        "valueField": "contract_amount"
+      },
+      "actions": [
+        {
+          "type": "data.validate",
+          "field": "invoice_amount",
+          "message": "开票金额不能超过合同金额"
+        }
+      ]
+    }
+  ],
+  "permissions": [
+    { "roleCode": "sales_rep", "objectCode": "crm_lead", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_rep", "objectCode": "crm_customer", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_rep", "objectCode": "crm_contact", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_rep", "objectCode": "crm_opportunity", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_rep", "objectCode": "crm_followup", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_rep", "objectCode": "crm_contract", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_rep", "objectCode": "crm_payment", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_rep", "objectCode": "crm_invoice", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_manager", "objectCode": "crm_lead", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_manager", "objectCode": "crm_customer", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_manager", "objectCode": "crm_contact", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_manager", "objectCode": "crm_opportunity", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_manager", "objectCode": "crm_followup", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_manager", "objectCode": "crm_contract", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_manager", "objectCode": "crm_payment", "actions": ["read", "write", "export"] },
+    { "roleCode": "sales_manager", "objectCode": "crm_invoice", "actions": ["read", "write", "export"] },
+    { "roleCode": "manager", "objectCode": "crm_lead", "actions": ["read", "export"] },
+    { "roleCode": "manager", "objectCode": "crm_customer", "actions": ["read", "export"] },
+    { "roleCode": "manager", "objectCode": "crm_contact", "actions": ["read", "export"] },
+    { "roleCode": "manager", "objectCode": "crm_opportunity", "actions": ["read", "export"] },
+    { "roleCode": "manager", "objectCode": "crm_followup", "actions": ["read", "export"] },
+    { "roleCode": "manager", "objectCode": "crm_contract", "actions": ["read", "export"] },
+    { "roleCode": "manager", "objectCode": "crm_payment", "actions": ["read", "export"] },
+    { "roleCode": "manager", "objectCode": "crm_invoice", "actions": ["read", "export"] },
+    { "roleCode": "finance", "objectCode": "crm_customer", "actions": ["read", "export"] },
+    { "roleCode": "finance", "objectCode": "crm_contract", "actions": ["read", "export"] },
+    { "roleCode": "finance", "objectCode": "crm_payment", "actions": ["read", "export"] },
+    { "roleCode": "finance", "objectCode": "crm_invoice", "actions": ["read", "write", "export"] },
+    { "roleCode": "gm", "objectCode": "crm_lead", "actions": ["read", "export"] },
+    { "roleCode": "gm", "objectCode": "crm_customer", "actions": ["read", "export"] },
+    { "roleCode": "gm", "objectCode": "crm_contact", "actions": ["read", "export"] },
+    { "roleCode": "gm", "objectCode": "crm_opportunity", "actions": ["read", "export"] },
+    { "roleCode": "gm", "objectCode": "crm_followup", "actions": ["read", "export"] },
+    { "roleCode": "gm", "objectCode": "crm_contract", "actions": ["read", "export"] },
+    { "roleCode": "gm", "objectCode": "crm_payment", "actions": ["read", "export"] },
+    { "roleCode": "gm", "objectCode": "crm_invoice", "actions": ["read", "export"] }
+  ],
+  "dataScopes": [
+    { "roleCode": "sales_rep", "objectCode": "crm_lead", "scopeType": "self" },
+    { "roleCode": "sales_rep", "objectCode": "crm_customer", "scopeType": "self" },
+    { "roleCode": "sales_rep", "objectCode": "crm_contact", "scopeType": "self" },
+    { "roleCode": "sales_rep", "objectCode": "crm_opportunity", "scopeType": "self" },
+    { "roleCode": "sales_rep", "objectCode": "crm_followup", "scopeType": "self" },
+    { "roleCode": "sales_rep", "objectCode": "crm_contract", "scopeType": "self" },
+    { "roleCode": "sales_rep", "objectCode": "crm_payment", "scopeType": "self" },
+    { "roleCode": "sales_rep", "objectCode": "crm_invoice", "scopeType": "self" },
+    { "roleCode": "sales_manager", "objectCode": "crm_lead", "scopeType": "dept_sub" },
+    { "roleCode": "sales_manager", "objectCode": "crm_customer", "scopeType": "dept_sub" },
+    { "roleCode": "sales_manager", "objectCode": "crm_contact", "scopeType": "dept_sub" },
+    { "roleCode": "sales_manager", "objectCode": "crm_opportunity", "scopeType": "dept_sub" },
+    { "roleCode": "sales_manager", "objectCode": "crm_followup", "scopeType": "dept_sub" },
+    { "roleCode": "sales_manager", "objectCode": "crm_contract", "scopeType": "dept_sub" },
+    { "roleCode": "sales_manager", "objectCode": "crm_payment", "scopeType": "dept_sub" },
+    { "roleCode": "sales_manager", "objectCode": "crm_invoice", "scopeType": "dept_sub" },
+    { "roleCode": "manager", "objectCode": "crm_lead", "scopeType": "dept_sub" },
+    { "roleCode": "manager", "objectCode": "crm_customer", "scopeType": "dept_sub" },
+    { "roleCode": "manager", "objectCode": "crm_contact", "scopeType": "dept_sub" },
+    { "roleCode": "manager", "objectCode": "crm_opportunity", "scopeType": "dept_sub" },
+    { "roleCode": "manager", "objectCode": "crm_followup", "scopeType": "dept_sub" },
+    { "roleCode": "manager", "objectCode": "crm_contract", "scopeType": "dept_sub" },
+    { "roleCode": "manager", "objectCode": "crm_payment", "scopeType": "dept_sub" },
+    { "roleCode": "manager", "objectCode": "crm_invoice", "scopeType": "dept_sub" },
+    { "roleCode": "finance", "objectCode": "crm_customer", "scopeType": "all" },
+    { "roleCode": "finance", "objectCode": "crm_contract", "scopeType": "all" },
+    { "roleCode": "finance", "objectCode": "crm_payment", "scopeType": "all" },
+    { "roleCode": "finance", "objectCode": "crm_invoice", "scopeType": "all" },
+    { "roleCode": "gm", "objectCode": "crm_lead", "scopeType": "all" },
+    { "roleCode": "gm", "objectCode": "crm_customer", "scopeType": "all" },
+    { "roleCode": "gm", "objectCode": "crm_contact", "scopeType": "all" },
+    { "roleCode": "gm", "objectCode": "crm_opportunity", "scopeType": "all" },
+    { "roleCode": "gm", "objectCode": "crm_followup", "scopeType": "all" },
+    { "roleCode": "gm", "objectCode": "crm_contract", "scopeType": "all" },
+    { "roleCode": "gm", "objectCode": "crm_payment", "scopeType": "all" },
+    { "roleCode": "gm", "objectCode": "crm_invoice", "scopeType": "all" }
+  ],
+  "dashboards": [
+    {
+      "code": "dash_crm_sales",
+      "name": "销售漏斗与业绩排行看板",
+      "isScreen": false,
+      "roleCodes": ["sales_manager", "manager", "gm", "sales_rep"],
+      "layout": {
+        "version": 1,
+        "title": "销售漏斗与业绩排行看板",
+        "widgets": [
+          {
+            "id": "w_crm_contract_total",
+            "type": "metric",
+            "title": "已审批合同总额",
+            "span": 6,
+            "query": {
+              "objectCode": "crm_contract",
+              "metrics": [{ "op": "sum", "field": "contract_amount", "alias": "value" }],
+              "filterAst": { "op": "eq", "field": "flow_status", "value": "approved" }
+            }
+          },
+          {
+            "id": "w_crm_paid_total",
+            "type": "metric",
+            "title": "已确认回款总额",
+            "span": 6,
+            "query": {
+              "objectCode": "crm_payment",
+              "metrics": [{ "op": "sum", "field": "amount", "alias": "value" }],
+              "filterAst": { "op": "eq", "field": "status", "value": "confirmed" }
+            }
+          },
+          {
+            "id": "w_crm_funnel",
+            "type": "funnel",
+            "title": "销售漏斗（商机阶段）",
+            "span": 12,
+            "query": {
+              "objectCode": "crm_opportunity",
+              "dimensions": [{ "field": "stage", "alias": "stage" }],
+              "metrics": [
+                { "op": "count", "alias": "count" },
+                { "op": "sum", "field": "amount", "alias": "amount" }
+              ]
+            }
+          },
+          {
+            "id": "w_crm_dept_rank",
+            "type": "bar",
+            "title": "部门业绩排行（合同额/回款额）",
+            "span": 12,
+            "query": {
+              "objectCode": "crm_contract",
+              "dimensions": [{ "field": "dept", "alias": "dept" }],
+              "metrics": [
+                { "op": "sum", "field": "contract_amount", "alias": "contractAmount" },
+                { "op": "sum", "field": "paid_amount", "alias": "paidAmount" }
+              ],
+              "filterAst": { "op": "eq", "field": "flow_status", "value": "approved" }
+            }
+          },
+          {
+            "id": "w_crm_user_rank",
+            "type": "table",
+            "title": "人员业绩排行（合同数/合同额/回款额）",
+            "span": 12,
+            "query": {
+              "objectCode": "crm_contract",
+              "dimensions": [{ "field": "owner", "alias": "owner" }],
+              "metrics": [
+                { "op": "count", "alias": "contractCount" },
+                { "op": "sum", "field": "contract_amount", "alias": "contractAmount" },
+                { "op": "sum", "field": "paid_amount", "alias": "paidAmount" }
+              ],
+              "filterAst": { "op": "eq", "field": "flow_status", "value": "approved" }
+            }
+          },
+          {
+            "id": "w_crm_lead_source",
+            "type": "pie",
+            "title": "线索来源分布",
+            "span": 12,
+            "query": {
+              "objectCode": "crm_lead",
+              "dimensions": [{ "field": "source", "alias": "source" }],
+              "metrics": [{ "op": "count", "alias": "count" }]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
