@@ -123,12 +123,19 @@ function normalizeActionPendingTask(raw: unknown): PendingTaskItem | null {
           : typeof row.recordTitle === 'string'
             ? row.recordTitle
             : null,
-      recordSerialNo:
-        typeof row.code === 'string'
-          ? row.code
-          : typeof row.recordSerialNo === 'string'
-            ? row.recordSerialNo
-            : null,
+      recordSerialNo: (() => {
+        const rawSerial =
+          typeof row.code === 'string'
+            ? row.code
+            : typeof row.recordSerialNo === 'string'
+              ? row.recordSerialNo
+              : null;
+        // 过滤无数字的内部流程编码（如 office_expense_flow），避免审批回执向用户泄露研发标识
+        if (!rawSerial || (/^[a-z][a-z0-9_]*$/.test(rawSerial) && !/\d/.test(rawSerial))) {
+          return null;
+        }
+        return rawSerial;
+      })(),
     };
   }
   return null;

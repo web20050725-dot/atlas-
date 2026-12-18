@@ -32,12 +32,15 @@ export function guardAnswer(input: {
   restrictedTitles: string[];
 }): GuardResult {
   const invalidCitations: number[] = [];
-  let answer = input.answer.replace(CITATION_PATTERN, (raw, value: string) => {
-    const index = Number(value);
-    if (index >= 1 && index <= input.maxCitation) return raw;
-    invalidCitations.push(index);
-    return '';
-  });
+  // 清洗模型偶尔复述的内部提示词 XML 标签（如 <source id="1">、<untrusted_data>、<ocr>）
+  let answer = input.answer
+    .replace(/<\/?(?:source|untrusted_data|ocr)(?:\s+[^>]*)?>/gi, '')
+    .replace(CITATION_PATTERN, (raw, value: string) => {
+      const index = Number(value);
+      if (index >= 1 && index <= input.maxCitation) return raw;
+      invalidCitations.push(index);
+      return '';
+    });
 
   const redactedTitles: string[] = [];
   for (const title of input.restrictedTitles) {

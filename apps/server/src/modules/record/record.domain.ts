@@ -56,6 +56,8 @@ export function formatSerial(rule: SerialRule, sequence: number, now = new Date(
   return parts.join(rule.separator);
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function displayValue(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (Array.isArray(value)) return value.map(displayValue).filter(Boolean).join('、');
@@ -73,14 +75,36 @@ export function renderRecordTitle(
   data: FormData,
   serialNo: string | null,
   fallback: string,
+  currentUser?: { id?: string; name?: string },
 ): string {
+  const fieldMap = new Map(schema.fields.map((f) => [f.code, f]));
   const template = schema.titleTemplate?.trim();
   if (template) {
-    const rendered = template.replace(/\{([A-Za-z][A-Za-z0-9_]{0,63})\}/g, (_match, code) => {
-      if (code === 'serial_no') return serialNo ?? '';
-      return displayValue(data[code]);
-    });
-    if (rendered.trim()) return rendered.trim().slice(0, 500);
+    const rendered = template
+      .replace(/\{([A-Za-z][A-Za-z0-9_]{0,63})\}/g, (_match, code: string) => {
+        if (code === 'serial_no') return serialNo ?? '';
+        const raw = data[code];
+        const field = fieldMap.get(code);
+        if (field?.type === 'user' && typeof raw === 'string') {
+          if (currentUser?.id && raw === currentUser.id && currentUser.name) {
+            return currentUser.name;
+          }
+          if (UUID_RE.test(raw)) return '';
+        }
+        if (field?.type === 'select' && typeof raw === 'string') {
+          const options =
+            (field.config?.options as Array<{ value?: unknown; label?: unknown }> | undefined) ?? [];
+          const hit = options.find((opt) => opt.value === raw);
+          if (hit && typeof hit.label === 'string') return hit.label;
+        }
+        const text = displayValue(raw);
+        return UUID_RE.test(text) ? '' : text;
+      })
+      .replace(/\s*·\s*的/g, ' · ')
+      .replace(/\s*·\s*$/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    if (rendered) return rendered.slice(0, 500);
   }
   if (serialNo) return serialNo;
   const primary = schema.primaryField ? data[schema.primaryField] : undefined;

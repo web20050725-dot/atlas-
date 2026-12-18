@@ -193,7 +193,7 @@ export class RecordService {
               now,
             )
           : null;
-        title = renderRecordTitle(schema, prepared.data, serialNo, object.name);
+        title = renderRecordTitle(schema, prepared.data, serialNo, object.name, auth.currentUser);
         const ownerOrgId = this.resolveOwnerOrg(prepared.data, schema, iamAccess);
         await tx.insert(records).values({
           id: recordId,
@@ -301,7 +301,7 @@ export class RecordService {
     );
     await this.validatePrepared(auth, object, schema, prepared, id, runtime);
     await this.assertUnique(auth.tenant.id, objectCode, schema, prepared.data, id);
-    const title = renderRecordTitle(schema, prepared.data, row.serialNo, object.name);
+    const title = renderRecordTitle(schema, prepared.data, row.serialNo, object.name, auth.currentUser);
 
     const updated = await withTenantTransaction(
       { tenantId: auth.tenant.id, userId: auth.currentUser.id },

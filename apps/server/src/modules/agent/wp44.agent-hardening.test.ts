@@ -4,6 +4,8 @@ import { AgentToolExecutorService, type ToolExecutionContext } from './agent-too
 import { AgentToolLoopService } from './agent-tool-loop.service';
 import { buildSystemPrompt } from './agent-tools.catalog';
 import { AgentChannelService } from './agent.channel.service';
+import { guardAnswer } from './qa.guard';
+import { renderRecordTitle } from '../record/record.domain';
 
 function makeAuth(isConfigAdmin: boolean): AuthContext {
   return {
@@ -473,5 +475,32 @@ describe('智能体实战训练缺陷回归防线（BUG-01 ~ BUG-08）', () => {
     const res = await channel.handleText(makeAuth(true), '确认发布');
     expect(applyChangeset).toHaveBeenCalledWith(expect.anything(), 'cs-unified-99', true);
     expect(res.answer).toContain('v5');
+  });
+
+  it('二阶精修：QA 出站守卫剥离 <source> 等内部标签；单据标题解析用户姓名与选项中文名且不泄露 UUID', () => {
+    const guarded = guardAnswer({
+      answer: '根据 <source id="1">《考勤制度》</source> 的说明，暂无高温补贴规定 [1]。',
+      maxCitation: 1,
+      restrictedTitles: [],
+    });
+    expect(guarded.answer).not.toContain('<source');
+    expect(guarded.answer).not.toContain('</source>');
+    expect(guarded.answer).toContain('《考勤制度》');
+
+    const title = renderRecordTitle(
+      {
+        titleTemplate: '{title} · {applicant}的报销单',
+        fields: [
+          { code: 'title', name: '标题', type: 'text', required: true },
+          { code: 'applicant', name: '申请人', type: 'user', required: true },
+        ],
+      } as never,
+      { title: '打车费', applicant: '5beb5f86-43ac-41ee-8cb6-ebe7216a8aad' },
+      null,
+      '费用报销',
+      { id: '5beb5f86-43ac-41ee-8cb6-ebe7216a8aad', name: '孙小敏' },
+    );
+    expect(title).toBe('打车费 · 孙小敏的报销单');
+    expect(title).not.toContain('5beb5f86');
   });
 });
