@@ -136,7 +136,8 @@ export function validateChangeset(
     roles?.add(code);
   };
   const addFlow = (code: string, index: number): void => {
-    if (createdFlows.has(code) || flows?.has(code)) {
+    // flow.upsert 语义允许升级线上已有流程（归档旧版并递增版本号），仅拦截同一变更集内重复写入同一流程编码
+    if (createdFlows.has(code)) {
       report('CFG_DUPLICATE_CODE', `流程编码重复：${code}`, index, 'code');
     }
     createdFlows.add(code);

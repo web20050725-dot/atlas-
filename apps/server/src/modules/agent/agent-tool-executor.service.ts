@@ -339,7 +339,16 @@ export class AgentToolExecutorService {
       this.runs.recordToolCall();
       return output;
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const baseMessage = error instanceof Error ? error.message : String(error);
+      const details =
+        error && typeof error === 'object' && 'details' in error
+          ? (error as { details?: unknown }).details
+          : undefined;
+      const detailSummary =
+        details !== undefined
+          ? `：${(typeof details === 'string' ? details : JSON.stringify(details)).slice(0, 260)}`
+          : '';
+      const message = `${baseMessage}${detailSummary}`;
       ctx.executedTools.push({
         name: toolName,
         args: parsed.data as Record<string, unknown>,

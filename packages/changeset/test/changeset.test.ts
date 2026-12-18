@@ -275,6 +275,24 @@ describe('changeset validation', () => {
     expect(result.valid).toBe(false);
     expect(result.issues[0]).toMatchObject({ code: 'CFG_VALIDATION_FAILED', opIndex: 0 });
   });
+
+  it('flow.upsert 允许对线上已存在的流程编码原地升版更新', () => {
+    const result = validateChangeset(
+      {
+        ops: [
+          {
+            op: 'flow.upsert',
+            code: 'office_leave_flow',
+            name: '请假审批流 v2',
+            objectCode: 'office_leave',
+            definition: { root: { id: 'start', type: 'start' } },
+          },
+        ],
+      },
+      { objectCodes: ['office_leave'], flowCodes: ['office_leave_flow'] },
+    );
+    expect(result.valid).toBe(true);
+  });
 });
 
 describe('high risk and auto apply', () => {
