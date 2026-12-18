@@ -129,8 +129,13 @@ export const configApi = {
           group: String(row.groupName ?? row.group ?? '未分组'),
           fieldCount: Number(
             row.fieldCount ??
-              (Array.isArray(row.schema?.fields) ? row.schema.fields.length : 0) ??
-              (Array.isArray(row.fields) ? row.fields.length : 0),
+              (Array.isArray(row.schema?.fields)
+                ? row.schema.fields.length
+                : Array.isArray(row.schemaJson?.fields)
+                  ? row.schemaJson.fields.length
+                  : Array.isArray(row.fields)
+                    ? row.fields.length
+                    : 0),
           ),
           recordCount: Number(row.recordCount ?? 0),
           status: (row.archived || row.status === 'archived'
@@ -153,7 +158,9 @@ export const configApi = {
         '/meta/objects',
       );
       return asList(objects).map((row) => {
-        const schema = (row.schema ?? {}) as { fields?: Array<Record<string, unknown>> };
+        const schema = ((row.schema ?? row.schemaJson ?? {}) as {
+          fields?: Array<Record<string, unknown>>;
+        });
         const fields = Array.isArray(schema.fields)
           ? schema.fields.map((f) => ({
               code: String(f.code ?? ''),
@@ -218,11 +225,17 @@ export const configApi = {
         })),
       );
   },
-  flow(code: string): Promise<FlowDefinition> {
-    return http.get<FlowDefinition>(`/flow/defs/${code}`);
+  async flow(code: string): Promise<FlowDefinition> {
+    const res = await http.get<FlowDefinition | { definition: FlowDefinition }>(
+      `/flow/defs/${code}`,
+    );
+    return 'definition' in res && res.definition ? res.definition : (res as FlowDefinition);
   },
-  flowDraft(code: string): Promise<FlowDefinition> {
-    return http.get<FlowDefinition>(`/flow/defs/${code}`);
+  async flowDraft(code: string): Promise<FlowDefinition> {
+    const res = await http.get<FlowDefinition | { definition: FlowDefinition }>(
+      `/flow/defs/${code}`,
+    );
+    return 'definition' in res && res.definition ? res.definition : (res as FlowDefinition);
   },
   automations(): Promise<AutomationRule[]> {
     return http

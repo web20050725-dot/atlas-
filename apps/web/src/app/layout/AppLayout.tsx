@@ -117,15 +117,17 @@ export function AppLayout({ children }: AppLayoutProps) {
   const [helpOpen, setHelpOpen] = useState(false);
   const [adminMenuOpen, setAdminMenuOpen] = useState(true);
   const [agentModeOverride, setAgentModeOverride] = useState<'auto' | AgentMode>('auto');
-  useRealtimeEvents(Boolean(user));
+  const mustChangePassword = Boolean(user?.mustChangePassword);
+  useRealtimeEvents(Boolean(user) && !mustChangePassword);
   const floatingBall = useQuery({
     queryKey: queryKeys.agent.floatingBall,
     queryFn: agentApi.floatingBall,
-    enabled: Boolean(user),
+    enabled: Boolean(user) && !mustChangePassword,
     staleTime: 60_000,
   });
 
   useEffect(() => {
+    if (mustChangePassword) return;
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
@@ -134,7 +136,7 @@ export function AppLayout({ children }: AppLayoutProps) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [mustChangePassword]);
 
   const visibleModules = filterModules(MODULES, user?.permissions ?? []);
   const dailyModules = visibleModules.filter((module) => module.section === 'daily');
@@ -166,8 +168,32 @@ export function AppLayout({ children }: AppLayoutProps) {
 
   const showFloatingBall =
     Boolean(user) &&
+    !mustChangePassword &&
     Boolean(floatingBall.data) &&
     (floatingBall.data ? shouldShowFloatingBall(floatingBall.data, location.pathname) : false);
+
+  if (mustChangePassword) {
+    return (
+      <div className="flex min-h-screen flex-col bg-canvas">
+        <header className="flex h-16 shrink-0 items-center justify-between border-b border-line bg-surface px-6">
+          <div className="flex items-center gap-3">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-primary text-sm font-semibold text-primary-foreground">
+              A
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-ink">Atlas</p>
+              <p className="text-xs text-ink-3">首次登录安全校验</p>
+            </div>
+          </div>
+          <Button variant="ghost" size="sm" onClick={handleLogout}>
+            <LogOut className="h-4 w-4" />
+            退出登录
+          </Button>
+        </header>
+        <div className="flex-1">{children}</div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-canvas">

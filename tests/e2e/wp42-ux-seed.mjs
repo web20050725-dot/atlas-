@@ -23,7 +23,8 @@ const ADMIN = {
 };
 const STAFF = {
   username: process.env.WP42_STAFF_USERNAME ?? 'wp42staff',
-  password: process.env.WP42_STAFF_PASSWORD ?? 'AtlasStaff123',
+  initialPassword: process.env.WP42_STAFF_INIT_PASSWORD ?? 'AtlasStaff123',
+  password: process.env.WP42_STAFF_PASSWORD ?? 'AtlasStaff@2026!',
   name: 'WP42 体验员工',
 };
 
@@ -141,10 +142,16 @@ async function main() {
   });
 
   await ensureTemplate('org_office_base');
+  await ensureTemplate('office_travel');
+  await ensureTemplate('office_expense');
+  await ensureTemplate('office_leave');
 
-  // 准备普通员工账号（无配置管理权限），用于验证 UX-T03 / UX-T04 角色隔离
+  // 准备普通员工账号（严格绑定 staff 角色，无配置管理权限），用于验证 UX-T03 / UX-T04 角色隔离
   const rolesRes = await api('GET', '/api/v1/iam/roles');
-  const employeeRole = (rolesRes.items ?? []).find((r) => r.code === 'employee' || !r.isConfigAdmin);
+  const employeeRole =
+    (rolesRes.items ?? []).find((r) => r.code === 'staff') ??
+    (rolesRes.items ?? []).find((r) => r.code === 'employee') ??
+    (rolesRes.items ?? []).find((r) => !r.isConfigAdmin);
   const existingUsers = await api('GET', `/api/v1/org/users?q=${encodeURIComponent(STAFF.username)}`);
   const matchedStaff = (existingUsers.items ?? []).find((u) => u.username === STAFF.username);
   if (!matchedStaff) {
@@ -153,13 +160,68 @@ async function main() {
       name: STAFF.name,
       employeeNo: 'E4201',
       phone: '13900420001',
-      password: STAFF.password,
+      password: STAFF.initialPassword,
       employments: [{ orgUnitId: rootOrg.id, positionId: null, isPrimary: true }],
       ...(employeeRole ? { roleIds: [employeeRole.id] } : {}),
     });
-    log(`已创建普通员工测试账号：${STAFF.username}`);
+    log(`已创建普通员工测试账号：${STAFF.username}（角色：${employeeRole?.code ?? 'none'}）`);
   } else {
     log(`普通员工账号 ${STAFF.username} 已存在，复用`);
+  }
+
+  // 完成普通员工首次强制改密（使用独立 Cookie 罐，不干扰管理员会话）
+  {
+    const staffCookies = new Map();
+    const sReq = async (m, p, b) => {
+      const h = {};
+      if (b !== undefined) h['content-type'] = 'application/json';
+      const c = Array.from(staffCookies.entries())
+        .map(([k, v]) => `${k}=${v}`)
+        .join('; ');
+      if (c) h.cookie = c;
+      if (m !== 'GET' && staffCookies.get('atlas_csrf')) {
+        h['x-csrf-token'] = decodeURIComponent(staffCookies.get('atlas_csrf'));
+      }
+      const r = await fetch(`${API}${p}`, {
+        method: m,
+        headers: h,
+        body: b === undefined ? undefined : JSON.stringify(b),
+      });
+      for (const line of r.headers.getSetCookie?.() ?? []) {
+        const [pair] = line.split(';');
+        const idx = pair.indexOf('=');
+        if (idx > 0) staffCookies.set(pair.slice(0, idx).trim(), pair.slice(idx + 1).trim());
+      }
+      const text = await r.text();
+      return { status: r.status, json: text ? JSON.parse(text) : {} };
+    };
+    const sLogin = await sReq('POST', '/api/v1/auth/login', {
+      username: STAFF.username,
+      password: STAFF.initialPassword,
+      clientType: 'web',
+    });
+    if (sLogin.status === 200 && sLogin.json?.data?.user?.mustChangePassword) {
+      const ch = await sReq('POST', '/api/v1/auth/change-password', {
+        currentPassword: STAFF.initialPassword,
+        newPassword: STAFF.password,
+      });
+      if (ch.status >= 400) {
+        throw new Error(`普通员工首次改密失败：${ch.status} ${JSON.stringify(ch.json)}`);
+      }
+      log(`普通员工 ${STAFF.username} 已完成首次安全改密`);
+    }
+  }
+
+  // 若运行时注入了大模型环境变量，自动写入租户模型配置（严禁将密钥写入文件）
+  if (process.env.WP42_LLM_BASE_URL && process.env.WP42_LLM_MODEL) {
+    await api('PUT', '/api/v1/system/settings/model', {
+      baseUrl: process.env.WP42_LLM_BASE_URL,
+      chatModel: process.env.WP42_LLM_MODEL,
+      ...(process.env.WP42_LLM_API_KEY ? { apiKey: process.env.WP42_LLM_API_KEY } : {}),
+      timeoutMs: 30_000,
+      maxRetries: 1,
+    });
+    log(`已配置租户实时大模型：${process.env.WP42_LLM_MODEL}`);
   }
 
   // 开启访客客服用于 J07

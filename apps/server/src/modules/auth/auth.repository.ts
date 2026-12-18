@@ -494,13 +494,23 @@ export class AuthRepository {
       const permissionSeeds: Record<string, string[]> = {
         super_admin: ['*'],
         config_admin: [
+          'workspace:dashboard:read',
+          'flow:task:read',
           'org:tree:read',
+          'org:unit:read',
           'org:unit:write',
           'org:user:read',
           'org:user:write',
           'iam:role:read',
           'iam:assign:write',
           'iam:explain:read',
+          'meta:object:read',
+          'meta:form:read',
+          'flow:definition:read',
+          'template:read',
+          'automation:rule:read',
+          'ai:agent:read',
+          'system:settings:read',
           'cfg:changeset:read',
           'cfg:changeset:propose',
           'cfg:changeset:apply',
@@ -519,6 +529,8 @@ export class AuthRepository {
           'collab:doc:manage',
         ],
         manager: [
+          'workspace:dashboard:read',
+          'flow:task:read',
           'org:tree:read',
           'org:user:read',
           'iam:explain:read',
@@ -532,6 +544,8 @@ export class AuthRepository {
           'collab:doc:manage',
         ],
         team_leader: [
+          'workspace:dashboard:read',
+          'flow:task:read',
           'org:tree:read',
           'org:user:read',
           'kb:read:public',
@@ -540,7 +554,14 @@ export class AuthRepository {
           'collab:read',
           'collab:report:review',
         ],
-        staff: ['org:tree:read', 'kb:read:public', 'report:dashboard:read', 'collab:read'],
+        staff: [
+          'workspace:dashboard:read',
+          'flow:task:read',
+          'org:tree:read',
+          'kb:read:public',
+          'report:dashboard:read',
+          'collab:read',
+        ],
       };
       const permissionValues = roleRows.flatMap((role) =>
         (permissionSeeds[role.code] ?? []).map((permCode) => ({

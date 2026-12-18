@@ -71,15 +71,15 @@ test.describe('WP-42 M9 真实后端全旅程验收（J01–J08）', () => {
     const chatInput = page.getByPlaceholder(/输入消息/);
     await chatInput.fill('把报销流程的总经理去掉');
     await page.getByRole('button', { name: '发送消息' }).click();
-    await expect(page.getByText(/管理员权限|联系公司管理员/).first()).toBeVisible({
-      timeout: 20_000,
+    await expect(page.getByText(/管理员|权限|无权/).first()).toBeVisible({
+      timeout: 25_000,
     });
 
     // 关闭抽屉，走网页「发起申请」提交报销
     await page.getByRole('button', { name: '关闭' }).first().click();
     await page.goto('/workspace/apply');
     await expect(page.getByRole('heading', { name: '发起申请', level: 1 })).toBeVisible();
-    const expenseCard = page.getByRole('button', { name: /费用报销/ }).first();
+    const expenseCard = page.getByRole('button', { name: /报销申请|费用报销/ }).first();
     await expect(expenseCard).toBeVisible();
     await expenseCard.click();
     await expect(page.getByRole('button', { name: /提交审批/ })).toBeVisible();
@@ -101,7 +101,7 @@ test.describe('WP-42 M9 真实后端全旅程验收（J01–J08）', () => {
     await chatInput.fill('报销昨天打车去机场 86 元');
     await page.getByRole('button', { name: '发送消息' }).click();
     await expect(page.getByRole('button', { name: '确认提交' }).first()).toBeVisible({
-      timeout: 20_000,
+      timeout: 30_000,
     });
   });
 

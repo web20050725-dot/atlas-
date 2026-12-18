@@ -224,6 +224,23 @@ function parseAttachments(card: AgentCard): DraftAttachment[] {
     }));
 }
 
+const DRAFT_VALUE_LABELS: Record<string, string> = {
+  draft: '草稿',
+  pending: '待审批',
+  approved: '已通过',
+  rejected: '已驳回',
+  travel: '差旅',
+  office: '办公',
+  reception: '招待',
+  other: '其他',
+};
+
+function formatDraftFieldValue(value: string | number): string {
+  if (value === '') return '未填写';
+  const raw = String(value);
+  return DRAFT_VALUE_LABELS[raw.toLowerCase()] ?? raw;
+}
+
 function ActionDraftCardView({
   card,
   confirmed,
@@ -355,10 +372,10 @@ function ActionDraftCardView({
       {!editing && fields.length > 0 && (
         <div className="mt-2 grid gap-1 rounded-control border border-line/70 bg-surface/80 p-2 text-xs">
           {fields.map((field) => (
-            <div key={field.code} className="flex items-center justify-between gap-2">
-              <span className="text-ink-3">{field.label}</span>
-              <span className="font-medium text-ink">
-                {field.value === '' ? '未填写' : String(field.value)}
+            <div key={field.code} className="flex items-start justify-between gap-3">
+              <span className="shrink-0 whitespace-nowrap text-ink-3">{field.label}</span>
+              <span className="text-right font-medium text-ink break-words">
+                {formatDraftFieldValue(field.value)}
               </span>
             </div>
           ))}
