@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Download, Upload } from 'lucide-react';
+import { Download, Pencil, ShieldCheck, Upload, UserPlus } from 'lucide-react';
 import {
   DataTable,
   FormDrawer,
@@ -21,17 +21,124 @@ A0002,李静,13900139000,财务部,财务主管
 A0003,赵强,13700137000,生产部,生产经理`;
 
 export default function PeoplePage() {
+  const queryClient = useQueryClient();
   const [filters, setFilters] = useState<FilterValues>({ keyword: '', orgName: '' });
   const [query, setQuery] = useState(filters);
   const [importOpen, setImportOpen] = useState(false);
   const [csv, setCsv] = useState(sampleCsv);
   const [preview, setPreview] = useState<{ rows: number; errors: string[] } | null>(null);
 
+  // 新增员工抽屉状态
+  const [addOpen, setAddOpen] = useState(false);
+  const [addName, setAddName] = useState('');
+  const [addUsername, setAddUsername] = useState('');
+  const [addEmpNo, setAddEmpNo] = useState('');
+  const [addMobile, setAddMobile] = useState('');
+  const [addPassword, setAddPassword] = useState('Atlas@202612');
+  const [addOrgId, setAddOrgId] = useState('');
+  const [addRoleIds, setAddRoleIds] = useState<string[]>([]);
+
+  // 编辑员工与授角抽屉状态
+  const [editingPerson, setEditingPerson] = useState<Person | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editMobile, setEditMobile] = useState('');
+  const [editEmpNo, setEditEmpNo] = useState('');
+  const [editOrgId, setEditOrgId] = useState('');
+  const [editStatus, setEditStatus] = useState<'active' | 'disabled'>('active');
+  const [grantRoleId, setGrantRoleId] = useState('');
+
   const people = useQuery({
     queryKey: queryKeys.org.people(query),
     queryFn: () => orgApi.people(query),
   });
   const units = useQuery({ queryKey: queryKeys.org.units, queryFn: orgApi.units });
+  const roles = useQuery({ queryKey: queryKeys.org.roles, queryFn: orgApi.roles });
+
+  const openAddDrawer = () => {
+    setAddName('');
+    setAddUsername(`user_${Date.now().toString(36).slice(-4)}`);
+    setAddEmpNo(`A${String((people.data?.length ?? 0) + 1001)}`);
+    setAddMobile('');
+    setAddPassword('Atlas@202612');
+    setAddOrgId(units.data?.[0]?.id ?? '');
+    setAddRoleIds([]);
+    setAddOpen(true);
+  };
+
+  const openEditDrawer = (person: Person) => {
+    setEditingPerson(person);
+    setEditName(person.name);
+    setEditMobile(person.mobile === '—' ? '' : person.mobile);
+    setEditEmpNo(person.employeeNo === '—' ? '' : person.employeeNo);
+    const matchedOrg = (units.data ?? []).find((u) => u.name === person.orgUnitName);
+    setEditOrgId(matchedOrg?.id ?? units.data?.[0]?.id ?? '');
+    setEditStatus(person.status === 'ACTIVE' ? 'active' : 'disabled');
+    setGrantRoleId('');
+  };
+
+  const createUserMutation = useMutation({
+    mutationFn: () => {
+      if (!addName.trim()) throw new Error('请输入员工姓名');
+      if (!/^[A-Za-z][A-Za-z0-9_.-]{2,63}$/.test(addUsername.trim())) {
+        throw new Error('登录账号需以字母开头，至少 3 位（仅含字母、数字或下划线）');
+      }
+      if (addMobile.trim() && !/^1\d{10}$/.test(addMobile.trim())) {
+        throw new Error('手机号格式有误，请输入 11 位手机号码');
+      }
+      if (addPassword.length < 10) {
+        throw new Error('初始密码至少 10 位，确保账号安全');
+      }
+      const orgUnitId = addOrgId || units.data?.[0]?.id;
+      if (!orgUnitId) throw new Error('请先选择所属组织/部门');
+      return orgApi.createUser({
+        username: addUsername.trim(),
+        name: addName.trim(),
+        ...(addMobile.trim() ? { phone: addMobile.trim() } : {}),
+        ...(addEmpNo.trim() ? { employeeNo: addEmpNo.trim() } : {}),
+        password: addPassword,
+        employments: [{ orgUnitId, isPrimary: true }],
+        ...(addRoleIds.length > 0 ? { roleIds: addRoleIds } : {}),
+      });
+    },
+    onSuccess: () => {
+      toast.success(`已添加员工「${addName.trim()}」`);
+      setAddOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ['org', 'people'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.org.roles });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : '添加失败，请检查填写内容'),
+  });
+
+  const updateUserMutation = useMutation({
+    mutationFn: async () => {
+      if (!editingPerson) return;
+      if (!editName.trim()) throw new Error('员工姓名不能为空');
+      if (editMobile.trim() && !/^1\d{10}$/.test(editMobile.trim())) {
+        throw new Error('手机号格式有误，请输入 11 位手机号码');
+      }
+      await orgApi.updateUser(editingPerson.id, {
+        name: editName.trim(),
+        ...(editMobile.trim() ? { phone: editMobile.trim() } : {}),
+        ...(editEmpNo.trim() ? { employeeNo: editEmpNo.trim() } : {}),
+        status: editStatus,
+      });
+      if (editOrgId) {
+        await orgApi.replaceEmployments(editingPerson.id, [
+          { orgUnitId: editOrgId, isPrimary: true },
+        ]);
+      }
+      if (grantRoleId) {
+        await orgApi.grantRoleToUser(grantRoleId, editingPerson.id);
+      }
+    },
+    onSuccess: () => {
+      toast.success(`已更新「${editName.trim()}」的任职与角色信息`);
+      setEditingPerson(null);
+      void queryClient.invalidateQueries({ queryKey: ['org', 'people'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.org.roles });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : '更新失败，请稍后重试'),
+  });
 
   const columns: DataTableColumn<Person>[] = [
     {
@@ -59,6 +166,15 @@ export default function PeoplePage() {
           label={row.original.status === 'ACTIVE' ? '在职' : '停用'}
           tone={row.original.status === 'ACTIVE' ? 'success' : 'neutral'}
         />
+      ),
+    },
+    {
+      id: 'actions',
+      header: '操作',
+      cell: ({ row }) => (
+        <Button size="sm" variant="ghost" onClick={() => openEditDrawer(row.original)}>
+          <Pencil className="h-3.5 w-3.5" /> 编辑 / 授角
+        </Button>
       ),
     },
   ];
@@ -117,21 +233,24 @@ export default function PeoplePage() {
     <div className="space-y-5">
       <PageHeader
         title="人员与任职"
-        description="维护员工工号、所属部门、岗位与账号状态，工号不可重复。"
+        description="维护员工工号、所属部门、岗位与审批角色；支持单个添加授角或批量导入。"
         actions={
           <>
             <Button variant="outline" onClick={downloadTemplate}>
               <Download className="h-4 w-4" /> 下载模板
             </Button>
-            <Button onClick={() => setImportOpen(true)}>
+            <Button variant="outline" onClick={() => setImportOpen(true)}>
               <Upload className="h-4 w-4" /> 批量导入
+            </Button>
+            <Button onClick={openAddDrawer}>
+              <UserPlus className="h-4 w-4" /> 新增员工
             </Button>
           </>
         }
       />
 
       <div className="rounded-control border border-line bg-muted/40 px-4 py-3 text-xs leading-6 text-ink-2">
-        批量导入前会先检查表格格式：如存在工号重复、部门不存在或手机号格式有误，本次导入不会写入任何数据，修正后重新上传即可。
+        添加员工时可直接归属所属部门/车间并分配审批角色；批量导入前会先检查格式，修正后再提交即可。
       </div>
 
       <DataTable
@@ -184,6 +303,219 @@ export default function PeoplePage() {
         </Button>
       </div>
 
+      {/* 新增员工抽屉 */}
+      <FormDrawer
+        open={addOpen}
+        title="新增员工与分配角色"
+        description="创建员工账号、指定所属部门/车间，并一步授予审批或业务角色。"
+        onClose={() => setAddOpen(false)}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setAddOpen(false)}>
+              取消
+            </Button>
+            <Button
+              disabled={createUserMutation.isPending}
+              onClick={() => createUserMutation.mutate()}
+            >
+              {createUserMutation.isPending ? '正在保存…' : '确认添加'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <label className="block space-y-1 text-xs text-ink-2">
+            员工姓名 *
+            <input
+              aria-label="新增员工姓名"
+              value={addName}
+              onChange={(event) => setAddName(event.target.value)}
+              placeholder="例如：王明"
+              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
+            />
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block space-y-1 text-xs text-ink-2">
+              登录账号 *
+              <input
+                aria-label="新增登录账号"
+                value={addUsername}
+                onChange={(event) => setAddUsername(event.target.value)}
+                className="h-9 w-full rounded-control border border-line bg-surface px-3 font-mono text-sm text-ink"
+              />
+            </label>
+            <label className="block space-y-1 text-xs text-ink-2">
+              工号
+              <input
+                aria-label="新增工号"
+                value={addEmpNo}
+                onChange={(event) => setAddEmpNo(event.target.value)}
+                className="h-9 w-full rounded-control border border-line bg-surface px-3 font-mono text-sm text-ink"
+              />
+            </label>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block space-y-1 text-xs text-ink-2">
+              手机号
+              <input
+                aria-label="新增手机号"
+                value={addMobile}
+                onChange={(event) => setAddMobile(event.target.value)}
+                placeholder="11 位手机号"
+                className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
+              />
+            </label>
+            <label className="block space-y-1 text-xs text-ink-2">
+              初始密码（至少 10 位）*
+              <input
+                aria-label="初始密码"
+                value={addPassword}
+                onChange={(event) => setAddPassword(event.target.value)}
+                className="h-9 w-full rounded-control border border-line bg-surface px-3 font-mono text-sm text-ink"
+              />
+            </label>
+          </div>
+          <label className="block space-y-1 text-xs text-ink-2">
+            所属组织 / 车间 *
+            <select
+              aria-label="所属组织"
+              value={addOrgId}
+              onChange={(event) => setAddOrgId(event.target.value)}
+              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
+            >
+              {(units.data ?? []).map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {unit.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="space-y-1.5">
+            <p className="flex items-center gap-1 text-xs font-medium text-ink-2">
+              <ShieldCheck className="h-3.5 w-3.5 text-primary" /> 分配角色（可多选）
+            </p>
+            <div className="grid gap-1.5 sm:grid-cols-2">
+              {(roles.data ?? []).map((role) => (
+                <label
+                  key={role.id}
+                  className="flex items-center gap-2 rounded-control border border-line bg-surface px-2.5 py-2 text-xs text-ink"
+                >
+                  <input
+                    type="checkbox"
+                    checked={addRoleIds.includes(role.id)}
+                    onChange={(event) =>
+                      setAddRoleIds((prev) =>
+                        event.target.checked
+                          ? [...prev, role.id]
+                          : prev.filter((id) => id !== role.id),
+                      )
+                    }
+                  />
+                  <span className="truncate">{role.name}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
+      </FormDrawer>
+
+      {/* 编辑员工与授角抽屉 */}
+      <FormDrawer
+        open={Boolean(editingPerson)}
+        title={`编辑员工 · ${editingPerson?.name ?? ''}`}
+        description="修改基本信息、调换所属组织，或为其授予审批与业务角色。"
+        onClose={() => setEditingPerson(null)}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setEditingPerson(null)}>
+              取消
+            </Button>
+            <Button
+              disabled={updateUserMutation.isPending}
+              onClick={() => updateUserMutation.mutate()}
+            >
+              {updateUserMutation.isPending ? '正在保存…' : '保存修改'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          <label className="block space-y-1 text-xs text-ink-2">
+            姓名 *
+            <input
+              aria-label="编辑员工姓名"
+              value={editName}
+              onChange={(event) => setEditName(event.target.value)}
+              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
+            />
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block space-y-1 text-xs text-ink-2">
+              工号
+              <input
+                aria-label="编辑工号"
+                value={editEmpNo}
+                onChange={(event) => setEditEmpNo(event.target.value)}
+                className="h-9 w-full rounded-control border border-line bg-surface px-3 font-mono text-sm text-ink"
+              />
+            </label>
+            <label className="block space-y-1 text-xs text-ink-2">
+              手机号
+              <input
+                aria-label="编辑手机号"
+                value={editMobile}
+                onChange={(event) => setEditMobile(event.target.value)}
+                className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
+              />
+            </label>
+          </div>
+          <label className="block space-y-1 text-xs text-ink-2">
+            所属组织 / 车间
+            <select
+              aria-label="调整所属组织"
+              value={editOrgId}
+              onChange={(event) => setEditOrgId(event.target.value)}
+              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
+            >
+              {(units.data ?? []).map((unit) => (
+                <option key={unit.id} value={unit.id}>
+                  {unit.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block space-y-1 text-xs text-ink-2">
+            账号状态
+            <select
+              aria-label="账号状态"
+              value={editStatus}
+              onChange={(event) => setEditStatus(event.target.value as 'active' | 'disabled')}
+              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
+            >
+              <option value="active">在职（启用）</option>
+              <option value="disabled">停用</option>
+            </select>
+          </label>
+          <label className="block space-y-1 text-xs text-ink-2">
+            追加授予角色（可选）
+            <select
+              aria-label="授予角色"
+              value={grantRoleId}
+              onChange={(event) => setGrantRoleId(event.target.value)}
+              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
+            >
+              <option value="">不新增角色</option>
+              {(roles.data ?? []).map((role) => (
+                <option key={role.id} value={role.id}>
+                  {role.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </FormDrawer>
+
+      {/* 批量导入抽屉 */}
       <FormDrawer
         open={importOpen}
         title="批量导入人员"

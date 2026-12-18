@@ -106,4 +106,38 @@ export const orgApi = {
   permissionCatalog(): Promise<string[]> {
     return http.get<{ items: string[] }>('/iam/permissions/catalog').then((result) => result.items);
   },
+  createUser(input: {
+    username: string;
+    name: string;
+    phone?: string;
+    employeeNo?: string;
+    password: string;
+    employments: Array<{ orgUnitId: string; isPrimary: boolean }>;
+    roleIds?: string[];
+  }): Promise<Person> {
+    return http.post<Person>('/org/users', input);
+  },
+  updateUser(
+    id: string,
+    input: {
+      name?: string;
+      phone?: string;
+      employeeNo?: string;
+      status?: 'active' | 'disabled';
+    },
+  ): Promise<Person> {
+    return http.patch<Person>(`/org/users/${id}`, input);
+  },
+  replaceEmployments(
+    id: string,
+    employments: Array<{ orgUnitId: string; isPrimary: boolean }>,
+  ): Promise<unknown> {
+    return http.put<unknown>(`/org/users/${id}/employments`, { employments });
+  },
+  grantRoleToUser(roleId: string, userId: string): Promise<unknown> {
+    return http.post<unknown>(`/iam/roles/${roleId}/assignments`, {
+      subjectType: 'user',
+      subjectId: userId,
+    });
+  },
 };

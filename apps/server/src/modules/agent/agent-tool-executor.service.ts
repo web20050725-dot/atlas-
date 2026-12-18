@@ -1173,6 +1173,273 @@ export class AgentToolExecutorService {
           code: slugOrgCode(unitName),
           name: unitName,
           typeCode,
+          ...(typeof args.parentOrgCode === 'string' && args.parentOrgCode.trim()
+            ? { parentCode: args.parentOrgCode.trim() }
+            : {}),
+        } as unknown as AtomicOp,
+      ];
+    } else if (kind === 'field_add') {
+      const objectCode =
+        typeof args.objectCode === 'string' && args.objectCode.trim()
+          ? args.objectCode.trim()
+          : ctx.focus?.type === 'object' && typeof ctx.focus.code === 'string'
+            ? ctx.focus.code
+            : 'office_expense';
+      const fieldName = typeof args.fieldName === 'string' ? args.fieldName.trim() : '';
+      if (!fieldName) {
+        return JSON.stringify({ ok: false, error: '请说明要新增的字段名称，例如「项目编号」。' });
+      }
+      const fieldType = typeof args.fieldType === 'string' ? args.fieldType : 'text';
+      const rawCode =
+        typeof args.fieldCode === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(args.fieldCode.trim())
+          ? args.fieldCode.trim()
+          : `f_${Date.now().toString(36).slice(-5)}`;
+      const selectOptions = Array.isArray(args.selectOptions)
+        ? args.selectOptions.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        : [];
+      ops = [
+        {
+          op: 'field.add',
+          objectCode,
+          field: {
+            code: rawCode,
+            name: fieldName,
+            type: fieldType,
+            required: Boolean(args.required),
+            ...(fieldType === 'select' && selectOptions.length > 0
+              ? {
+                  config: {
+                    options: selectOptions.map((label, idx) => ({
+                      value: `opt_${idx + 1}`,
+                      label,
+                    })),
+                  },
+                }
+              : {}),
+          },
+        } as unknown as AtomicOp,
+      ];
+    } else if (kind === 'object_create') {
+      const objectName =
+        typeof args.objectName === 'string' && args.objectName.trim()
+          ? args.objectName.trim()
+          : title;
+      const objectCode =
+        typeof args.objectCode === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(args.objectCode.trim())
+          ? args.objectCode.trim()
+          : `custom_${Date.now().toString(36).slice(-6)}`;
+      const groupName =
+        typeof args.groupName === 'string' && args.groupName.trim()
+          ? args.groupName.trim()
+          : '企业办公';
+      const inputFields = Array.isArray(args.fields)
+        ? (args.fields as Array<{
+            name: string;
+            code?: string;
+            type?: string;
+            required?: boolean;
+            options?: string[];
+          }>)
+        : [];
+      const builtFields =
+        inputFields.length > 0
+          ? inputFields.map((field, idx) => {
+              const code =
+                typeof field.code === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(field.code)
+                  ? field.code
+                  : `field_${idx + 1}`;
+              const type = field.type ?? 'text';
+              return {
+                code,
+                name: field.name,
+                type,
+                required: Boolean(field.required),
+                ...(type === 'select' && Array.isArray(field.options) && field.options.length > 0
+                  ? {
+                      config: {
+                        options: field.options.map((label, optIdx) => ({
+                          value: `opt_${optIdx + 1}`,
+                          label,
+                        })),
+                      },
+                    }
+                  : {}),
+              };
+            })
+          : [
+              { code: 'title', name: '申请事由', type: 'text', required: true },
+              { code: 'remark', name: '详细说明', type: 'textarea', required: false },
+            ];
+      ops = [
+        {
+          op: 'object.create',
+          code: objectCode,
+          name: objectName,
+          groupName,
+          schema: { fields: builtFields },
+        } as unknown as AtomicOp,
+      ];
+      if (Array.isArray(args.flowSteps) && args.flowSteps.length > 0) {
+        const flowCode = `flow_${objectCode}`;
+        const endNode: Record<string, unknown> = { id: 'end', type: 'end', name: '流程结束' };
+        let tail: Record<string, unknown> = endNode;
+        const steps = args.flowSteps as Array<{
+          name: string;
+          type?: 'approve' | 'cc';
+          assigneeType?: 'direct_manager' | 'role' | 'org_leader' | 'starter_choose';
+          roleCode?: string;
+        }>;
+        for (let idx = steps.length - 1; idx >= 0; idx -= 1) {
+          const step = steps[idx];
+          if (!step) continue;
+          const strategy =
+            step.assigneeType === 'role' && step.roleCode
+              ? { type: 'role', roleCodes: [step.roleCode] }
+              : step.assigneeType === 'org_leader'
+                ? { type: 'org_leader', orgTypeCode: 'dept' }
+                : step.assigneeType === 'starter_choose'
+                  ? { type: 'starter_choose', multiple: false }
+                  : { type: 'direct_manager', level: 1 };
+          tail = {
+            id: `step_${idx + 1}`,
+            type: step.type === 'cc' ? 'cc' : 'approve',
+            name: step.name,
+            assigneeStrategy: strategy,
+            ...(step.type === 'cc' ? {} : { multiMode: 'or', emptyStrategy: 'fallback_admin' }),
+            next: tail,
+          };
+        }
+        ops.push({
+          op: 'flow.upsert',
+          code: flowCode,
+          name: `${objectName}审批流`,
+          objectCode,
+          definition: {
+            root: {
+              id: 'start',
+              type: 'start',
+              name: '提交申请',
+              allowedStarters: { mode: 'all' },
+              next: tail,
+            },
+            settings: { allowWithdraw: true, withdrawRule: 'before_first_approve' },
+          },
+        } as unknown as AtomicOp);
+      }
+    } else if (kind === 'flow_create_or_update' || kind === 'flow_rule_change') {
+      const objectCode =
+        typeof args.objectCode === 'string' && args.objectCode.trim()
+          ? args.objectCode.trim()
+          : 'office_leave';
+      const flowCode =
+        typeof args.flowCode === 'string' && args.flowCode.trim()
+          ? args.flowCode.trim()
+          : `flow_${objectCode}`;
+      const flowName =
+        typeof args.flowName === 'string' && args.flowName.trim()
+          ? args.flowName.trim()
+          : title;
+      const endNode: Record<string, unknown> = { id: 'end', type: 'end', name: '审批完成' };
+      let tail: Record<string, unknown> = endNode;
+
+      const branch = args.branchCondition as
+        | {
+            field: string;
+            op?: 'gt' | 'gte' | 'lt' | 'lte' | 'eq';
+            value: number | string;
+            branchName?: string;
+            approverName?: string;
+            roleCode?: string;
+          }
+        | undefined;
+      if (branch && branch.field) {
+        const opName = branch.op ?? 'gt';
+        const roleCode = branch.roleCode || 'general_manager';
+        tail = {
+          id: 'gw_condition',
+          type: 'condition_gateway',
+          name: '条件判断',
+          branches: [
+            {
+              id: 'br_match',
+              name: branch.branchName ?? `满足条件（${branch.field}）`,
+              priority: 1,
+              conditionAst: {
+                logic: 'and',
+                conditions: [{ field: branch.field, op: opName, value: branch.value }],
+              },
+              next: {
+                id: 'node_branch_approve',
+                type: 'approve',
+                name: branch.approverName ?? '总经理审批',
+                assigneeStrategy: { type: 'role', roleCodes: [roleCode] },
+                multiMode: 'or',
+                emptyStrategy: 'fallback_admin',
+              },
+            },
+            {
+              id: 'br_default',
+              name: '其他情况（常规流转）',
+              priority: 2,
+              isDefault: true,
+              next: {
+                id: 'node_branch_default_cc',
+                type: 'cc',
+                name: '通知发起人',
+                assigneeStrategy: { type: 'starter_self' },
+              },
+            },
+          ],
+          next: endNode,
+        };
+      }
+
+      const rawSteps = Array.isArray(args.flowSteps)
+        ? (args.flowSteps as Array<{
+            name: string;
+            type?: 'approve' | 'cc';
+            assigneeType?: 'direct_manager' | 'role' | 'org_leader' | 'starter_choose';
+            roleCode?: string;
+          }>)
+        : [{ name: '部门主管审批', type: 'approve' as const, assigneeType: 'direct_manager' as const }];
+
+      for (let idx = rawSteps.length - 1; idx >= 0; idx -= 1) {
+        const step = rawSteps[idx];
+        if (!step) continue;
+        const strategy =
+          step.assigneeType === 'role' && step.roleCode
+            ? { type: 'role', roleCodes: [step.roleCode] }
+            : step.assigneeType === 'org_leader'
+              ? { type: 'org_leader', orgTypeCode: 'dept' }
+              : step.assigneeType === 'starter_choose'
+                ? { type: 'starter_choose', multiple: false }
+                : { type: 'direct_manager', level: 1 };
+        tail = {
+          id: `node_step_${idx + 1}`,
+          type: step.type === 'cc' ? 'cc' : 'approve',
+          name: step.name,
+          assigneeStrategy: strategy,
+          ...(step.type === 'cc' ? {} : { multiMode: 'or', emptyStrategy: 'fallback_admin' }),
+          next: tail,
+        };
+      }
+
+      ops = [
+        {
+          op: 'flow.upsert',
+          code: flowCode,
+          name: flowName,
+          objectCode,
+          definition: {
+            root: {
+              id: 'start',
+              type: 'start',
+              name: '提交申请',
+              allowedStarters: { mode: 'all' },
+              next: tail,
+            },
+            settings: { allowWithdraw: true, withdrawRule: 'before_first_approve' },
+          },
         } as unknown as AtomicOp,
       ];
     } else if (kind === 'field_change') {

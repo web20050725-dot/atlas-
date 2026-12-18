@@ -259,6 +259,37 @@ export function summarizeConfigDiff(
     if (opType === 'org.unit.create') {
       const name = String(op.name ?? '新组织单元');
       rows.push({ label: '新增组织/车间', before: '无', after: name });
+    } else if (opType === 'org.unit.update') {
+      const patch = (op.patch ?? {}) as Record<string, unknown>;
+      const code = String(op.code ?? '指定组织');
+      if (typeof patch.name === 'string') {
+        rows.push({ label: `组织名称（${code}）`, before: '原名称', after: patch.name });
+      }
+      if ('leaderId' in patch) {
+        rows.push({
+          label: `组织负责人（${code}）`,
+          before: '原负责人',
+          after: patch.leaderId ? '已更新负责人' : '清空负责人',
+        });
+      }
+    } else if (opType === 'org.unit.archive') {
+      rows.push({ label: `组织状态（${String(op.code ?? '')}）`, before: '启用', after: '已停用' });
+    } else if (opType === 'object.create') {
+      const name = String(op.name ?? '新业务单据');
+      const schema = (op.schema ?? {}) as { fields?: Array<{ name?: string }> };
+      const count = Array.isArray(schema.fields) ? schema.fields.length : 0;
+      rows.push({
+        label: '新建业务单据',
+        before: '无',
+        after: count > 0 ? `${name}（含 ${count} 个字段）` : name,
+      });
+    } else if (opType === 'field.add') {
+      const field = (op.field ?? {}) as { name?: string; required?: boolean };
+      rows.push({
+        label: `新增字段「${field.name ?? '新字段'}」`,
+        before: '无',
+        after: field.required ? '必填字段' : '选填字段',
+      });
     } else if (opType === 'field.hide') {
       const fieldCode = String(op.fieldCode ?? '指定字段');
       rows.push({ label: `表单字段（${fieldCode}）`, before: '显示', after: '隐藏' });
@@ -275,6 +306,9 @@ export function summarizeConfigDiff(
       if (typeof patch.name === 'string') {
         rows.push({ label: '字段显示名称', before: fieldCode, after: patch.name });
       }
+    } else if (opType === 'flow.upsert') {
+      const flowName = String(op.name ?? fallbackTitle);
+      rows.push({ label: `审批流「${flowName}」`, before: '原审批流/未配置', after: '按新审批节点流转' });
     } else if (opType === 'flow.node.update' || opType === 'flow.def.update') {
       rows.push({ label: '审批流规则', before: '原审批流版本', after: fallbackTitle });
     } else if (opType === 'role.perm.set') {

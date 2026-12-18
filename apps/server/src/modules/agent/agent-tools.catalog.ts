@@ -180,20 +180,70 @@ export const TOOL_ARG_SCHEMAS = {
     kind: z.enum([
       'purchase_threshold',
       'field_change',
+      'field_add',
+      'object_create',
       'org_unit_create',
       'flow_rule_change',
+      'flow_create_or_update',
       'custom_ops',
     ]),
     title: z.string().min(1).max(160),
     objectCode: z.string().max(80).optional(),
+    objectName: z.string().max(80).optional(),
+    groupName: z.string().max(60).optional(),
     thresholdAmount: z.number().positive().optional(),
     restoreGeneralManager: z.boolean().optional(),
     fieldAction: z.enum(['hide', 'required', 'rename']).optional(),
     fieldName: z.string().max(80).optional(),
+    fieldCode: z.string().max(64).optional(),
+    fieldType: z
+      .enum(['text', 'textarea', 'number', 'money', 'date', 'select', 'boolean', 'file'])
+      .optional(),
+    required: z.boolean().optional(),
+    selectOptions: z.array(z.string().min(1).max(60)).max(30).optional(),
     newFieldName: z.string().max(80).optional(),
+    fields: z
+      .array(
+        z.object({
+          name: z.string().min(1).max(80),
+          code: z.string().max(64).optional(),
+          type: z
+            .enum(['text', 'textarea', 'number', 'money', 'date', 'select', 'boolean', 'file'])
+            .optional(),
+          required: z.boolean().optional(),
+          options: z.array(z.string().min(1).max(60)).max(20).optional(),
+        }),
+      )
+      .max(20)
+      .optional(),
     orgUnitName: z.string().max(80).optional(),
     orgUnitType: z.enum(['dept', 'workshop', 'line', 'team', 'warehouse', 'factory']).optional(),
+    parentOrgCode: z.string().max(64).optional(),
     flowCode: z.string().max(80).optional(),
+    flowName: z.string().max(100).optional(),
+    flowSteps: z
+      .array(
+        z.object({
+          name: z.string().min(1).max(80),
+          type: z.enum(['approve', 'cc']).optional(),
+          assigneeType: z
+            .enum(['direct_manager', 'role', 'org_leader', 'starter_choose'])
+            .optional(),
+          roleCode: z.string().max(64).optional(),
+        }),
+      )
+      .max(10)
+      .optional(),
+    branchCondition: z
+      .object({
+        field: z.string().min(1).max(64),
+        op: z.enum(['gt', 'gte', 'lt', 'lte', 'eq']).optional(),
+        value: z.union([z.number(), z.string()]),
+        branchName: z.string().min(1).max(80).optional(),
+        approverName: z.string().min(1).max(80).optional(),
+        roleCode: z.string().max(64).optional(),
+      })
+      .optional(),
     summary: z.string().max(300).optional(),
     ops: z.array(z.record(z.unknown())).max(30).optional(),
   }),
@@ -476,31 +526,59 @@ const CONFIG_TOOLS: ModelToolDefinition[] = [
   ),
   fn(
     'propose_changeset',
-    '生成配置修改草稿（待发布变更集），并经引擎校验与影响分析，绝不自动发布。支持：1）purchase_threshold 调整采购金额审批门槛（支持中文数字转数字，支持 restoreGeneralManager 处理「改掉不用总经理批」等否定语义）；2）field_change 隐藏/必填/改名表单字段（如「凭证号不要了」「发票必须传」「事由改叫用途」）；3）org_unit_create 新增部门/车间/产线/仓库（如「加一个喷涂车间」）；4）flow_rule_change 调整请假/报销等审批分支；5）custom_ops 原子变更操作。',
+    '生成配置修改草稿（待发布变更集），并经引擎校验与影响分析，绝不自动发布。支持：1）purchase_threshold 调整采购金额审批门槛（支持 restoreGeneralManager 否定语义）；2）field_change 隐藏/必填/改名已有字段；3）field_add 给表单新增字段（如「给报销单加一个项目编号必填字段」）；4）object_create 新建自定义业务单据/表单（如「新建出差申请单，含出差城市、天数、预计费用」）；5）org_unit_create 新增部门/车间/产线/仓库；6）flow_create_or_update / flow_rule_change 新建或编排多节点审批流（含条件分支如超过 3 天加总经理审批、抄送人事）；7）custom_ops 原子变更操作。',
     {
       kind: {
         type: 'string',
         enum: [
           'purchase_threshold',
           'field_change',
+          'field_add',
+          'object_create',
           'org_unit_create',
           'flow_rule_change',
+          'flow_create_or_update',
           'custom_ops',
         ],
       },
       title: { type: 'string', description: '易懂的中文修改标题' },
       objectCode: { type: 'string', description: '业务单据编码，如 office_expense、office_purchase_req、office_leave' },
+      objectName: { type: 'string', description: '新建单据中文名，如 出差申请' },
+      groupName: { type: 'string', description: '单据分组，如 企业办公、财务管理、生产制造' },
       thresholdAmount: { type: 'number', description: '审批金额门槛数字（例如 5000、10000、3000）' },
       restoreGeneralManager: { type: 'boolean', description: '当用户要求取消「免总经理批」规则时设为 true' },
       fieldAction: { type: 'string', enum: ['hide', 'required', 'rename'] },
-      fieldName: { type: 'string', description: '字段中文名，如 付款凭证号、发票、事由' },
+      fieldName: { type: 'string', description: '字段中文名，如 付款凭证号、项目编号' },
+      fieldCode: { type: 'string', description: '可选字段英文编码（省略则自动生成）' },
+      fieldType: {
+        type: 'string',
+        enum: ['text', 'textarea', 'number', 'money', 'date', 'select', 'boolean', 'file'],
+      },
+      required: { type: 'boolean', description: '新增字段是否必填' },
+      selectOptions: { type: 'array', items: { type: 'string' }, description: '下拉字段选项列表' },
       newFieldName: { type: 'string', description: '改名后的字段新中文名，如 用途' },
+      fields: {
+        type: 'array',
+        items: { type: 'object' },
+        description: '新建单据时的初始字段清单（name/type/required/options）',
+      },
       orgUnitName: { type: 'string', description: '新建部门/车间名称，如 喷涂车间' },
       orgUnitType: {
         type: 'string',
         enum: ['dept', 'workshop', 'line', 'team', 'warehouse', 'factory'],
       },
+      parentOrgCode: { type: 'string', description: '可选上级组织编码' },
       flowCode: { type: 'string', description: '流程编码，如 flow_purchase、flow_leave' },
+      flowName: { type: 'string', description: '审批流中文名，如 请假审批流' },
+      flowSteps: {
+        type: 'array',
+        items: { type: 'object' },
+        description: '按顺序排列的审批/抄送节点列表（name/type/assigneeType/roleCode）',
+      },
+      branchCondition: {
+        type: 'object',
+        description: '可选条件分支，如 { field: "days", op: "gt", value: 3, approverName: "总经理审批", roleCode: "general_manager" }',
+      },
       summary: { type: 'string', description: '修改说明' },
       ops: { type: 'array', items: { type: 'object' }, description: '可选底层变更集原子操作' },
     },
@@ -606,7 +684,8 @@ export function buildSystemPrompt(input: {
     '   - 「今天厂里一共做了多少」「这个月报销花了多少钱」→ query_report。',
     '   - 配置管理员说「买东西少于五千别找老板批」「5000以内经理批就行」「一万以下别让总经理批」→ propose_changeset(purchase_threshold, thresholdAmount=5000/10000)。若含「改掉不用总经理批」等否定意思，注意区分方向并设置 restoreGeneralManager=true。',
     '   - 配置管理员说「报销单凭证号不要了/不要显示」「发票必须传」「事由改叫用途」→ propose_changeset(field_change)。',
-    '   - 配置管理员说「加一个喷涂车间」→ propose_changeset(org_unit_create)；「请假超过3天要老板批」→ propose_changeset(flow_rule_change)。',
+    '   - 配置管理员说「给报销单加一个项目编号必填字段」→ propose_changeset(field_add)；说「新建一个出差申请单，含出差城市、天数、预计费用」→ propose_changeset(object_create)。',
+    '   - 配置管理员说「加一个喷涂车间」→ propose_changeset(org_unit_create)；「请假超过3天要老板批」「给请假配审批流：先主管批，超3天给总经理批」→ propose_changeset(flow_create_or_update)。',
     '   - 配置管理员说「恢复成原来的样子」「撤销刚才的修改」「还是按以前的来吧」「回到上一个版本」「不要了，取消」→ prepare_rollback。',
     '   - 管理员说「审批太慢了」「报销表太复杂」「怎么老驳回」→ 先调 get_usage_stats 用数据诊断；说「刚装好先干啥」「不知道下一步干嘛」「还缺什么」→ 调 get_guide_map。',
     '2. 高风险审批零误触发（红线）：',

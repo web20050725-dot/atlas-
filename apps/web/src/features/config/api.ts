@@ -140,15 +140,67 @@ export const configApi = {
         })),
       );
   },
-  forms(): Promise<FormDefinition[]> {
-    // 服务端当前未实现表单列表接口，返回空数组，让页面走空态而不是 404
-    return http
-      .get<FormDefinition[] | { items: FormDefinition[] }>('/meta/forms')
-      .then((result) => asList(result))
-      .catch(() => [] as FormDefinition[]);
+  async forms(): Promise<FormDefinition[]> {
+    try {
+      const result = await http.get<FormDefinition[] | { items: FormDefinition[] }>('/meta/forms');
+      const list = asList(result);
+      if (list.length > 0) return list;
+    } catch {
+      // 真实后端由 /meta/objects 承载表单元数据，自动回退读取
+    }
+    try {
+      const objects = await http.get<{ items: Array<Record<string, unknown>> } | Array<Record<string, unknown>>>(
+        '/meta/objects',
+      );
+      return asList(objects).map((row) => {
+        const schema = (row.schema ?? {}) as { fields?: Array<Record<string, unknown>> };
+        const fields = Array.isArray(schema.fields)
+          ? schema.fields.map((f) => ({
+              code: String(f.code ?? ''),
+              name: String(f.name ?? ''),
+              type: String(f.type ?? 'text') as FormDefinition['fields'][number]['type'],
+              required: Boolean(f.required),
+            }))
+          : [];
+        return {
+          code: String(row.code ?? ''),
+          name: String(row.name ?? row.code ?? ''),
+          version: Number(row.version ?? 1),
+          updatedAt: String(row.updatedAt ?? row.createdAt ?? ''),
+          fields,
+        };
+      });
+    } catch {
+      return [];
+    }
   },
-  form(code: string): Promise<{ definition: FormDefinition; schema: FormSchema }> {
-    return http.get<{ definition: FormDefinition; schema: FormSchema }>(`/meta/forms/${code}`);
+  async form(code: string): Promise<{ definition: FormDefinition; schema: FormSchema }> {
+    try {
+      return await http.get<{ definition: FormDefinition; schema: FormSchema }>(`/meta/forms/${code}`);
+    } catch {
+      const obj = await http.get<{
+        code: string;
+        name: string;
+        version?: number;
+        updatedAt?: string;
+        schema: FormSchema;
+      }>(`/meta/objects/${code}`);
+      return {
+        definition: {
+          code: obj.code,
+          name: obj.name,
+          version: obj.version ?? 1,
+          updatedAt: obj.updatedAt ?? '',
+          fields: (obj.schema?.fields ?? []).map((f) => ({
+            code: f.code,
+            name: f.name,
+            type: f.type as FormDefinition['fields'][number]['type'],
+            required: Boolean(f.required),
+          })),
+        },
+        schema: obj.schema,
+      };
+    }
   },
   flows(): Promise<FlowSummary[]> {
     return http

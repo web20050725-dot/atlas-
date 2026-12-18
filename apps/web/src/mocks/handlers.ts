@@ -135,6 +135,184 @@ const mockChangesets: MockRawChangeset[] = changesets.map((item, idx) => ({
   targetVersion: item.status === 'APPROVED' ? mockConfigVersion : null,
 }));
 
+const mockOrgUnits = orgUnits.map((u) => ({ ...u }));
+const mockPeople = people.map((p) => ({ ...p, roleNames: [...p.roleNames] }));
+const mockRoles = roles.map((r) => ({ ...r, permissions: [...r.permissions] }));
+const mockMetaObjects = metaObjects.map((o) => ({ ...o }));
+const mockForms = forms.map((f) => ({ ...f, fields: f.fields.map((fld) => ({ ...fld })) }));
+const mockFlows = flows.map((f) => ({ ...f }));
+const mockCustomSchemas = new Map<string, FormSchema>();
+const mockCustomFlowDefs = new Map<string, FlowDefinition>();
+
+function getLiveSchema(code: string): FormSchema {
+  const saved = mockCustomSchemas.get(code);
+  if (saved) return JSON.parse(JSON.stringify(saved)) as FormSchema;
+  const base = forms.some((f) => f.code === code) ? schemaFor(code) : workspaceSchemaFor(code);
+  return JSON.parse(JSON.stringify(base)) as FormSchema;
+}
+
+function getLiveFlowDef(code: string): FlowDefinition {
+  const saved = mockCustomFlowDefs.get(code);
+  if (saved) return JSON.parse(JSON.stringify(saved)) as FlowDefinition;
+  const base = code === 'expense_approval' ? reimbursementFlowDraft : flowFor(code);
+  return JSON.parse(JSON.stringify(base)) as FlowDefinition;
+}
+
+function applyMockAtomicOps(ops: Array<Record<string, unknown>>): void {
+  for (const op of ops) {
+    const opName = String(op.op ?? '');
+    if (opName === 'org.unit.create') {
+      const parent = op.parentCode
+        ? mockOrgUnits.find((u) => u.code === String(op.parentCode))
+        : null;
+      const leader = op.leaderId ? mockPeople.find((p) => p.id === String(op.leaderId)) : null;
+      mockOrgUnits.push({
+        id: `org-${Date.now().toString(36)}-${mockOrgUnits.length + 1}`,
+        parentId: parent?.id ?? mockOrgUnits[0]?.id ?? null,
+        code: String(op.code ?? `unit_${Date.now().toString(36)}`),
+        name: String(op.name ?? '新组织'),
+        type: String(op.typeCode ?? 'dept') as (typeof orgUnits)[number]['type'],
+        leaderName: leader?.name,
+        headcount: 0,
+        status: 'ACTIVE',
+      });
+    } else if (opName === 'org.unit.update') {
+      const target = mockOrgUnits.find((u) => u.code === String(op.code));
+      const patch = (op.patch ?? {}) as { name?: string; leaderId?: string | null };
+      if (target) {
+        if (typeof patch.name === 'string' && patch.name.trim()) target.name = patch.name.trim();
+        if (patch.leaderId) {
+          const leader = mockPeople.find((p) => p.id === patch.leaderId);
+          if (leader) target.leaderName = leader.name;
+        }
+      }
+    } else if (opName === 'org.unit.archive') {
+      const target = mockOrgUnits.find((u) => u.code === String(op.code));
+      if (target) target.status = 'INACTIVE';
+    } else if (opName === 'object.create') {
+      const code = String(op.code ?? `obj_${Date.now().toString(36)}`);
+      const name = String(op.name ?? code);
+      const schema = (op.schema ?? {
+        fields: [{ code: 'title', name: '标题', type: 'text', required: true }],
+      }) as FormSchema;
+      if (!mockMetaObjects.some((o) => o.code === code)) {
+        mockMetaObjects.unshift({
+          id: `obj-${Date.now().toString(36)}`,
+          code,
+          name,
+          group: String(op.groupName ?? '企业办公'),
+          fieldCount: schema.fields.length,
+          recordCount: 0,
+          status: 'ACTIVE',
+          updatedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+        });
+      }
+      mockCustomSchemas.set(code, schema);
+      if (!mockForms.some((f) => f.code === code)) {
+        mockForms.unshift({
+          code,
+          name: `${name}表单`,
+          version: 1,
+          updatedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+          fields: schema.fields.map((f) => ({
+            code: f.code,
+            name: f.name,
+            type: f.type as (typeof forms)[number]['fields'][number]['type'],
+            required: Boolean(f.required),
+          })),
+        });
+      }
+    } else if (opName === 'field.add') {
+      const objectCode = String(op.objectCode ?? '');
+      const field = op.field as FormSchema['fields'][number] | undefined;
+      if (objectCode && field) {
+        const schema = getLiveSchema(objectCode);
+        if (!schema.fields.some((f) => f.code === field.code)) {
+          schema.fields.push(field);
+        }
+        if (schema.layout?.groups?.[0] && !schema.layout.groups[0].items.includes(field.code)) {
+          schema.layout.groups[0].items.push(field.code);
+        }
+        mockCustomSchemas.set(objectCode, schema);
+        const obj = mockMetaObjects.find((o) => o.code === objectCode);
+        if (obj) obj.fieldCount = schema.fields.filter((f) => !f.hidden).length;
+        const formDef = mockForms.find((f) => f.code === objectCode);
+        if (formDef) {
+          formDef.version += 1;
+          formDef.fields = schema.fields
+            .filter((f) => !f.hidden)
+            .map((f) => ({
+              code: f.code,
+              name: f.name,
+              type: f.type as (typeof forms)[number]['fields'][number]['type'],
+              required: Boolean(f.required),
+            }));
+        }
+      }
+    } else if (opName === 'field.update') {
+      const objectCode = String(op.objectCode ?? '');
+      const fieldCode = String(op.fieldCode ?? '');
+      const patch = (op.patch ?? {}) as Partial<FormSchema['fields'][number]>;
+      if (objectCode && fieldCode) {
+        const schema = getLiveSchema(objectCode);
+        schema.fields = schema.fields.map((f) =>
+          f.code === fieldCode ? { ...f, ...patch } : f,
+        );
+        mockCustomSchemas.set(objectCode, schema);
+      }
+    } else if (opName === 'field.hide') {
+      const objectCode = String(op.objectCode ?? '');
+      const fieldCode = String(op.fieldCode ?? '');
+      if (objectCode && fieldCode) {
+        const schema = getLiveSchema(objectCode);
+        schema.fields = schema.fields.map((f) =>
+          f.code === fieldCode ? { ...f, hidden: true } : f,
+        );
+        if (schema.layout?.groups?.[0]) {
+          schema.layout.groups[0].items = schema.layout.groups[0].items.filter(
+            (c) => c !== fieldCode,
+          );
+        }
+        mockCustomSchemas.set(objectCode, schema);
+      }
+    } else if (opName === 'layout.update') {
+      const objectCode = String(op.objectCode ?? '');
+      const layout = op.layout as FormSchema['layout'] | undefined;
+      if (objectCode && layout) {
+        const schema = getLiveSchema(objectCode);
+        schema.layout = layout;
+        mockCustomSchemas.set(objectCode, schema);
+      }
+    } else if (opName === 'flow.upsert') {
+      const code = String(op.code ?? '');
+      const name = String(op.name ?? code);
+      const objectCode = String(op.objectCode ?? 'expense_reimbursement');
+      const definition = op.definition as FlowDefinition | undefined;
+      if (code && definition) {
+        mockCustomFlowDefs.set(code, definition);
+        const existing = mockFlows.find((f) => f.code === code);
+        if (existing) {
+          existing.name = name;
+          existing.version += 1;
+          existing.status = 'ACTIVE';
+          existing.updatedAt = new Date().toISOString().slice(0, 16).replace('T', ' ');
+        } else {
+          mockFlows.unshift({
+            id: `flow-${Date.now().toString(36)}`,
+            code,
+            name,
+            objectCode,
+            version: 1,
+            status: 'ACTIVE',
+            runningCount: 0,
+            updatedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+          });
+        }
+      }
+    }
+  }
+}
+
 const mockNotifications = [
   {
     id: 'noti-1',
@@ -469,14 +647,14 @@ export const handlers = [
   http.get('/api/v1/org/units', async () => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
-    return ok(orgUnits);
+    return ok(mockOrgUnits);
   }),
 
   http.get('/api/v1/org/tree', async () => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
     return ok({
-      items: orgUnits.map((unit) => ({
+      items: mockOrgUnits.map((unit) => ({
         ...unit,
         typeCode: unit.type,
         status: unit.status === 'ACTIVE' ? 'active' : 'inactive',
@@ -490,7 +668,7 @@ export const handlers = [
     const url = new URL(request.url);
     const keyword = (url.searchParams.get('keyword') ?? '').toLowerCase();
     const status = (url.searchParams.get('status') ?? '').toUpperCase();
-    const filtered = people
+    const filtered = mockPeople
       .filter(
         (person) =>
           (!status || person.status === status) &&
@@ -514,11 +692,86 @@ export const handlers = [
     return ok({ items: filtered });
   }),
 
+  http.post('/api/v1/org/users', async ({ request }) => {
+    await delay(140);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const body = (await request.json()) as {
+      username: string;
+      name: string;
+      phone?: string;
+      employeeNo?: string;
+      employments?: Array<{ orgUnitId: string }>;
+      roleIds?: string[];
+    };
+    const orgId = body.employments?.[0]?.orgUnitId;
+    const orgUnit = mockOrgUnits.find((u) => u.id === orgId) ?? mockOrgUnits[0];
+    const assignedRoles = mockRoles.filter((r) => (body.roleIds ?? []).includes(r.id));
+    for (const r of assignedRoles) r.memberCount += 1;
+    if (orgUnit) orgUnit.headcount += 1;
+    const created = {
+      id: `user-${Date.now().toString(36)}`,
+      employeeNo: body.employeeNo || `A${1000 + mockPeople.length + 1}`,
+      name: body.name,
+      mobile: body.phone || '—',
+      orgUnitName: orgUnit?.name ?? '总部',
+      positionName: assignedRoles[0]?.name ?? '员工',
+      roleNames: assignedRoles.map((r) => r.name),
+      status: 'ACTIVE' as const,
+      isPrimary: true,
+    };
+    mockPeople.unshift(created);
+    return ok(created, 201);
+  }),
+
+  http.patch('/api/v1/org/users/:id', async ({ params, request }) => {
+    await delay(120);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const target = mockPeople.find((p) => p.id === params.id);
+    if (!target) {
+      return HttpResponse.json({ error: { code: 'NOT_FOUND', message: '员工不存在' } }, { status: 404 });
+    }
+    const body = (await request.json()) as {
+      name?: string;
+      phone?: string;
+      employeeNo?: string;
+      status?: 'active' | 'disabled';
+    };
+    if (body.name) target.name = body.name;
+    if (body.phone !== undefined) target.mobile = body.phone || '—';
+    if (body.employeeNo !== undefined) target.employeeNo = body.employeeNo || '—';
+    if (body.status) target.status = body.status === 'active' ? 'ACTIVE' : 'INACTIVE';
+    return ok(target);
+  }),
+
+  http.put('/api/v1/org/users/:id/employments', async ({ params, request }) => {
+    await delay(120);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const target = mockPeople.find((p) => p.id === params.id);
+    const body = (await request.json()) as { employments?: Array<{ orgUnitId: string }> };
+    const orgUnit = mockOrgUnits.find((u) => u.id === body.employments?.[0]?.orgUnitId);
+    if (target && orgUnit) target.orgUnitName = orgUnit.name;
+    return ok({ ok: true });
+  }),
+
+  http.post('/api/v1/iam/roles/:id/assignments', async ({ params, request }) => {
+    await delay(120);
+    if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
+    const role = mockRoles.find((r) => r.id === params.id);
+    const body = (await request.json()) as { subjectId?: string };
+    const person = mockPeople.find((p) => p.id === body.subjectId);
+    if (role) role.memberCount += 1;
+    if (role && person && !person.roleNames.includes(role.name)) {
+      person.roleNames.push(role.name);
+      person.positionName = role.name;
+    }
+    return ok({ ok: true });
+  }),
+
   http.get('/api/v1/iam/roles', async () => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
     return ok({
-      items: roles.map((role) => ({
+      items: mockRoles.map((role) => ({
         id: role.id,
         code: role.code,
         name: role.name,
@@ -535,7 +788,7 @@ export const handlers = [
   http.get('/api/v1/iam/roles/:id', async ({ params }) => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
-    const role = roles.find((item) => item.id === params.id) ?? roles[0];
+    const role = mockRoles.find((item) => item.id === params.id) ?? mockRoles[0];
     if (!role) {
       return HttpResponse.json(
         { error: { code: 'NOT_FOUND', message: '角色不存在' } },
@@ -564,7 +817,7 @@ export const handlers = [
   http.get('/api/v1/iam/permissions/catalog', async () => {
     await delay(80);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
-    const catalog = Array.from(new Set(roles.flatMap((item) => item.permissions)));
+    const catalog = Array.from(new Set(mockRoles.flatMap((item) => item.permissions)));
     return ok({ items: catalog });
   }),
 
@@ -572,7 +825,7 @@ export const handlers = [
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
     return ok({
-      items: metaObjects.map((obj) => ({
+      items: mockMetaObjects.map((obj) => ({
         ...obj,
         groupName: obj.group,
         permissions: { read: true, create: true, update: true },
@@ -584,12 +837,12 @@ export const handlers = [
     await delay(80);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
     const code = String(params.code);
-    const obj = metaObjects.find((item) => item.code === code) ?? metaObjects[0];
+    const obj = mockMetaObjects.find((item) => item.code === code) ?? mockMetaObjects[0];
     return ok({
       code: obj?.code ?? code,
       name: obj?.name ?? code,
       groupName: obj?.group ?? '常用单据',
-      schema: workspaceSchemaFor(code),
+      schema: getLiveSchema(code),
       permissions: { read: true, create: true, update: true },
     });
   }),
@@ -687,27 +940,28 @@ export const handlers = [
   http.get('/api/v1/meta/forms', async () => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
-    return ok(forms);
+    return ok(mockForms);
   }),
 
   http.get('/api/v1/meta/forms/:code', async ({ params }) => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
-    const definition = forms.find((item) => item.code === params.code) ?? forms[0];
-    return ok({ definition, schema: schemaFor(String(params.code)) });
+    const code = String(params.code);
+    const definition = mockForms.find((item) => item.code === code) ?? mockForms[0];
+    return ok({ definition, schema: getLiveSchema(code) });
   }),
 
   http.get('/api/v1/flow/definitions', async () => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
-    return ok(flows);
+    return ok(mockFlows);
   }),
 
   http.get('/api/v1/flow/defs', async () => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
     return ok({
-      items: flows.map((item) => ({
+      items: mockFlows.map((item) => ({
         ...item,
         status: item.status === 'ACTIVE' ? 'published' : 'draft',
       })),
@@ -717,23 +971,19 @@ export const handlers = [
   http.get('/api/v1/flow/definitions/:code/draft', async ({ params }) => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
-    return ok(
-      params.code === 'expense_approval' ? reimbursementFlowDraft : flowFor(String(params.code)),
-    );
+    return ok(getLiveFlowDef(String(params.code)));
   }),
 
   http.get('/api/v1/flow/definitions/:code', async ({ params }) => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
-    return ok(flowFor(String(params.code)));
+    return ok(getLiveFlowDef(String(params.code)));
   }),
 
   http.get('/api/v1/flow/defs/:code', async ({ params }) => {
     await delay(100);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
-    return ok(
-      params.code === 'expense_approval' ? reimbursementFlowDraft : flowFor(String(params.code)),
-    );
+    return ok(getLiveFlowDef(String(params.code)));
   }),
 
   http.get('/api/v1/automation/rules', async () => {
@@ -817,6 +1067,7 @@ export const handlers = [
     mockConfigVersion += 1;
     const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
     if (target) {
+      applyMockAtomicOps(target.opsJson);
       target.status = 'applied';
       target.appliedAt = now;
       target.targetVersion = mockConfigVersion;
@@ -913,6 +1164,7 @@ export const handlers = [
       if (/确认发布/.test(content)) {
         const latestDraftCs = mockChangesets.find((item) => item.status === 'draft');
         if (latestDraftCs) {
+          applyMockAtomicOps(latestDraftCs.opsJson);
           mockConfigVersion += 1;
           latestDraftCs.status = 'applied';
           latestDraftCs.appliedAt = new Date().toISOString().slice(0, 16).replace('T', ' ');
@@ -974,6 +1226,97 @@ export const handlers = [
           usage: null,
           degraded: false,
           guardHits: emptyGuard,
+        });
+      }
+      if (/加一个.*(车间|部门|产线|班组|仓库)|新增.*(车间|部门|产线|班组|仓库)/.test(content)) {
+        const match = /(?:加一个|新增一个|新增|加个)\s*[「『"“]?([^「『」』"”\s，,。]+(?:车间|部门|产线|班组|仓库))/.exec(
+          content,
+        );
+        const unitName = match?.[1] ?? '喷涂车间';
+        const typeCode = /车间/.test(unitName) ? 'workshop' : /产线/.test(unitName) ? 'line' : 'dept';
+        const csId = `c-${Date.now().toString().slice(-4)}`;
+        const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+        const title = `新增组织「${unitName}」`;
+        mockChangesets.unshift({
+          id: csId,
+          title,
+          source: 'agent',
+          status: 'draft',
+          opsJson: [{ op: 'org.unit.create', code: `org_${Date.now().toString(36).slice(-4)}`, name: unitName, typeCode }],
+          createdByName: demoUser.name,
+          createdAt: now,
+          appliedAt: null,
+          impactJson: { summary: title },
+          baseVersion: mockConfigVersion,
+          targetVersion: null,
+        });
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer: `已生成待发布修改「${title}」，确认发布后将立即出现在组织架构树中。`,
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+          card: {
+            type: 'config_changeset',
+            changesetId: csId,
+            title,
+            source: 'agent',
+            changes: [{ label: '新增组织/车间', before: '无', after: unitName }],
+            impact: { affectedRecords: 0, runningFlows: 0, affectedUsers: 0, warnings: [] },
+          },
+        });
+      }
+      if (/加一个.*字段|新增.*字段/.test(content)) {
+        const match = /(?:加一个|新增一个|新增|加个)\s*[「『"“]?([^「『」』"”\s，,。必填选填文本数字日期]+?)[」』"”]?(?:必填|选填|文本|数字|日期)*字段/.exec(
+          content,
+        );
+        const fieldName = match?.[1] ?? '项目编号';
+        const required = /必填/.test(content);
+        const csId = `c-${Date.now().toString().slice(-4)}`;
+        const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+        const title = `费用报销单：新增字段「${fieldName}」`;
+        mockChangesets.unshift({
+          id: csId,
+          title,
+          source: 'agent',
+          status: 'draft',
+          opsJson: [
+            {
+              op: 'field.add',
+              objectCode: 'expense_reimbursement',
+              field: {
+                code: `f_${Date.now().toString(36).slice(-4)}`,
+                name: fieldName,
+                type: 'text',
+                required,
+              },
+            },
+          ],
+          createdByName: demoUser.name,
+          createdAt: now,
+          appliedAt: null,
+          impactJson: { summary: title },
+          baseVersion: mockConfigVersion,
+          targetVersion: null,
+        });
+        return ok({
+          messageId: `m-${Date.now()}`,
+          answer: `已生成待发布修改「${title}」，确认发布后员工在「发起申请」填写报销单时就会看到该字段。`,
+          citations: [],
+          usage: null,
+          degraded: false,
+          guardHits: emptyGuard,
+          card: {
+            type: 'config_changeset',
+            changesetId: csId,
+            title,
+            source: 'agent',
+            changes: [
+              { label: `新增字段「${fieldName}」`, before: '无', after: required ? '必填文本' : '选填文本' },
+            ],
+            impact: { affectedRecords: 0, runningFlows: 0, affectedUsers: 18, warnings: [] },
+          },
         });
       }
       if (/采购|总经理|老板|字段|隐藏|必填|改名/.test(content)) {
