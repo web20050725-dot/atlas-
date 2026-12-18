@@ -18,3 +18,5 @@ export * from './schema/report';
 export * from './schema/channel';
 export * from './schema/inventory';
 export * from './schema/mcp';
+export * from './schema/notify-robot';
+export * from './schema/collab';

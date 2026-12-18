@@ -223,6 +223,48 @@ export const MODULES: readonly ModuleConfig[] = [
       },
     ],
   },
+  {
+    key: 'collab',
+    label: '协同办公',
+    icon: 'Megaphone',
+    children: [
+      {
+        path: '/collab/announcements',
+        name: 'collab-announcements',
+        label: '公告',
+        icon: 'Megaphone',
+        permission: 'collab:read',
+      },
+      {
+        path: '/collab/reports',
+        name: 'collab-reports',
+        label: '汇报',
+        icon: 'ClipboardList',
+        permission: 'collab:read',
+      },
+      {
+        path: '/collab/schedules',
+        name: 'collab-schedules',
+        label: '日程',
+        icon: 'CalendarDays',
+        permission: 'collab:read',
+      },
+      {
+        path: '/collab/projects',
+        name: 'collab-projects',
+        label: '轻量项目',
+        icon: 'FolderKanban',
+        permission: 'collab:read',
+      },
+      {
+        path: '/collab/docs',
+        name: 'collab-docs',
+        label: '文档库',
+        icon: 'FileText',
+        permission: 'collab:read',
+      },
+    ],
+  },
 ];
 
 /** 已实现页面映射；未登记的菜单自动降级为 PlaceholderPage。 */
@@ -248,6 +290,11 @@ export const IMPLEMENTED_PAGES: Record<string, () => Promise<PageModule>> = {
   'system-changesets': () => import('@/features/system/pages/ChangesetPage'),
   'system-channels': () => import('@/features/system/pages/ChannelsPage'),
   'system-mcp': () => import('@/features/system/pages/McpGatewayPage'),
+  'collab-announcements': () => import('@/features/collab/pages/AnnouncementsPage'),
+  'collab-reports': () => import('@/features/collab/pages/ReportsPage'),
+  'collab-schedules': () => import('@/features/collab/pages/SchedulePage'),
+  'collab-projects': () => import('@/features/collab/pages/ProjectsPage'),
+  'collab-docs': () => import('@/features/collab/pages/DocsPage'),
 };
 
 export function getAllNavItems(): readonly NavItemConfig[] {

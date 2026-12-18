@@ -72,4 +72,29 @@ export const queryKeys = {
     mcpServers: ['config', 'mcp-servers'] as const,
   },
   h5: (token: string) => ['h5', token] as const,
+  collab: {
+    all: ['collab'] as const,
+    announcements: (params: Record<string, unknown> = {}) =>
+      ['collab', 'announcements', params] as const,
+    announcement: (id: string) => ['collab', 'announcements', 'detail', id] as const,
+    announcementReceipts: (id: string) => ['collab', 'announcements', 'reads', id] as const,
+    reportTemplates: ['collab', 'report-templates'] as const,
+    reports: (params: Record<string, unknown> = {}) => ['collab', 'reports', params] as const,
+    report: (id: string) => ['collab', 'reports', 'detail', id] as const,
+    missingReports: (params: Record<string, unknown> = {}) =>
+      ['collab', 'reports', 'missing', params] as const,
+    schedules: (params: Record<string, unknown> = {}) => ['collab', 'schedules', params] as const,
+    schedule: (id: string) => ['collab', 'schedules', 'detail', id] as const,
+    projects: ['collab', 'projects'] as const,
+    project: (id: string) => ['collab', 'projects', 'detail', id] as const,
+    timeline: (id: string) => ['collab', 'projects', 'timeline', id] as const,
+    task: (id: string) => ['collab', 'tasks', id] as const,
+    docTree: ['collab', 'docs', 'tree'] as const,
+    documents: (params: Record<string, unknown> = {}) =>
+      ['collab', 'docs', 'documents', params] as const,
+    document: (id: string) => ['collab', 'docs', 'document', id] as const,
+    documentPreview: (id: string, version?: number) =>
+      ['collab', 'docs', 'preview', id, version ?? 0] as const,
+    documentVersions: (id: string) => ['collab', 'docs', 'versions', id] as const,
+  },
 } as const;

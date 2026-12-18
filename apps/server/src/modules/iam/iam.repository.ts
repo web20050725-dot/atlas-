@@ -75,6 +75,11 @@ const BUILTIN_PERMISSIONS = [
   'mcp:key:write',
   'mcp:server:read',
   'mcp:server:write',
+  'collab:read',
+  'collab:announcement:manage',
+  'collab:report:review',
+  'collab:project:manage',
+  'collab:doc:manage',
 ];
 
 const SCOPE_RANK: Record<DataScopeType, number> = {

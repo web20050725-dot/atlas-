@@ -9,6 +9,8 @@ import { AutomationService } from '@atlas/server/dist/modules/automation/automat
 import { OutboxDispatcher } from '@atlas/server/dist/modules/automation/outbox.dispatcher';
 import { NotificationService } from '@atlas/server/dist/modules/notify/notification.service';
 import { GuideService } from '@atlas/server/dist/modules/agent/guide.service';
+import { CollabReportsService } from '@atlas/server/dist/modules/collab/collab-reports.service';
+import { CollabSchedulesService } from '@atlas/server/dist/modules/collab/collab-schedules.service';
 import { BackupService } from '@atlas/server/dist/modules/system/backup.service';
 import { BullQueueAdapter } from './bull.queue';
 import { KbWorkerAdapter } from './kb.queue';
@@ -30,6 +32,8 @@ export class WorkerRuntimeService implements OnApplicationBootstrap, OnApplicati
     @Inject(BullQueueAdapter) private readonly queue: BullQueueAdapter,
     @Inject(KbWorkerAdapter) private readonly kbQueue: KbWorkerAdapter,
     @Inject(BackupService) private readonly backups: BackupService,
+    @Inject(CollabReportsService) private readonly collabReports: CollabReportsService,
+    @Inject(CollabSchedulesService) private readonly collabSchedules: CollabSchedulesService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -73,6 +77,10 @@ export class WorkerRuntimeService implements OnApplicationBootstrap, OnApplicati
       if (delivered > 0) this.logger.log(`已处理 ${delivered} 条到期通知投递`);
       const backups = await this.backups.runDue(new Date());
       if (backups > 0) this.logger.log(`已生成 ${backups} 份自动备份`);
+      const scheduleReminders = await this.collabSchedules.scanScheduleReminders(new Date());
+      if (scheduleReminders > 0) this.logger.log(`已发送 ${scheduleReminders} 条日程提醒`);
+      const reportReminders = await this.collabReports.scanMissingReportReminders(new Date());
+      if (reportReminders > 0) this.logger.log(`已发送 ${reportReminders} 条未交日报提醒`);
       if (Date.now() - this.lastGuideScan >= 6 * 60 * 60 * 1_000) {
         const suggestions = await this.guides.scanAllTenants();
         this.lastGuideScan = Date.now();

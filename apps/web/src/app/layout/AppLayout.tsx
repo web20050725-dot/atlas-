@@ -5,11 +5,14 @@ import {
   Blocks,
   Bot,
   Building2,
+  CalendarDays,
   Circle,
   ClipboardList,
   Database,
   FileText,
   FlaskConical,
+  FolderKanban,
+  Megaphone,
   GitBranch,
   Headphones,
   History,
@@ -70,6 +73,9 @@ const iconMap: Record<string, LucideIcon> = {
   Warehouse,
   Zap,
   Circle,
+  CalendarDays,
+  FolderKanban,
+  Megaphone,
 };
 
 function NavIcon({ name, className }: { name: string; className?: string }) {

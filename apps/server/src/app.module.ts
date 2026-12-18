@@ -4,6 +4,7 @@ import { env } from './common/config/env';
 import { DatabaseModule } from './common/db/database.module';
 import { SecurityModule } from './common/security/security.module';
 import { AuditModule } from './modules/audit/audit.module';
+import { CollabModule } from './modules/collab/collab.module';
 import { AgentModule } from './modules/agent/agent.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { ChannelModule } from './modules/channel/channel.module';
@@ -90,6 +91,7 @@ import { SystemModule } from './modules/system/system.module';
     TemplateModule,
     AutomationModule,
     NotificationModule,
+    CollabModule,
     PluginModule,
     LicenseModule,
     SystemModule,

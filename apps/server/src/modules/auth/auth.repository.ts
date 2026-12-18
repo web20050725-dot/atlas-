@@ -512,6 +512,11 @@ export class AuthRepository {
           'mcp:key:write',
           'mcp:server:read',
           'mcp:server:write',
+          'collab:read',
+          'collab:announcement:manage',
+          'collab:report:review',
+          'collab:project:manage',
+          'collab:doc:manage',
         ],
         manager: [
           'org:tree:read',
@@ -520,6 +525,11 @@ export class AuthRepository {
           'report:dashboard:read',
           'kb:read:public',
           'kb:read:production',
+          'collab:read',
+          'collab:announcement:manage',
+          'collab:report:review',
+          'collab:project:manage',
+          'collab:doc:manage',
         ],
         team_leader: [
           'org:tree:read',
@@ -527,8 +537,10 @@ export class AuthRepository {
           'kb:read:public',
           'kb:read:production',
           'report:dashboard:read',
+          'collab:read',
+          'collab:report:review',
         ],
-        staff: ['org:tree:read', 'kb:read:public', 'report:dashboard:read'],
+        staff: ['org:tree:read', 'kb:read:public', 'report:dashboard:read', 'collab:read'],
       };
       const permissionValues = roleRows.flatMap((role) =>
         (permissionSeeds[role.code] ?? []).map((permCode) => ({

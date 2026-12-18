@@ -13,6 +13,7 @@ import H5TaskPage from '@/features/workspace/pages/H5TaskPage';
 import TaskDetailPage from '@/features/workspace/pages/TaskDetailPage';
 import GuestSupportPublicPage from '@/features/agent/pages/GuestSupportPublicPage';
 import PublicFormPage from '@/features/public-form/PublicFormPage';
+import PublicDocSharePage from '@/features/collab/pages/PublicDocSharePage';
 import { MODULES } from '@/config/modules';
 
 const moduleRoutes: RouteObject[] = MODULES.flatMap((module) =>
@@ -37,6 +38,7 @@ const routes: RouteObject[] = [
   { path: '/h5/:token', element: <H5TaskPage /> },
   { path: '/guest-support/:shareKey', element: <GuestSupportPublicPage /> },
   { path: '/public-form/:shareKey', element: <PublicFormPage /> },
+  { path: '/public/doc-share/:token', element: <PublicDocSharePage /> },
   {
     path: '/',
     element: (
