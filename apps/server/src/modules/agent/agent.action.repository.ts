@@ -101,6 +101,26 @@ export class AgentActionRepository {
       .where(eq(agentActionDrafts.id, id));
   }
 
+  async markCancelled(
+    id: string,
+    tenantId: string,
+    userId: string,
+  ): Promise<AgentActionDraftRow | null> {
+    const rows = await this.db
+      .update(agentActionDrafts)
+      .set({ status: 'cancelled', usedAt: new Date() })
+      .where(
+        and(
+          eq(agentActionDrafts.id, id),
+          eq(agentActionDrafts.tenantId, tenantId),
+          eq(agentActionDrafts.userId, userId),
+          eq(agentActionDrafts.status, 'pending'),
+        ),
+      )
+      .returning();
+    return rows[0] ?? null;
+  }
+
   async updatePayload(
     id: string,
     tenantId: string,

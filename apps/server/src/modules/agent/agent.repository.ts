@@ -109,6 +109,17 @@ export class AgentRepository {
       .limit(limit);
   }
 
+  /** 按时间倒序取最近 N 条消息后再恢复正序，避免长会话截断停留在远古历史。 */
+  async listRecentMessages(conversationId: string, limit = 20): Promise<AgentMessageRow[]> {
+    const rows = await this.db
+      .select()
+      .from(agentMessages)
+      .where(eq(agentMessages.conversationId, conversationId))
+      .orderBy(desc(agentMessages.createdAt))
+      .limit(limit);
+    return rows.reverse();
+  }
+
   /** 微信快捷数字回复只针对最近一条带卡片的助手消息，避免误用历史卡片。 */
   async latestAssistantMessage(conversationId: string): Promise<AgentMessageRow | null> {
     const rows = await this.db

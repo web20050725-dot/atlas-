@@ -59,12 +59,84 @@ export interface ToolExecutionContext {
   executedTools: Array<{ name: string; args: Record<string, unknown>; ok: boolean }>;
 }
 
-interface PendingTaskRow {
-  task: { id: string; nodeName: string };
-  instance: { objectCode: string };
+interface NormalizedPendingTask {
+  id: string;
+  nodeName: string;
+  objectCode: string;
   recordTitle: string | null;
   recordSerialNo: string | null;
 }
+
+/** 兼容 FlowService.listTasks 扁平视图与单元测试嵌套结构。 */
+function normalizePendingTask(raw: unknown): NormalizedPendingTask | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const row = raw as Record<string, unknown>;
+  if (row.task && typeof row.task === 'object') {
+    const task = row.task as Record<string, unknown>;
+    const instance = (row.instance && typeof row.instance === 'object'
+      ? row.instance
+      : {}) as Record<string, unknown>;
+    if (typeof task.id !== 'string' || !task.id) return null;
+    return {
+      id: task.id,
+      nodeName: typeof task.nodeName === 'string' ? task.nodeName : '当前审批节点',
+      objectCode: typeof instance.objectCode === 'string' ? instance.objectCode : '',
+      recordTitle: typeof row.recordTitle === 'string' ? row.recordTitle : null,
+      recordSerialNo: typeof row.recordSerialNo === 'string' ? row.recordSerialNo : null,
+    };
+  }
+  if (typeof row.id === 'string' && row.id) {
+    return {
+      id: row.id,
+      nodeName:
+        typeof row.currentNode === 'string'
+          ? row.currentNode
+          : typeof row.nodeName === 'string'
+            ? row.nodeName
+            : '当前审批节点',
+      objectCode: typeof row.objectCode === 'string' ? row.objectCode : '',
+      recordTitle:
+        typeof row.title === 'string'
+          ? row.title
+          : typeof row.recordTitle === 'string'
+            ? row.recordTitle
+            : null,
+      recordSerialNo:
+        typeof row.code === 'string'
+          ? row.code
+          : typeof row.recordSerialNo === 'string'
+            ? row.recordSerialNo
+            : null,
+    };
+  }
+  return null;
+}
+
+function slugRoleCode(name: string): string {
+  let hash = 0;
+  for (const ch of name) {
+    hash = (hash * 31 + ch.charCodeAt(0)) % 999_983;
+  }
+  return `role_${hash.toString(36)}_${Date.now().toString(36).slice(-4)}`;
+}
+
+function shiftDateString(dateStr: string, offsetDays: number): string {
+  const base = Date.parse(`${dateStr.slice(0, 10)}T00:00:00Z`);
+  if (!Number.isFinite(base)) return dateStr.slice(0, 10);
+  return new Date(base + offsetDays * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** 保护高优先级业务操作卡片不被后续追问用的 suggestion_card 覆盖。 */
+const PRIMARY_CARD_TYPES = new Set([
+  'action_draft',
+  'config_changeset',
+  'config_guide_map',
+  'chart',
+  'record_choices',
+  'config_templates',
+  'external_tool_draft',
+  'external_tool_result',
+]);
 
 function wrapUntrusted(data: unknown): string {
   const serialized = typeof data === 'string' ? data : JSON.stringify(data);
@@ -226,6 +298,8 @@ export class AgentToolExecutorService {
         return this.runCreateRecordDraft(ctx, args);
       case 'update_record_draft':
         return this.runUpdateRecordDraft(ctx, args);
+      case 'cancel_record_draft':
+        return this.runCancelRecordDraft(ctx, args);
       case 'search_records':
         return this.runSearchRecords(ctx, args);
       case 'get_record_detail':
@@ -516,23 +590,6 @@ export class AgentToolExecutorService {
     const subtables = {
       ...((payload.subtables as Record<string, Array<Record<string, unknown>>>) ?? {}),
     };
-    if (args.fields && typeof args.fields === 'object' && !Array.isArray(args.fields)) {
-      Object.assign(data, args.fields);
-    }
-    if (typeof args.amount === 'number') {
-      if ('total_amount' in data) data.total_amount = args.amount;
-      if ('amount' in data || !('total_amount' in data)) data.amount = args.amount;
-      if (subtables.expense_lines?.[0]) {
-        subtables.expense_lines[0] = { ...subtables.expense_lines[0], amount: args.amount };
-      }
-    }
-    if (typeof args.days === 'number') data.days = args.days;
-    if (typeof args.goodQty === 'number') data.good_qty = args.goodQty;
-    if (typeof args.defectQty === 'number') data.defect_qty = args.defectQty;
-    if (typeof args.defectReason === 'string') data.defect_reason = args.defectReason;
-    if (typeof args.summary === 'string') data.reason = args.summary;
-    if (typeof args.date === 'string') data.expense_date = args.date;
-
     const prevCard = (pending.cardJson ?? {}) as Record<string, unknown>;
     const objectName = String(prevCard.objectName ?? payload.objectName ?? '业务单据');
     const attachments = Array.isArray(payload.attachments)
@@ -545,6 +602,75 @@ export class AgentToolExecutorService {
     } catch {
       schema = null;
     }
+    const fieldCodes = new Set(schema?.fields?.map((f) => f.code) ?? []);
+    const fieldByName = new Map(schema?.fields?.map((f) => [f.name, f.code]) ?? []);
+
+    if (args.fields && typeof args.fields === 'object' && !Array.isArray(args.fields)) {
+      for (const [k, v] of Object.entries(args.fields as Record<string, unknown>)) {
+        const mappedKey = fieldCodes.has(k) ? k : (fieldByName.get(k) ?? k);
+        data[mappedKey] = v;
+      }
+    }
+    if (typeof args.amount === 'number') {
+      if (fieldCodes.has('total_amount') || 'total_amount' in data) data.total_amount = args.amount;
+      if (fieldCodes.has('amount') || 'amount' in data || !('total_amount' in data)) {
+        data.amount = args.amount;
+      }
+      if (subtables.expense_lines?.[0]) {
+        subtables.expense_lines[0] = { ...subtables.expense_lines[0], amount: args.amount };
+      }
+    }
+    // 处理日期更新：优先适配带 start_at/end_at 的请假/出差类单据，再动态匹配常规日期字段
+    const effectiveDays =
+      typeof args.days === 'number' && args.days > 0
+        ? args.days
+        : Number.isFinite(Number(data.days)) && Number(data.days) > 0
+          ? Number(data.days)
+          : undefined;
+    if (typeof args.date === 'string' && args.date.trim()) {
+      const dateVal = args.date.trim();
+      const dateOnly = dateVal.slice(0, 10);
+      if (fieldCodes.has('start_at') || 'start_at' in data) {
+        data.start_at = dateVal.includes('T') ? dateVal : `${dateOnly}T09:00:00+08:00`;
+        if (fieldCodes.has('end_at') || 'end_at' in data) {
+          const spanDays = Math.max(1, Math.round(effectiveDays ?? 1));
+          const endDate = shiftDateString(dateOnly, spanDays - 1);
+          data.end_at = `${endDate}T09:00:00+08:00`;
+        }
+      } else {
+        const targetDateField =
+          (['expense_date', 'report_date', 'start_date', 'apply_date'] as const).find(
+            (c) => fieldCodes.has(c) || c in data,
+          ) ?? 'expense_date';
+        data[targetDateField] = dateOnly;
+      }
+    }
+    if (typeof args.days === 'number' && args.days > 0) {
+      data.days = args.days;
+      if (
+        (fieldCodes.has('start_at') || 'start_at' in data) &&
+        (fieldCodes.has('end_at') || 'end_at' in data)
+      ) {
+        const startStr =
+          typeof data.start_at === 'string' && data.start_at.length >= 10
+            ? data.start_at.slice(0, 10)
+            : localDateOffset(ctx.auth.tenant.timezone || 'Asia/Shanghai', 0);
+        const spanDays = Math.max(1, Math.round(args.days));
+        const endDate = shiftDateString(startStr, spanDays - 1);
+        data.end_at = `${endDate}T09:00:00+08:00`;
+      }
+    }
+    if (typeof args.goodQty === 'number') data.good_qty = args.goodQty;
+    if (typeof args.defectQty === 'number') data.defect_qty = args.defectQty;
+    if (typeof args.defectReason === 'string') data.defect_reason = args.defectReason;
+    if (typeof args.summary === 'string') {
+      const reasonKey =
+        (['reason', 'purpose', 'title', 'remark', 'description'] as const).find(
+          (c) => fieldCodes.has(c) || c in data,
+        ) ?? 'reason';
+      data[reasonKey] = args.summary;
+    }
+
     const editableFields = buildDraftEditableFields(schema, data);
     const missingFields = computeDraftMissingFields(schema, data);
     const summary = buildDraftSummary(objectName, editableFields, attachments);
@@ -564,7 +690,57 @@ export class AgentToolExecutorService {
       expiresAt,
     });
     ctx.card = nextCard;
-    return JSON.stringify({ ok: true, draftId: pending.id, summary: nextCard.summary });
+    return JSON.stringify({
+      ok: true,
+      draftId: pending.id,
+      summary: nextCard.summary,
+      fields: editableFields,
+    });
+  }
+
+  private async runCancelRecordDraft(
+    ctx: ToolExecutionContext,
+    args: Record<string, unknown>,
+  ): Promise<string> {
+    const pending = await this.drafts.latestPending(
+      ctx.auth.tenant.id,
+      ctx.auth.user.id,
+      ctx.conversationId,
+    );
+    if (!pending) {
+      return JSON.stringify({
+        ok: true,
+        cancelled: false,
+        message: '当前对话里没有待确认的草稿需要取消。',
+      });
+    }
+    const repoWithCancel = this.drafts as AgentActionRepository & {
+      markCancelled?: (id: string, tenantId: string, userId: string) => Promise<unknown>;
+    };
+    if (typeof repoWithCancel.markCancelled === 'function') {
+      await repoWithCancel.markCancelled(pending.id, ctx.auth.tenant.id, ctx.auth.user.id);
+    } else {
+      await this.drafts.markExpired(pending.id);
+    }
+    const prevCard = (pending.cardJson ?? {}) as Record<string, unknown>;
+    const objectName = String(prevCard.objectName ?? '待确认草稿');
+    ctx.card = {
+      type: 'suggestion_card',
+      reason: 'clarify',
+      title: `已作废「${objectName}」`,
+      options: [
+        { label: '重新发起申请', prompt: '我要重新发起申请' },
+        { label: '查看我的待办', path: '/flow/tasks' },
+      ],
+    };
+    return JSON.stringify({
+      ok: true,
+      cancelled: true,
+      draftId: pending.id,
+      objectName,
+      reason: typeof args.reason === 'string' ? args.reason : undefined,
+      note: '草稿已在服务端彻底作废，不会再被提交。',
+    });
   }
 
   private async runSearchRecords(
@@ -722,13 +898,16 @@ export class AgentToolExecutorService {
       page: 1,
       pageSize: typeof args.limit === 'number' ? args.limit : 5,
     });
-    const items = (result.items as unknown as PendingTaskRow[]).map((item) => ({
-      taskId: item.task.id,
-      title: item.recordTitle,
-      serialNo: item.recordSerialNo,
-      nodeName: item.task.nodeName,
-      objectCode: item.instance.objectCode,
-    }));
+    const items = (result.items as unknown[])
+      .map((row) => normalizePendingTask(row))
+      .filter((item): item is NormalizedPendingTask => item !== null)
+      .map((item) => ({
+        taskId: item.id,
+        title: item.recordTitle,
+        serialNo: item.recordSerialNo,
+        nodeName: item.nodeName,
+        objectCode: item.objectCode,
+      }));
     return wrapUntrusted({ ok: true, total: result.total, items });
   }
 
@@ -745,13 +924,15 @@ export class AgentToolExecutorService {
       page: 1,
       pageSize: 5,
     });
-    const pending = result.items as unknown as PendingTaskRow[];
+    const pending = (result.items as unknown[])
+      .map((row) => normalizePendingTask(row))
+      .filter((item): item is NormalizedPendingTask => item !== null);
     if (pending.length === 0) {
       return JSON.stringify({ ok: true, total: 0, message: '当前没有匹配的待审批任务。' });
     }
     const matched =
-      typeof args.taskId === 'string'
-        ? pending.find((item) => item.task.id === args.taskId)
+      typeof args.taskId === 'string' && args.taskId.trim()
+        ? pending.find((item) => item.id === args.taskId)
         : pending.length === 1
           ? pending[0]
           : undefined;
@@ -761,11 +942,11 @@ export class AgentToolExecutorService {
         type: 'record_choices',
         intent: decision,
         items: pending.map((item) => ({
-          taskId: item.task.id,
+          taskId: item.id,
           recordTitle: item.recordTitle,
           recordSerialNo: item.recordSerialNo,
-          nodeName: item.task.nodeName,
-          objectCode: item.instance.objectCode,
+          nodeName: item.nodeName,
+          objectCode: item.objectCode,
         })),
       };
       return wrapUntrusted({
@@ -774,9 +955,10 @@ export class AgentToolExecutorService {
         total: result.total,
         items: pending.map((item, idx) => ({
           index: idx + 1,
+          taskId: item.id,
           title: item.recordTitle,
           serialNo: item.recordSerialNo,
-          nodeName: item.task.nodeName,
+          nodeName: item.nodeName,
         })),
       });
     }
@@ -788,23 +970,23 @@ export class AgentToolExecutorService {
     const summary = [
       `操作：${verb}`,
       `单据：${title}${matched.recordSerialNo ? `（${matched.recordSerialNo}）` : ''}`,
-      `节点：${matched.task.nodeName}`,
+      `节点：${matched.nodeName}`,
       ...(comment ? [`意见：${comment}`] : []),
     ].join(' · ');
     const card: Record<string, unknown> = {
       type: 'action_draft',
       draftId,
       intent: decision,
-      objectCode: matched.instance.objectCode,
+      objectCode: matched.objectCode,
       objectName: `${verb}：${title}`,
       summary,
       missingFields: [],
       expiresAt: expiresAt.toISOString(),
       confirmPath: `/api/v1/agent/action-drafts/${draftId}/confirm`,
-      taskId: matched.task.id,
+      taskId: matched.id,
       recordTitle: matched.recordTitle,
       recordSerialNo: matched.recordSerialNo,
-      nodeName: matched.task.nodeName,
+      nodeName: matched.nodeName,
     };
     await this.drafts.create({
       id: draftId,
@@ -812,15 +994,15 @@ export class AgentToolExecutorService {
       userId: ctx.auth.user.id,
       conversationId: ctx.conversationId,
       intent: decision,
-      objectCode: matched.instance.objectCode,
+      objectCode: matched.objectCode,
       payload: {
         kind: 'flow_decision',
         decision,
-        taskId: matched.task.id,
-        objectCode: matched.instance.objectCode,
+        taskId: matched.id,
+        objectCode: matched.objectCode,
         recordTitle: matched.recordTitle,
         recordSerialNo: matched.recordSerialNo,
-        nodeName: matched.task.nodeName,
+        nodeName: matched.nodeName,
         ...(comment ? { comment } : {}),
       },
       card,
@@ -923,6 +1105,12 @@ export class AgentToolExecutorService {
         reason: 'config_admin_required',
         title: String(args.title ?? '需要管理员权限'),
         options: args.options,
+      };
+    } else if (ctx.card && PRIMARY_CARD_TYPES.has(String(ctx.card.type ?? ''))) {
+      // 保护本轮已生成的业务操作卡片（变更集、单据草稿、完善度地图、图表等）不被后续建议卡片覆盖
+      ctx.card = {
+        ...ctx.card,
+        followUpOptions: args.options,
       };
     } else {
       ctx.card = {
@@ -1176,6 +1364,30 @@ export class AgentToolExecutorService {
           ...(typeof args.parentOrgCode === 'string' && args.parentOrgCode.trim()
             ? { parentCode: args.parentOrgCode.trim() }
             : {}),
+        } as unknown as AtomicOp,
+      ];
+    } else if (kind === 'role_create') {
+      const roleName =
+        typeof args.roleName === 'string' && args.roleName.trim()
+          ? args.roleName.trim()
+          : title.replace(/^新建(审批|业务)?角色[:：]?\s*/, '').trim();
+      if (!roleName) {
+        return JSON.stringify({ ok: false, error: '请说明要新建的角色名称，例如「质检班长」。' });
+      }
+      const roleCode =
+        typeof args.roleCode === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(args.roleCode.trim())
+          ? args.roleCode.trim()
+          : slugRoleCode(roleName);
+      ops = [
+        {
+          op: 'role.create',
+          code: roleCode,
+          name: roleName,
+          ...(typeof args.roleDescription === 'string' && args.roleDescription.trim()
+            ? { description: args.roleDescription.trim() }
+            : {}),
+          // 安全红线：对话新建角色默认一律非配置管理员，防止误授高危管理权限
+          isConfigAdmin: false,
         } as unknown as AtomicOp,
       ];
     } else if (kind === 'field_add') {
@@ -1461,16 +1673,24 @@ export class AgentToolExecutorService {
           error: `在「${obj.name}」中没有找到「${needle || '指定'}」字段。当前字段：${schema.fields.map((f) => f.name).join('、')}`,
         });
       }
-      const action = args.fieldAction === 'hide' || args.fieldAction === 'rename' ? args.fieldAction : 'required';
+      const action =
+        args.fieldAction === 'hide' ||
+        args.fieldAction === 'show' ||
+        args.fieldAction === 'optional' ||
+        args.fieldAction === 'rename'
+          ? args.fieldAction
+          : 'required';
       if (action === 'hide') {
         ops = [{ op: 'field.hide', objectCode, fieldCode: matched.code } as unknown as AtomicOp];
-      } else if (action === 'required') {
+      } else if (action === 'show') {
+        ops = [{ op: 'field.restore', objectCode, fieldCode: matched.code } as unknown as AtomicOp];
+      } else if (action === 'required' || action === 'optional') {
         ops = [
           {
             op: 'field.update',
             objectCode,
             fieldCode: matched.code,
-            patch: { required: true },
+            patch: { required: action === 'required' },
           } as unknown as AtomicOp,
         ];
       } else {
@@ -1490,7 +1710,9 @@ export class AgentToolExecutorService {
     } else if (kind === 'purchase_threshold') {
       const flows = await this.flow.listDefinitions(ctx.auth, false);
       const targetFlow =
-        flows.items.find((f) => f.objectCode === 'office_purchase_req' || f.code.includes('purchase')) ??
+        flows.items.find((f) => f.objectCode === 'office_purchase_req') ??
+        flows.items.find((f) => f.code === 'office_purchase_req_flow') ??
+        flows.items.find((f) => f.code.includes('purchase')) ??
         flows.items[0];
       if (!targetFlow) {
         return JSON.stringify({
@@ -1504,8 +1726,11 @@ export class AgentToolExecutorService {
         if (!node) return null;
         if (node.type === 'condition_gateway' && Array.isArray(node.branches)) return node;
         if (Array.isArray(node.branches)) {
-          for (const branch of node.branches as Array<{ first?: Record<string, unknown> }>) {
-            const hit = findGateway(branch.first);
+          for (const branch of node.branches as Array<{
+            next?: Record<string, unknown>;
+            first?: Record<string, unknown>;
+          }>) {
+            const hit = findGateway(branch.next ?? branch.first);
             if (hit) return hit;
           }
         }
@@ -1520,21 +1745,66 @@ export class AgentToolExecutorService {
       }
       const threshold =
         args.restoreGeneralManager === true
-          ? 0.01
+          ? 0
           : typeof args.thresholdAmount === 'number'
             ? args.thresholdAmount
             : 5000;
-      const nextBranches = (gateway.branches as Array<Record<string, unknown>>).map((branch, idx) =>
-        idx === 0
-          ? {
-              ...branch,
-              condition: {
-                logic: 'and',
-                conditions: [{ field: 'total_amount', op: 'gt', value: threshold }],
-              },
-            }
-          : branch,
+      const rawBranches = gateway.branches as Array<Record<string, unknown>>;
+      // 精准定位含总经理审批节点的分支（兼容模板中按金额从高到低或任意顺序排列）
+      const hasGmNode = (node: unknown): boolean => {
+        if (!node || typeof node !== 'object') return false;
+        const n = node as Record<string, unknown>;
+        const name = typeof n.name === 'string' ? n.name : '';
+        const strategy = (n.assigneeStrategy ?? {}) as { roleCodes?: unknown };
+        const roleCodes = Array.isArray(strategy.roleCodes) ? strategy.roleCodes : [];
+        if (
+          /总经理|老板/.test(name) ||
+          roleCodes.some((r) => r === 'gm' || r === 'general_manager')
+        ) {
+          return true;
+        }
+        return hasGmNode(n.next);
+      };
+      const gmBranchIdx = Math.max(
+        0,
+        rawBranches.findIndex((b) => hasGmNode(b.next ?? b.first)),
       );
+      const nextBranches = rawBranches.map((branch, idx) => {
+        const cleaned = { ...branch };
+        delete cleaned.condition;
+        if (idx === gmBranchIdx) {
+          return {
+            ...cleaned,
+            name:
+              args.restoreGeneralManager === true
+                ? '全部采购需总经理审批'
+                : `金额大于 ${threshold}`,
+            priority: 1,
+            conditionAst:
+              args.restoreGeneralManager === true
+                ? { op: 'gte', field: 'total_amount', value: 0 }
+                : { op: 'gt', field: 'total_amount', value: threshold },
+          };
+        }
+        // 非默认分支若也按 total_amount 分级，收口为 <= threshold 避免与新的总经理门槛重叠
+        if (!cleaned.isDefault && cleaned.conditionAst && typeof cleaned.conditionAst === 'object') {
+          const astText = JSON.stringify(cleaned.conditionAst);
+          if (astText.includes('total_amount')) {
+            return {
+              ...cleaned,
+              name:
+                args.restoreGeneralManager === true
+                  ? '历史小额分支（已停用）'
+                  : `金额不超过 ${threshold}`,
+              conditionAst:
+                args.restoreGeneralManager === true
+                  ? { op: 'lt', field: 'total_amount', value: 0 }
+                  : { op: 'lte', field: 'total_amount', value: threshold },
+            };
+          }
+        }
+        return cleaned;
+      });
       ops = [
         {
           op: 'flow.node.update',

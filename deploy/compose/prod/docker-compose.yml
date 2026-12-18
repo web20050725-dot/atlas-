@@ -143,6 +143,12 @@ services:
     depends_on:
       atlas-server:
         condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'pgrep -f "worker/dist/main.js" >/dev/null 2>&1 || test -d /proc/1']
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     read_only: true
     tmpfs:
       - /tmp

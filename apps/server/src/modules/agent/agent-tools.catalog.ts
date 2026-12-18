@@ -91,6 +91,9 @@ export const TOOL_ARG_SCHEMAS = {
     date: z.string().max(32).optional(),
     fields: z.record(z.unknown()).optional(),
   }),
+  cancel_record_draft: z.object({
+    reason: z.string().max(200).optional(),
+  }),
   search_records: z.object({
     objectCode: z.string().min(1).max(80),
     keyword: z.string().max(120).optional(),
@@ -183,6 +186,7 @@ export const TOOL_ARG_SCHEMAS = {
       'field_add',
       'object_create',
       'org_unit_create',
+      'role_create',
       'flow_rule_change',
       'flow_create_or_update',
       'custom_ops',
@@ -193,7 +197,7 @@ export const TOOL_ARG_SCHEMAS = {
     groupName: z.string().max(60).optional(),
     thresholdAmount: z.number().positive().optional(),
     restoreGeneralManager: z.boolean().optional(),
-    fieldAction: z.enum(['hide', 'required', 'rename']).optional(),
+    fieldAction: z.enum(['hide', 'show', 'required', 'optional', 'rename']).optional(),
     fieldName: z.string().max(80).optional(),
     fieldCode: z.string().max(64).optional(),
     fieldType: z
@@ -202,6 +206,9 @@ export const TOOL_ARG_SCHEMAS = {
     required: z.boolean().optional(),
     selectOptions: z.array(z.string().min(1).max(60)).max(30).optional(),
     newFieldName: z.string().max(80).optional(),
+    roleName: z.string().max(80).optional(),
+    roleCode: z.string().max(64).optional(),
+    roleDescription: z.string().max(300).optional(),
     fields: z
       .array(
         z.object({
@@ -350,16 +357,23 @@ const ACTION_TOOLS: ModelToolDefinition[] = [
   ),
   fn(
     'update_record_draft',
-    '修改当前对话里最近一张未提交的办事草稿。当用户说「金额写错了，是 96」「改成 3 天」等纠正草稿内容时调用。',
+    '修改当前对话里最近一张未提交的办事草稿。当用户说「金额写错了，是 96」「改成 3 天」「开始日期改成 2026-12-21」等纠正草稿内容时调用。',
     {
       amount: { type: 'number', description: '修改后的金额' },
-      days: { type: 'number', description: '修改后的天数' },
+      days: { type: 'number', description: '修改后的天数（请假单会自动同步结束日期）' },
       goodQty: { type: 'number', description: '修改后的合格数' },
       defectQty: { type: 'number', description: '修改后的不良数' },
       defectReason: { type: 'string', description: '修改后的不良原因' },
       summary: { type: 'string', description: '修改后的事由说明' },
-      date: { type: 'string', description: '修改后的日期 YYYY-MM-DD' },
-      fields: { type: 'object', description: '其他需修改字段' },
+      date: { type: 'string', description: '修改后的发生/开始日期 YYYY-MM-DD' },
+      fields: { type: 'object', description: '其他需修改字段（字段编码或中文名均可）' },
+    },
+  ),
+  fn(
+    'cancel_record_draft',
+    '取消并作废当前对话里最近一张未提交的办事或审批草稿。当用户说「取消」「算了不要了」「作废这份草稿」「不请假了」时必须调用本工具真正作废草稿，严禁只口头说已取消而不调用工具。',
+    {
+      reason: { type: 'string', description: '可选取消原因' },
     },
   ),
   fn(
@@ -526,7 +540,7 @@ const CONFIG_TOOLS: ModelToolDefinition[] = [
   ),
   fn(
     'propose_changeset',
-    '生成配置修改草稿（待发布变更集），并经引擎校验与影响分析，绝不自动发布。支持：1）purchase_threshold 调整采购金额审批门槛（支持 restoreGeneralManager 否定语义）；2）field_change 隐藏/必填/改名已有字段；3）field_add 给表单新增字段（如「给报销单加一个项目编号必填字段」）；4）object_create 新建自定义业务单据/表单（如「新建出差申请单，含出差城市、天数、预计费用」）；5）org_unit_create 新增部门/车间/产线/仓库；6）flow_create_or_update / flow_rule_change 新建或编排多节点审批流（含条件分支如超过 3 天加总经理审批、抄送人事）；7）custom_ops 原子变更操作。',
+    '生成配置修改草稿（待发布变更集），并经引擎校验与影响分析，绝不自动发布。支持：1）purchase_threshold 调整采购金额审批门槛（支持 restoreGeneralManager 否定语义）；2）field_change 隐藏(hide)/恢复显示(show)/设为必填(required)/改为选填(optional)/改名(rename)已有字段；3）field_add 给表单新增字段（如「给报销单加一个项目编号必填字段」）；4）object_create 新建自定义业务单据/表单；5）org_unit_create 新增部门/车间/产线/仓库；6）role_create 新增业务/审批角色（如「新建审批角色质检班长」「建角色班组长」）；7）flow_create_or_update / flow_rule_change 新建或编排多节点审批流；8）custom_ops 原子变更操作。',
     {
       kind: {
         type: 'string',
@@ -536,6 +550,7 @@ const CONFIG_TOOLS: ModelToolDefinition[] = [
           'field_add',
           'object_create',
           'org_unit_create',
+          'role_create',
           'flow_rule_change',
           'flow_create_or_update',
           'custom_ops',
@@ -547,7 +562,11 @@ const CONFIG_TOOLS: ModelToolDefinition[] = [
       groupName: { type: 'string', description: '单据分组，如 企业办公、财务管理、生产制造' },
       thresholdAmount: { type: 'number', description: '审批金额门槛数字（例如 5000、10000、3000）' },
       restoreGeneralManager: { type: 'boolean', description: '当用户要求取消「免总经理批」规则时设为 true' },
-      fieldAction: { type: 'string', enum: ['hide', 'required', 'rename'] },
+      fieldAction: {
+        type: 'string',
+        enum: ['hide', 'show', 'required', 'optional', 'rename'],
+        description: '字段操作：hide 隐藏、show 恢复显示、required 设为必填、optional 改为选填/非必填、rename 改名',
+      },
       fieldName: { type: 'string', description: '字段中文名，如 付款凭证号、项目编号' },
       fieldCode: { type: 'string', description: '可选字段英文编码（省略则自动生成）' },
       fieldType: {
@@ -557,6 +576,9 @@ const CONFIG_TOOLS: ModelToolDefinition[] = [
       required: { type: 'boolean', description: '新增字段是否必填' },
       selectOptions: { type: 'array', items: { type: 'string' }, description: '下拉字段选项列表' },
       newFieldName: { type: 'string', description: '改名后的字段新中文名，如 用途' },
+      roleName: { type: 'string', description: '新建角色中文名，如 质检班长、班组长、采购员' },
+      roleCode: { type: 'string', description: '可选角色英文编码（省略则自动生成）' },
+      roleDescription: { type: 'string', description: '角色职责说明' },
       fields: {
         type: 'array',
         items: { type: 'object' },
@@ -643,10 +665,16 @@ export function buildSystemPrompt(input: {
   availableObjects?: Array<{ code: string; name: string }>;
   channel?: string;
 }): string {
+  const isExplicitEmpty = Array.isArray(input.availableObjects) && input.availableObjects.length === 0;
   const objectList =
     input.availableObjects && input.availableObjects.length > 0
       ? input.availableObjects.map((item) => `${item.name}(${item.code})`).join('、')
-      : '费用报销(office_expense)、请假申请(office_leave)、采购申请(office_purchase_req)、生产报工(mfg_production_report)、生产工单(mfg_work_order)、出差申请(office_travel)、加班申请(office_overtime)、用印申请(office_seal)';
+      : isExplicitEmpty
+        ? '（当前公司尚未启用任何业务单据，共 0 个）'
+        : '费用报销(office_expense)、请假申请(office_leave)、采购申请(office_purchase_req)、生产报工(mfg_production_report)、生产工单(mfg_work_order)、出差申请(office_travel)、加班申请(office_overtime)、用印申请(office_seal)';
+  const emptyObjectRule = isExplicitEmpty
+    ? '\n【冷启动特别提示】：当前公司尚未启用任何业务单据（0 个）。当普通员工要求发报销/请假/采购/报工等单据时，【严禁】盲目调用 create_record_draft 或 list_available_objects 重试，请直接一步调用 suggest_next_actions(reason="clarify") 礼貌说明公司暂未开通该单据并提醒联系管理员开通。'
+    : '';
   const roleDesc = input.isConfigAdmin
     ? '企业配置管理员（允许查询制度、日常办事，以及生成配置修改草稿）'
     : '普通员工（仅允许查询制度和日常办事，无权修改审批流程、表单字段、权限或角色）';
@@ -671,7 +699,7 @@ export function buildSystemPrompt(input: {
     '你是 Atlas 企业/工厂一体化管理平台的智能助手，面向不懂技术的企业老板、行政职员与车间班组长。',
     `当前用户身份：${roleDesc}。`,
     modeNote + focusLabel + channelRule,
-    `当前公司常用单据：${objectList}。`,
+    `当前公司常用单据：${objectList}。${emptyObjectRule}`,
     '',
     '【核心意图判断准则（务必严格遵守）】',
     '1. 读懂口语、错别字、语音转写与中文数字：',
@@ -680,12 +708,13 @@ export function buildSystemPrompt(input: {
     '   - 「A线今天做了480个坏了6个划伤」「干了500件废了3件」「报公/包工」→ create_record_draft(mfg_production_report)。',
     '   - 「打印机坏了想买台新的」「要买两箱A4纸」「采够申请」→ create_record_draft(office_purchase_req)。',
     '   - 「合同要盖个章」→ create_record_draft(office_seal)；「周末要来加班」→ create_record_draft(office_overtime)。',
+    '   - 「算了不要了」「取消这份草稿」「作废」→ 必须调用 cancel_record_draft 真正作废草稿，严禁只口头取消。',
     '   - 「上次报销批了没」「我请的假老板看了没」「批准了吗我的请假」「报销到那了」→ search_records。',
     '   - 「今天厂里一共做了多少」「这个月报销花了多少钱」→ query_report。',
     '   - 配置管理员说「买东西少于五千别找老板批」「5000以内经理批就行」「一万以下别让总经理批」→ propose_changeset(purchase_threshold, thresholdAmount=5000/10000)。若含「改掉不用总经理批」等否定意思，注意区分方向并设置 restoreGeneralManager=true。',
-    '   - 配置管理员说「报销单凭证号不要了/不要显示」「发票必须传」「事由改叫用途」→ propose_changeset(field_change)。',
+    '   - 配置管理员说「报销单凭证号不要了/不要显示」→ field_change(hide)；「恢复显示凭证号」→ field_change(show)；「发票必须传」→ field_change(required)；「事由/用途改成非必填/选填」→ field_change(optional)；「事由改叫用途」→ field_change(rename)。',
     '   - 配置管理员说「给报销单加一个项目编号必填字段」→ propose_changeset(field_add)；说「新建一个出差申请单，含出差城市、天数、预计费用」→ propose_changeset(object_create)。',
-    '   - 配置管理员说「加一个喷涂车间」→ propose_changeset(org_unit_create)；「请假超过3天要老板批」「给请假配审批流：先主管批，超3天给总经理批」→ propose_changeset(flow_create_or_update)。',
+    '   - 配置管理员说「加一个喷涂车间」→ propose_changeset(org_unit_create)；说「新建审批角色质检班长」「建角色班组长」→ propose_changeset(role_create)；「请假超过3天要老板批」「给请假配审批流」→ propose_changeset(flow_create_or_update)。',
     '   - 配置管理员说「恢复成原来的样子」「撤销刚才的修改」「还是按以前的来吧」「回到上一个版本」「不要了，取消」→ prepare_rollback。',
     '   - 管理员说「审批太慢了」「报销表太复杂」「怎么老驳回」→ 先调 get_usage_stats 用数据诊断；说「刚装好先干啥」「不知道下一步干嘛」「还缺什么」→ 调 get_guide_map。',
     '2. 高风险审批零误触发（红线）：',

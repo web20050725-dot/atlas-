@@ -24,6 +24,7 @@ interface LatestCard {
 }
 
 const CONFIRM_DRAFT = /^(确认|确认提交|提交|好的|可以|没问题|就这样)[。！!]?$/;
+const CANCEL_DRAFT = /^(取消|放弃|不要了|作废|算了)[。！!]?$/;
 const CONFIRM_PUBLISH = /^(确认发布|发布|确认并发布)[。！!]?$/;
 
 function asCard(value: unknown): LatestCard | null {
@@ -155,6 +156,11 @@ export class AgentChannelService {
       return this.result('action', actionConversation.id, result.answer, result.card);
     }
 
+    if (actionConversation && actionCard?.type === 'action_draft' && CANCEL_DRAFT.test(raw)) {
+      const result = await this.action.chat(auth, actionConversation.id, { content: '取消' });
+      return this.result('action', actionConversation.id, result.answer, result.card);
+    }
+
     if (/^[1-9]$/.test(raw)) {
       const target =
         qaConversation ??
@@ -167,6 +173,17 @@ export class AgentChannelService {
     }
 
     if (auth.currentUser.isConfigAdmin && CONFIRM_PUBLISH.test(raw)) {
+      // 微信统一入口走大模型时变更集卡片可能保存在 actionConversation 中，优先选用最新的 config_changeset 卡片
+      const actionHasChangeset = actionCard?.type === 'config_changeset';
+      const configHasChangeset = configCard?.type === 'config_changeset';
+      const useActionCard =
+        actionHasChangeset &&
+        (!configHasChangeset ||
+          (actionConversation?.updatedAt.getTime() ?? 0) >=
+            (configConversation?.updatedAt.getTime() ?? 0));
+      if (useActionCard && actionConversation) {
+        return this.confirmPublish(auth, actionConversation.id, actionCard);
+      }
       const target =
         configConversation ??
         (await this.qa.createConversation(auth, {

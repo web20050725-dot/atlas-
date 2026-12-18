@@ -347,7 +347,8 @@ export function buildAction(input: BuildActionInput): BuiltAction {
     const startField = fieldByCode(schema, ['start_at', 'start_time']);
     const endField = fieldByCode(schema, ['end_at', 'end_time']);
     setIfPresent(data, startField, addHours(date, 9));
-    setIfPresent(data, endField, addHours(shiftDate(date, days - 1), 18));
+    // 对齐 09:00 保证 ADD(DATE_DIFF_DAYS(end_at, start_at), 1) 与请假天数精确一致
+    setIfPresent(data, endField, addHours(shiftDate(date, Math.max(0, Math.round(days) - 1)), 9));
   }
 
   if (input.objectCode === 'office_purchase_req') {

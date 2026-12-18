@@ -71,14 +71,14 @@ export class AgentToolLoopService {
     }
 
     const tools = buildToolsForSession({ mode, isConfigAdmin });
-    let availableObjects: Array<{ code: string; name: string }> = [];
+    let availableObjects: Array<{ code: string; name: string }> | undefined;
     try {
       const listed = await this.meta.listObjects(auth, false);
       availableObjects = (listed.items as Array<{ code: string; name: string }>)
         .slice(0, 20)
         .map((item) => ({ code: item.code, name: item.name }));
     } catch {
-      availableObjects = [];
+      availableObjects = undefined;
     }
 
     const systemPrompt = buildSystemPrompt({
@@ -90,15 +90,53 @@ export class AgentToolLoopService {
       channel: input.channel,
     });
 
-    // 加载最近 10 条历史消息支持跨轮指代（仅取 user / assistant 正文，避免历史工具原始数据膨胀上下文）
-    const history = await this.repository.listMessages(conversationId, 20);
-    const recentHistory: ModelChatMessage[] = history
-      .slice(-11, -1)
+    // 加载最近 12 条最新消息支持跨轮指代（倒序取最新后恢复正序，避免长会话截断停留在远古消息）
+    const repo = this.repository as AgentRepository & {
+      listRecentMessages?: (conversationId: string, limit?: number) => Promise<
+        Array<{ role: string; content: string | null; cardJson?: unknown }>
+      >;
+    };
+    const history =
+      typeof repo.listRecentMessages === 'function'
+        ? await repo.listRecentMessages(conversationId, 16)
+        : await this.repository.listMessages(conversationId, 100);
+    // 排除刚刚持久化进库的当前 user 消息本身
+    const trimmedHistory =
+      history.length > 0 &&
+      history[history.length - 1]?.role === 'user' &&
+      String(history[history.length - 1]?.content ?? '').trim() === content.trim()
+        ? history.slice(0, -1)
+        : history;
+    const recentHistory: ModelChatMessage[] = trimmedHistory
+      .slice(-10)
       .filter((msg) => (msg.role === 'user' || msg.role === 'assistant') && Boolean(msg.content))
-      .map((msg) => ({
-        role: msg.role === 'user' ? 'user' : 'assistant',
-        content: String(msg.content ?? '').slice(0, 800),
-      }));
+      .map((msg) => {
+        let text = String(msg.content ?? '').slice(0, 700);
+        if (msg.role === 'assistant' && msg.cardJson && typeof msg.cardJson === 'object') {
+          const card = msg.cardJson as Record<string, unknown>;
+          const cardType = typeof card.type === 'string' ? card.type : '';
+          if (cardType === 'action_draft') {
+            const summary = typeof card.summary === 'string' ? card.summary : '';
+            const objectCode = typeof card.objectCode === 'string' ? card.objectCode : '';
+            const intent = typeof card.intent === 'string' ? card.intent : '';
+            text += `\n[上轮待确认草稿: intent=${intent}, objectCode=${objectCode}, summary=${summary.slice(0, 120)}]`;
+          } else if (cardType === 'config_changeset') {
+            const title = typeof card.title === 'string' ? card.title : '';
+            const csId = typeof card.changesetId === 'string' ? card.changesetId : '';
+            text += `\n[上轮已生成变更集草稿: id=${csId}, title=${title}]`;
+          } else if (cardType === 'record_choices' && Array.isArray(card.items)) {
+            const list = (card.items as Array<Record<string, unknown>>)
+              .slice(0, 5)
+              .map((it, i) => `${i + 1}.${String(it.recordTitle ?? it.title ?? '')}(taskId=${String(it.taskId ?? '')})`)
+              .join('；');
+            text += `\n[上轮待办选项: ${list}]`;
+          }
+        }
+        return {
+          role: msg.role === 'user' ? 'user' : 'assistant',
+          content: text,
+        };
+      });
 
     const messages: ModelChatMessage[] = [
       { role: 'system', content: systemPrompt },

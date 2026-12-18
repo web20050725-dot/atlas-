@@ -293,6 +293,12 @@ export function summarizeConfigDiff(
     } else if (opType === 'field.hide') {
       const fieldCode = String(op.fieldCode ?? '指定字段');
       rows.push({ label: `表单字段（${fieldCode}）`, before: '显示', after: '隐藏' });
+    } else if (opType === 'field.restore') {
+      const fieldCode = String(op.fieldCode ?? '指定字段');
+      rows.push({ label: `表单字段（${fieldCode}）`, before: '隐藏', after: '恢复显示' });
+    } else if (opType === 'role.create') {
+      const roleName = String(op.name ?? '新角色');
+      rows.push({ label: '新增审批/业务角色', before: '无', after: roleName });
     } else if (opType === 'field.update') {
       const patch = (op.patch ?? {}) as Record<string, unknown>;
       const fieldCode = String(op.fieldCode ?? '指定字段');

@@ -12,7 +12,7 @@
       "groupName": "企业办公",
       "icon": "calendar",
       "schema": {
-        "titleTemplate": "{title} · {leave_user}请假申请",
+        "titleTemplate": "{title}",
         "primaryField": "title",
         "fields": [
           {
@@ -100,7 +100,7 @@
             "name": "请假天数",
             "type": "formula",
             "config": {
-              "expr": "ADD(DATE_DIFF_DAYS(start_at, end_at), 1)",
+              "expr": "ROUND(ADD(DATE_DIFF_DAYS(end_at, start_at), 1), 1)",
               "resultType": "number",
               "precision": 1
             }

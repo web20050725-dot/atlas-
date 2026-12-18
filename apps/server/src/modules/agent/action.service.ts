@@ -81,6 +81,59 @@ interface PendingTaskItem {
   recordSerialNo: string | null;
 }
 
+/** 兼容 FlowService.listTasks 扁平视图与单元测试嵌套结构。 */
+function normalizeActionPendingTask(raw: unknown): PendingTaskItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const row = raw as Record<string, unknown>;
+  if (row.task && typeof row.task === 'object') {
+    const task = row.task as Record<string, unknown>;
+    const instance = (row.instance && typeof row.instance === 'object'
+      ? row.instance
+      : {}) as Record<string, unknown>;
+    if (typeof task.id !== 'string' || !task.id) return null;
+    return {
+      task: {
+        id: task.id,
+        nodeName: typeof task.nodeName === 'string' ? task.nodeName : '当前审批节点',
+      },
+      instance: {
+        objectCode: typeof instance.objectCode === 'string' ? instance.objectCode : '',
+      },
+      recordTitle: typeof row.recordTitle === 'string' ? row.recordTitle : null,
+      recordSerialNo: typeof row.recordSerialNo === 'string' ? row.recordSerialNo : null,
+    };
+  }
+  if (typeof row.id === 'string' && row.id) {
+    return {
+      task: {
+        id: row.id,
+        nodeName:
+          typeof row.currentNode === 'string'
+            ? row.currentNode
+            : typeof row.nodeName === 'string'
+              ? row.nodeName
+              : '当前审批节点',
+      },
+      instance: {
+        objectCode: typeof row.objectCode === 'string' ? row.objectCode : '',
+      },
+      recordTitle:
+        typeof row.title === 'string'
+          ? row.title
+          : typeof row.recordTitle === 'string'
+            ? row.recordTitle
+            : null,
+      recordSerialNo:
+        typeof row.code === 'string'
+          ? row.code
+          : typeof row.recordSerialNo === 'string'
+            ? row.recordSerialNo
+            : null,
+    };
+  }
+  return null;
+}
+
 interface RecordDraftPayload {
   kind?: 'create_record';
   objectCode: string;
@@ -223,6 +276,36 @@ export class ActionService {
       }
     }
 
+    if (/^(取消|放弃|不要了|作废|算了|取消草稿|作废草稿)[。！!]?$/.test(content)) {
+      const pending = await this.drafts.latestPending(auth.tenant.id, auth.user.id, conversationId);
+      if (pending) {
+        const repoWithCancel = this.drafts as AgentActionRepository & {
+          markCancelled?: (id: string, tenantId: string, userId: string) => Promise<unknown>;
+        };
+        if (typeof repoWithCancel.markCancelled === 'function') {
+          await repoWithCancel.markCancelled(pending.id, auth.tenant.id, auth.user.id);
+        } else {
+          await this.drafts.markExpired(pending.id);
+        }
+        const prevCard = (pending.cardJson ?? {}) as Record<string, unknown>;
+        const objectName = String(prevCard.objectName ?? '待确认草稿');
+        return this.reply(
+          conversationId,
+          `已为你作废「${objectName}」草稿，不会提交也不会发起审批。需要重新办理随时告诉我。`,
+          {
+            type: 'suggestion_card',
+            reason: 'clarify',
+            title: `已取消「${objectName}」`,
+            options: [
+              { label: '发起报销', prompt: '报销打车费 86 元' },
+              { label: '发起请假', prompt: '请假 1 天' },
+              { label: '查看我的待办', path: '/flow/tasks' },
+            ],
+          },
+        );
+      }
+    }
+
     // WP-40 / ADR-009 方案 C：已配置模型网关时，自然语言全量交由大模型工具调用循环处理（不再走正则路由）
     if (this.toolLoop && this.model && (await this.model.isConfigured(auth.tenant.id))) {
       const looped = await this.toolLoop.run({
@@ -291,7 +374,9 @@ export class ActionService {
       page: 1,
       pageSize: 50,
     });
-    const pending = result.items as unknown as PendingTaskItem[];
+    const pending = (result.items as unknown[])
+      .map((row) => normalizeActionPendingTask(row))
+      .filter((candidate): candidate is PendingTaskItem => candidate !== null);
     const item = pending.find((candidate) => candidate.task.id === taskId);
     if (!item) {
       throw new AppException(ERROR_CODES.NOT_FOUND, '待办不存在或已处理', 404);
@@ -334,7 +419,11 @@ export class ActionService {
     if (draft.status !== 'pending') {
       throw new AppException(
         ERROR_CODES.VALIDATION_FAILED,
-        draft.status === 'confirmed' ? '该草稿已确认，不能重复提交' : '该草稿已失效，不能提交',
+        draft.status === 'confirmed'
+          ? '该草稿已确认，不能重复提交'
+          : draft.status === 'cancelled'
+            ? '该草稿已取消，不能提交'
+            : '该草稿已失效，不能提交',
         409,
       );
     }
@@ -809,7 +898,12 @@ export class ActionService {
     if (result.total === 0) {
       return this.reply(conversationId, '当前没有匹配的待审批任务。');
     }
-    const pending = result.items as unknown as PendingTaskItem[];
+    const pending = (result.items as unknown[])
+      .map((row) => normalizeActionPendingTask(row))
+      .filter((candidate): candidate is PendingTaskItem => candidate !== null);
+    if (pending.length === 0) {
+      return this.reply(conversationId, '当前没有匹配的待审批任务。');
+    }
     if (pending.length > 1) {
       return this.reply(
         conversationId,
