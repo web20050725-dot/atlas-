@@ -23,13 +23,17 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop-chromium',
-      testIgnore: /h5\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 960 } },
+      testIgnore: [/h5\.spec\.ts/, /wp37.*\.spec\.ts/, /deployed\.spec\.ts/],
+      use: {
+        ...devices['Desktop Chrome'],
+        channel: 'chromium',
+        viewport: { width: 1440, height: 960 },
+      },
     },
     {
       name: 'h5-chromium',
       testMatch: /h5\.spec\.ts/,
-      use: { ...devices['Pixel 7'] },
+      use: { ...devices['Pixel 7'], channel: 'chromium' },
     },
   ],
   webServer: {

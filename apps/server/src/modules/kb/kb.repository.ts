@@ -496,13 +496,13 @@ export class KbRepository {
       ),
       sql` or `,
     )})`;
-    conditions[2] = tokenFilter;
-    const rows = await this.db
+    // 第 4 项是完整的原始问题子串匹配，替换为分词后的 token 过滤，保留前 3 项租户/状态/分类隔离条件。
+    conditions[3] = tokenFilter;
+    return this.db
       .select({ docId: kbDocuments.id, title: kbDocuments.title, category: kbDocuments.category })
       .from(kbDocuments)
       .where(and(...conditions))
       .limit(input.limit);
-    return rows;
   }
 
   async ensureEmbeddingIndex(dim: number): Promise<void> {

@@ -208,20 +208,43 @@ describeWithDatabase('WP-22 对话式配置智能体与碎片化引导', () => {
     ).rejects.toMatchObject({ code: 'IAM_FORBIDDEN' });
   });
 
-  it('CFG-T04 三问出初版：生成含部门/车间的模板变更集，发布后可用', async () => {
+  it('CFG-T04 配置引导：三问收集并确认组织架构，发布后按业务重点生成初版模板变更集', async () => {
     const q1 = await configAgent.chat(auth, conversationId, { content: '1' });
     expect(q1.card?.type).toBe('config_questions');
     expect(q1.answer).toContain('第二问');
     const q2 = await configAgent.chat(auth, conversationId, {
       content: '80人，生产部、品质部、冲压车间',
     });
-    expect(q2.card?.type).toBe('config_questions');
-    expect(q2.answer).toContain('第三问');
-    const q3 = await configAgent.chat(auth, conversationId, { content: '1,2' });
-    expect(q3.card?.type, JSON.stringify(q3.card)).toBe('config_changeset');
-    const card = q3.card as { changesetId: string; templateCode: string; extraDepartments: number };
-    expect(card.templateCode).toBe('preset_factory_assembly');
-    expect(card.extraDepartments).toBe(2);
+    expect(q2.card?.type).toBe('config_org_confirm');
+    const orgConfirm = q2.card as {
+      scale: string;
+      departments: Array<{ name: string; type: string }>;
+    };
+    expect(orgConfirm.scale).toBe('80人');
+    expect(orgConfirm.departments.map((item) => item.name)).toEqual(
+      expect.arrayContaining(['生产部', '品质部', '冲压车间']),
+    );
+
+    // 确认组织架构后先生成组织变更集，发布后继续进入业务重点选择。
+    const q3 = await configAgent.chat(auth, conversationId, { content: '确认' });
+    expect(q3.card?.type).toBe('config_org_changeset');
+    const orgCard = q3.card as { changesetId: string; title: string };
+    expect(orgCard.title).toBe('初版组织架构');
+    await apply(orgCard.changesetId);
+
+    const orgs = await database.select().from(orgUnits).where(eq(orgUnits.tenantId, tenantId));
+    expect(orgs.map((item) => item.name)).toEqual(
+      expect.arrayContaining(['生产部', '品质部', '冲压车间']),
+    );
+
+    const q4 = await configAgent.chat(auth, conversationId, { content: '继续' });
+    expect(q4.card?.type).toBe('config_org_summary');
+    expect(q4.answer).toContain('组织架构');
+
+    const q5 = await configAgent.chat(auth, conversationId, { content: '1,2' });
+    expect(q5.card?.type, JSON.stringify(q5.card)).toBe('config_changeset');
+    const card = q5.card as { changesetId: string; source: string };
+    expect(card.source).toBe('template');
 
     const changesets = await database.execute(
       sql`select id, source, status from config_changesets where id = ${card.changesetId}`,
@@ -231,10 +254,6 @@ describeWithDatabase('WP-22 对话式配置智能体与碎片化引导', () => {
     expect(row.status).toBe('validated');
 
     await apply(card.changesetId);
-    const orgs = await database.select().from(orgUnits).where(eq(orgUnits.tenantId, tenantId));
-    expect(orgs.map((item) => item.name)).toEqual(
-      expect.arrayContaining(['生产部', '品质部', '冲压车间']),
-    );
     const installed = await database.execute(
       sql`select count(*)::int as count from installed_templates where tenant_id = ${tenantId}`,
     );

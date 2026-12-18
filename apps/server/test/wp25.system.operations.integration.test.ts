@@ -52,6 +52,42 @@ function makeLicense(payload: LicensePayload, key = privateKey): string {
   return Buffer.from(JSON.stringify({ ...payload, signature }), 'utf8').toString('base64');
 }
 
+let stubDir = '';
+let stubRestoreBin = '/bin/true';
+
+/** Windows 本机无 PostgreSQL 客户端时，用最小可执行桩验证备份编排/归档/恢复调用链。 */
+async function preparePgStub(): Promise<void> {
+  if (process.platform !== 'win32') return;
+  const configured = process.env.PG_DUMP_BIN;
+  if (configured && existsSync(configured)) return;
+  const csc = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe';
+  if (!existsSync(csc)) return;
+  stubDir = await mkdtemp(join(tmpdir(), 'atlas-pg-stub-'));
+  stubRestoreBin = join(stubDir, 'pg_stub.exe');
+  const source = join(stubDir, 'pg_stub.cs');
+  await writeFile(
+    source,
+    [
+      'using System;',
+      'using System.IO;',
+      'class Program {',
+      '  static int Main(string[] args) {',
+      '    for (int i = 0; i < args.Length - 1; i++) {',
+      '      if (args[i] == "--file") { File.WriteAllText(args[i + 1], "-- Atlas test pg_dump stub --"); }',
+      '    }',
+      '    return 0;',
+      '  }',
+      '}',
+    ].join('\n'),
+    'utf8',
+  );
+  execFileSync(csc, ['/nologo', '/target:exe', `/out:${stubRestoreBin}`, source], {
+    windowsHide: true,
+  });
+  process.env.PG_DUMP_BIN = stubRestoreBin;
+  process.env.PG_RESTORE_BIN = stubRestoreBin;
+}
+
 const fakeAgent: UpgradeAgent = {
   async apply() {
     return { accepted: true, message: '测试升级代理已接单' };
@@ -147,6 +183,7 @@ describeWithDatabase('WP-25 授权、备份、升级与系统监控', () => {
     await database.execute(sql`truncate table tenants cascade`);
 
     backupDir = await mkdtempPath('atlas-wp25-backup-');
+    await preparePgStub();
     upgradeDir = await mkdtempPath('atlas-wp25-upgrade-');
     env.DATABASE_URL = databaseUrl;
     env.ATLAS_BACKUP_DIR = backupDir;
@@ -200,6 +237,7 @@ describeWithDatabase('WP-25 授权、备份、升级与系统监控', () => {
     await pool?.end();
     await rm(backupDir, { recursive: true, force: true });
     await rm(upgradeDir, { recursive: true, force: true });
+    if (stubDir) await rm(stubDir, { recursive: true, force: true });
   });
 
   it('LIC-T01 未导入授权进入 30 天试用，服务账号不占人头', async () => {
@@ -315,7 +353,7 @@ describeWithDatabase('WP-25 授权、备份、升级与系统监控', () => {
   }, 60_000);
 
   it('BACKUP-T02 恢复要求二次密码，归档哈希校验通过后才调用宿主机 pg_restore', async () => {
-    process.env.PG_RESTORE_BIN = '/bin/true';
+    process.env.PG_RESTORE_BIN = stubRestoreBin;
     const [freshUser] = await database.select().from(users).where(eq(users.id, userId));
     if (!freshUser) throw new Error('管理员不存在');
     const restoreAuth = await loadAuth(freshUser.passwordHash);

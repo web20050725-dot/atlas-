@@ -67,7 +67,7 @@ function asObjectArray(value: unknown): JsonObject[] {
 
 function errorMessage(error: unknown): string {
   if (error instanceof AppException) return `${error.code}: ${error.message}`;
-  if (error instanceof Error) return error.message;
+  if (error instanceof Error) return error.message || error.name;
   return String(error);
 }
 
@@ -476,6 +476,13 @@ export class AutomationService {
       });
       return 'succeeded';
     } catch (error) {
+      this.logger.error(
+        {
+          error: error instanceof Error ? error.stack : String(error),
+          automationId: automation.id,
+        },
+        '自动化执行失败',
+      );
       await this.repository.updateRun(event.tenantId, run.id, {
         status: 'failed',
         errorMessage: errorMessage(error).slice(0, 2000),

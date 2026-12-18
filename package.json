@@ -21,7 +21,9 @@
     "db:logs": "docker compose -f deploy/compose/docker-compose.yml logs -f",
     "db:reset": "docker compose -f deploy/compose/docker-compose.yml down -v && docker compose -f deploy/compose/docker-compose.yml up -d",
     "test:e2e": "playwright test",
-    "test:e2e:report": "playwright show-report tests/e2e/.report"
+    "test:e2e:report": "playwright show-report tests/e2e/.report",
+    "test:e2e:wp37": "playwright test -c playwright.wp37.config.ts",
+    "test:wp37:offline": "node scripts/wp37-offline-drill.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.58.2",

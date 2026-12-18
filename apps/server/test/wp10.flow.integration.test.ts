@@ -568,11 +568,17 @@ describeWithDatabase('WP-10 审批流运行时引擎', () => {
     const completed = await approve('buyer10', handleTask?.id ?? '', {
       formPatch: { supplier: '测试供应商' },
     });
-    expect(completed.statusCode).toBe(200);
+    expect(completed.statusCode, completed.body).toBe(200);
+    const completedTask = data<{ id: string; status: string }>(completed);
+    expect(completedTask.status).toBe('APPROVED');
+    const detail = await inject('GET', `/api/v1/flow/instances/${instance?.id ?? ''}`, {
+      cookie: sessions.get('buyer10')?.cookie ?? '',
+    });
+    expect(detail.statusCode, detail.body).toBe(200);
     const updated = data<{
       instance: { status: string };
       record: { flowStatus: string; data: Record<string, unknown>; version: number };
-    }>(completed);
+    }>(detail);
     expect(updated.instance.status).toBe('approved');
     expect(updated.record.flowStatus).toBe('approved');
     expect(updated.record.data.supplier).toBe('测试供应商');

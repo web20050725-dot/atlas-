@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const read = (path: string) => readFileSync(join(repoRoot, path), 'utf8');
+const read = (path: string) => readFileSync(join(repoRoot, path), 'utf8').replace(/\r\n/g, '\n');
 
 function serviceBlock(compose: string, name: string): string {
   const marker = `  ${name}:\n`;

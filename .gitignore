@@ -24,3 +24,5 @@ tmp/
 
 # Playwright 本地报告
 tests/e2e/.report/
+tests/e2e/.report-wp37/
+tests/e2e/.wp37-state.json
