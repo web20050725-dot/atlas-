@@ -386,6 +386,42 @@ const atomicOpSchemas = [
     op: z.literal('public_form.remove'),
     code: codeSchema,
   }),
+  z
+    .object({
+      op: z.literal('notify.robot.upsert'),
+      code: codeSchema,
+      name: z.string().trim().min(1).max(100),
+      channelType: z.enum(['wecom', 'dingtalk', 'webhook']),
+      /** 仅写入时传入明文 Webhook 地址；落库前由服务端 AES-256-GCM 加密为 webhookUrlEnc。 */
+      webhookUrl: z
+        .string()
+        .trim()
+        .url()
+        .max(1000)
+        .refine((value) => /^https?:\/\//i.test(value), '仅支持 http/https 地址')
+        .optional(),
+      /** 仅服务端内部落库与回滚使用；外部提交会被服务端校验拒绝。 */
+      webhookUrlEnc: z.string().min(1).max(4000).optional(),
+      /** 钉钉加签密钥或自定义 Webhook 签名密钥；落库前加密为 secretEnc。 */
+      secret: z.string().min(1).max(1000).optional(),
+      secretEnc: z.string().min(1).max(4000).optional(),
+      categories: z.array(z.enum(['todo', 'flow', 'record', 'guide', 'system'])).max(10).optional(),
+      enabled: z.boolean().optional(),
+      description: z.string().max(500).optional(),
+    })
+    .superRefine((op, ctx) => {
+      if (!op.webhookUrl && !op.webhookUrlEnc) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['webhookUrl'],
+          message: '必须提供 webhookUrl',
+        });
+      }
+    }),
+  z.object({
+    op: z.literal('notify.robot.remove'),
+    code: codeSchema,
+  }),
 ] as const;
 
 export const atomicOpSchema = z.union(atomicOpSchemas);

@@ -5,6 +5,8 @@ import { NotificationController } from './notification.controller';
 import { NotificationRepository } from './notification.repository';
 import { NotificationService } from './notification.service';
 import { NOTIFICATION_CHANNEL_ADAPTERS } from './notification.types';
+import { RealtimeService } from './realtime.service';
+import { RobotService } from './robot.service';
 
 @Global()
 @Module({
@@ -12,6 +14,8 @@ import { NOTIFICATION_CHANNEL_ADAPTERS } from './notification.types';
   controllers: [NotificationController],
   providers: [
     NotificationRepository,
+    RealtimeService,
+    RobotService,
     NotificationService,
     {
       provide: NOTIFICATION_CHANNEL_ADAPTERS,
@@ -19,6 +23,6 @@ import { NOTIFICATION_CHANNEL_ADAPTERS } from './notification.types';
       inject: [CHANNEL_ADAPTERS],
     },
   ],
-  exports: [NotificationRepository, NotificationService],
+  exports: [NotificationRepository, NotificationService, RealtimeService, RobotService],
 })
 export class NotificationModule {}

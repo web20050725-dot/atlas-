@@ -37,6 +37,8 @@ import { filterModules } from '@/lib/permission';
 import { agentApi, type AgentMode } from '@/features/agent/api';
 import { AgentDrawer } from '@/features/agent/components/AgentDrawer';
 import { shouldShowFloatingBall } from '@/features/agent/floating-ball';
+import { NotificationBell } from '@/features/notifications/components/NotificationBell';
+import { useRealtimeEvents } from '@/features/notifications/useRealtimeEvents';
 import { authApi } from '@/features/auth/api';
 import { queryKeys } from '@/lib/query';
 import { useSessionStore } from '@/stores/session';
@@ -89,6 +91,7 @@ export function AppLayout({ children }: AppLayoutProps) {
   const queryClient = useQueryClient();
   const [agentOpen, setAgentOpen] = useState(false);
   const [agentModeOverride, setAgentModeOverride] = useState<'auto' | AgentMode>('auto');
+  useRealtimeEvents(Boolean(user));
   const floatingBall = useQuery({
     queryKey: queryKeys.agent.floatingBall,
     queryFn: agentApi.floatingBall,
@@ -233,6 +236,7 @@ export function AppLayout({ children }: AppLayoutProps) {
             </div>
           </div>
           <div className="flex items-center gap-3 text-xs text-ink-3">
+            <NotificationBell />
             <span className="hidden sm:inline">配置版本 v{user?.configVersion ?? '—'}</span>
             <span className="hidden h-1 w-1 rounded-full bg-line sm:inline" />
             <span className="hidden md:inline">React 18 · Vite 5</span>

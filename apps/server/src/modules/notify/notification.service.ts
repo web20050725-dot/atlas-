@@ -3,6 +3,8 @@ import { AppException, ERROR_CODES } from '@atlas/shared-types';
 import type { AuthContext } from '../auth/auth.types';
 import { NotificationRepository, type NotificationRow } from './notification.repository';
 import { nextDndDeliveryAt, shouldDelayForDnd, startOfLocalDay } from './notification.dnd';
+import { RealtimeService } from './realtime.service';
+import { RobotService } from './robot.service';
 import {
   DEFAULT_NOTIFICATION_PREFERENCE,
   NOTIFICATION_CATEGORIES,
@@ -83,6 +85,8 @@ export class NotificationService {
     @Inject(NotificationRepository) private readonly repository: NotificationRepository,
     @Inject(NOTIFICATION_CHANNEL_ADAPTERS)
     adapters: NotificationChannelAdapter[],
+    @Inject(RealtimeService) private readonly realtime: RealtimeService,
+    @Inject(RobotService) private readonly robots: RobotService,
   ) {
     for (const adapter of adapters ?? []) {
       this.adapters.set(adapter.channelType, adapter);
@@ -108,11 +112,14 @@ export class NotificationService {
     if (!row) {
       throw new AppException(ERROR_CODES.NOT_FOUND, '通知不存在', 404);
     }
+    await this.emitUnreadUpdated(auth.tenant.id, auth.user.id);
     return row;
   }
 
   async readAll(auth: AuthContext): Promise<{ updated: number }> {
-    return { updated: await this.repository.markAllRead(auth.tenant.id, auth.user.id) };
+    const updated = await this.repository.markAllRead(auth.tenant.id, auth.user.id);
+    await this.emitUnreadUpdated(auth.tenant.id, auth.user.id);
+    return { updated };
   }
 
   async getPreferences(auth: AuthContext): Promise<NotificationPreferenceView> {
@@ -179,6 +186,7 @@ export class NotificationService {
 
     const notificationIds: string[] = [];
     let skippedByDailyGuideLimit = 0;
+    let firstMessage: NotificationMessage | null = null;
     for (const userId of recipients) {
       const preference = await this.resolvePreference(input.tenantId, userId);
       if (input.category === 'guide') {
@@ -213,27 +221,49 @@ export class NotificationService {
         cardJson,
       });
       notificationIds.push(notification.id);
+      const message: NotificationMessage = {
+        notificationId: notification.id,
+        tenantId: input.tenantId,
+        userId,
+        category: input.category,
+        title: input.title,
+        body,
+        card: cardJson,
+        ...(target ? { target } : {}),
+        urgent,
+      };
+      if (!firstMessage) firstMessage = message;
       try {
-        await this.routeNotification(
-          {
-            notificationId: notification.id,
-            tenantId: input.tenantId,
-            userId,
-            category: input.category,
-            title: input.title,
-            body,
-            card: cardJson,
-            ...(target ? { target } : {}),
-            urgent,
-          },
-          preference,
-          timezone,
-          now,
+        await this.emitNotificationCreated(notification, input.tenantId, userId);
+      } catch (error) {
+        this.logger.warn(
+          `通知 ${notification.id} 实时推送失败（站内通知已保留）：${errorText(error)}`,
         );
+      }
+      try {
+        await this.routeNotification(message, preference, timezone, now);
       } catch (error) {
         this.logger.error(
           `通知 ${notification.id} 外部通道路由失败，站内通知已保留：${errorText(error)}`,
         );
+      }
+    }
+
+    if (firstMessage) {
+      try {
+        await this.robots.dispatch({
+          tenantId: input.tenantId,
+          notificationId: firstMessage.notificationId,
+          category: input.category,
+          title: input.title,
+          body: input.body ?? '',
+          card: firstMessage.card,
+          urgent: input.urgent === true,
+          ...(input.target ? { target: input.target } : {}),
+          now,
+        });
+      } catch (error) {
+        this.logger.warn(`群机器人通知投递调度失败：${errorText(error)}`);
       }
     }
 
@@ -242,6 +272,37 @@ export class NotificationService {
       recipients: recipients.length,
       skippedByDailyGuideLimit,
     };
+  }
+
+  private async emitNotificationCreated(
+    notification: NotificationRow,
+    tenantId: string,
+    userId: string,
+  ): Promise<void> {
+    const summary = await this.repository.unreadSummary(tenantId, userId);
+    await this.realtime.publishToUser(tenantId, userId, 'notification.created', {
+      notification: {
+        id: notification.id,
+        category: notification.category,
+        title: notification.title,
+        card: notification.cardJson,
+        isRead: notification.isRead,
+        readAt: notification.readAt,
+        createdAt: notification.createdAt,
+      },
+      unread: summary.unread,
+      todo: summary.todo,
+    });
+    await this.realtime.publishToUser(tenantId, userId, 'unread.updated', summary);
+  }
+
+  private async emitUnreadUpdated(tenantId: string, userId: string): Promise<void> {
+    try {
+      const summary = await this.repository.unreadSummary(tenantId, userId);
+      await this.realtime.publishToUser(tenantId, userId, 'unread.updated', summary);
+    } catch (error) {
+      this.logger.warn(`未读汇总实时推送失败：${errorText(error)}`);
+    }
   }
 
   /**
@@ -326,6 +387,7 @@ export class NotificationService {
       await this.attemptChannels(message, preference, boundChannels, now, startIndex + 1);
       processed += 1;
     }
+    processed += await this.robots.deliverDue(now, limit);
     return processed;
   }
 

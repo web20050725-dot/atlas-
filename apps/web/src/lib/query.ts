@@ -12,6 +12,14 @@ export const queryClient = new QueryClient({
 
 export const queryKeys = {
   me: ['me'] as const,
+  notifications: {
+    all: ['notifications'] as const,
+    unread: ['notifications', 'unread'] as const,
+    list: (params: Record<string, unknown> = {}) => ['notifications', 'list', params] as const,
+    robots: ['notifications', 'robots'] as const,
+    robotDeliveries: (params: Record<string, unknown> = {}) =>
+      ['notifications', 'robots', 'deliveries', params] as const,
+  },
   dashboard: ['dashboard'] as const,
   tasks: (params: Record<string, unknown> = {}) => ['tasks', params] as const,
   task: (id: string) => ['task', id] as const,

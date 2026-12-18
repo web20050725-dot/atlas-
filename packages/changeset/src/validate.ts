@@ -263,6 +263,9 @@ export function validateChangeset(
         break;
       case 'public_form.remove':
         break;
+      case 'notify.robot.upsert':
+      case 'notify.robot.remove':
+        break;
       default:
         break;
     }
@@ -330,6 +333,12 @@ export function isHighRiskChangeset(ops: readonly AtomicOp[]): HighRiskResult {
         break;
       case 'mcp.server.upsert':
         reasons.push(`注册或变更外部 MCP 服务（外部数据出口）：${op.code}`);
+        break;
+      case 'notify.robot.upsert':
+        reasons.push(`注册或变更群机器人 Webhook 通道（外部数据出口）：${op.code}`);
+        break;
+      case 'notify.robot.remove':
+        reasons.push(`移除群机器人 Webhook 通道：${op.code}`);
         break;
       default:
         break;

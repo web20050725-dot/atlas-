@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
 import { systemApi } from '@/features/system/api';
+import { notificationsApi } from '@/features/notifications/api';
 import { workspaceApi } from '@/features/workspace/api';
 import { queryKeys } from '@/lib/query';
 
@@ -13,6 +14,16 @@ export default function ChannelsPage() {
   const queryClient = useQueryClient();
   const settings = useQuery({ queryKey: queryKeys.system.settings, queryFn: systemApi.settings });
   const dashboard = useQuery({ queryKey: queryKeys.dashboard, queryFn: workspaceApi.dashboard });
+  const robots = useQuery({
+    queryKey: queryKeys.notifications.robots,
+    queryFn: notificationsApi.robots,
+    retry: false,
+  });
+  const robotDeliveries = useQuery({
+    queryKey: queryKeys.notifications.robotDeliveries({ limit: 10 }),
+    queryFn: () => notificationsApi.robotDeliveries({ limit: 10 }),
+    retry: false,
+  });
 
   const bind = useMutation({
     mutationFn: workspaceApi.bindChannel,
@@ -93,6 +104,69 @@ export default function ChannelsPage() {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>群机器人通道</CardTitle>
+          <CardDescription>
+            企业微信群机器人、钉钉群机器人与自定义 Webhook 通过配置变更集注册与发布，支持
+            SSRF 外发校验、失败退避重试与投递日志查看。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {(robots.data ?? []).length === 0 ? (
+            <p className="text-sm text-ink-3">尚未配置群机器人；可通过配置变更集提交 notify.robot.upsert。</p>
+          ) : (
+            <div className="space-y-2">
+              {(robots.data ?? []).map((robot) => (
+                <div
+                  key={robot.code}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line px-3 py-2"
+                >
+                  <div>
+                    <p className="text-sm font-medium text-ink">{robot.name}</p>
+                    <p className="font-mono text-[11px] text-ink-3">
+                      {robot.code} · {robot.channelType} ·{' '}
+                      {robot.categories.length > 0 ? robot.categories.join('/') : '全部分类'}
+                      {robot.hasSecret ? ' · 已配置签名密钥' : ''}
+                    </p>
+                  </div>
+                  <StatusTag label={robot.enabled ? 'enabled' : 'disabled'} tone={robot.enabled ? 'success' : 'neutral'} />
+                </div>
+              ))}
+            </div>
+          )}
+          {(robotDeliveries.data ?? []).length > 0 ? (
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-ink-2">最近投递日志</p>
+              {(robotDeliveries.data ?? []).map((delivery) => (
+                <div
+                  key={delivery.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-muted px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-ink">{delivery.title}</p>
+                    <p className="text-ink-3">
+                      {delivery.robotName} · 第 {delivery.attemptCount}/{delivery.maxAttempts} 次
+                      {delivery.errorMessage ? ` · ${delivery.errorMessage}` : ''}
+                    </p>
+                  </div>
+                  <StatusTag
+                    label={delivery.status}
+                    tone={
+                      delivery.status === 'sent'
+                        ? 'success'
+                        : delivery.status === 'failed'
+                          ? 'danger'
+                          : 'neutral'
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

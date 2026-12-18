@@ -30,6 +30,7 @@ import { automations } from '../../common/db/schema/automation';
 import { dashboards } from '../../common/db/schema/report';
 import { systemSettings } from '../../common/db/schema/system';
 import { mcpServers } from '../../common/db/schema/mcp';
+import { notifyRobots } from '../../common/db/schema/notify-robot';
 import { buildOrgPath, isDescendantPath, orgPathSegment } from '../org/org.domain';
 
 export type ConfigTransaction = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -1397,6 +1398,100 @@ export class ConfigExecutor {
       case 'template.install':
         fail('template.install 需由模板服务展开为具体原子操作后提交');
         return [];
+
+      case 'notify.robot.upsert': {
+        const plainUrl = op.webhookUrlEnc
+          ? this.aes.decrypt(op.webhookUrlEnc)
+          : (op.webhookUrl ?? '');
+        if (!plainUrl) fail('webhookUrl 不能为空');
+        await assertOutboundUrlAllowed(plainUrl, {
+          skipDns: true,
+          allowHosts: parseOutboundAllowHosts(),
+        });
+        const rows = await tx
+          .select()
+          .from(notifyRobots)
+          .where(and(eq(notifyRobots.tenantId, tenantId), eq(notifyRobots.code, op.code)))
+          .for('update')
+          .limit(1);
+        const old = rows[0];
+        const webhookUrlEnc =
+          op.webhookUrlEnc ??
+          (op.webhookUrl ? this.aes.encrypt(op.webhookUrl) : old?.webhookUrlEnc);
+        if (!webhookUrlEnc) fail('webhookUrl 不能为空');
+        const secretEnc =
+          op.secretEnc ?? (op.secret ? this.aes.encrypt(op.secret) : (old?.secretEnc ?? null));
+        const categoriesJson = op.categories ?? old?.categoriesJson ?? [];
+        const nextValues = {
+          name: op.name,
+          channelType: op.channelType,
+          webhookUrlEnc,
+          secretEnc,
+          categoriesJson,
+          enabled: op.enabled ?? old?.enabled ?? true,
+          description: op.description ?? old?.description ?? null,
+          updatedAt: new Date(),
+        };
+        if (old) {
+          await tx
+            .update(notifyRobots)
+            .set(nextValues)
+            .where(and(eq(notifyRobots.tenantId, tenantId), eq(notifyRobots.id, old.id)));
+          return [
+            {
+              op: 'notify.robot.upsert',
+              code: old.code,
+              name: old.name,
+              channelType: old.channelType as 'wecom' | 'dingtalk' | 'webhook',
+              webhookUrlEnc: old.webhookUrlEnc,
+              ...(old.secretEnc ? { secretEnc: old.secretEnc } : {}),
+              categories: old.categoriesJson as Array<'todo' | 'flow' | 'record' | 'guide' | 'system'>,
+              enabled: old.enabled,
+              ...(old.description ? { description: old.description } : {}),
+            },
+          ];
+        }
+        await tx.insert(notifyRobots).values({
+          tenantId,
+          code: op.code,
+          name: op.name,
+          channelType: op.channelType,
+          webhookUrlEnc,
+          secretEnc,
+          categoriesJson,
+          enabled: op.enabled ?? true,
+          description: op.description ?? null,
+          createdBy: actorId,
+        });
+        return [{ op: 'notify.robot.remove', code: op.code }];
+      }
+
+      case 'notify.robot.remove': {
+        const rows = await tx
+          .select()
+          .from(notifyRobots)
+          .where(and(eq(notifyRobots.tenantId, tenantId), eq(notifyRobots.code, op.code)))
+          .for('update')
+          .limit(1);
+        const old = rows[0];
+        if (!old) return [];
+        await tx
+          .delete(notifyRobots)
+          .where(and(eq(notifyRobots.tenantId, tenantId), eq(notifyRobots.id, old.id)));
+        return [
+          {
+            op: 'notify.robot.upsert',
+            code: old.code,
+            name: old.name,
+            channelType: old.channelType as 'wecom' | 'dingtalk' | 'webhook',
+            webhookUrlEnc: old.webhookUrlEnc,
+            ...(old.secretEnc ? { secretEnc: old.secretEnc } : {}),
+            categories: old.categoriesJson as Array<'todo' | 'flow' | 'record' | 'guide' | 'system'>,
+            enabled: old.enabled,
+            ...(old.description ? { description: old.description } : {}),
+          },
+        ];
+      }
 
       case 'mcp.server.upsert': {
         // 事务内仅做字面量与主机名快速校验（完整 DNS 校验已在 ConfigService.applyChangeset 事务外完成，避免持锁阻塞）。

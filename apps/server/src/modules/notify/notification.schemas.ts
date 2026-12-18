@@ -39,6 +39,13 @@ export const notificationPreferenceSchema = z
   });
 
 export type NotificationListQueryInput = z.infer<typeof notificationListQuerySchema>;
+
+export const robotDeliveryQuerySchema = z.object({
+  robotCode: z.string().trim().min(1).max(64).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+export type RobotDeliveryQueryInput = z.infer<typeof robotDeliveryQuerySchema>;
 export type NotificationPreferenceInput = z.infer<typeof notificationPreferenceSchema> & {
   channelPriority?: NotificationChannelType[];
 };

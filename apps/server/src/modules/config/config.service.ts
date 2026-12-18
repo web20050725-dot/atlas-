@@ -1,6 +1,6 @@
 import { hash as argonHash } from 'argon2';
 import { and, count, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
   canAutoApply,
   validateChangeset,
@@ -30,6 +30,7 @@ import {
   parseOutboundAllowHosts,
 } from '../../common/security/outbound-url.guard';
 import type { AuthContext } from '../auth/auth.types';
+import { RealtimeService } from '../notify/realtime.service';
 import { ConfigBroadcastService } from './config.broadcast';
 import { ConfigExecutor } from './config.executor';
 import { ConfigRepository } from './config.repository';
@@ -62,6 +63,9 @@ export class ConfigService {
     @Inject(PermissionCacheService) private readonly cache: PermissionCacheService,
     @Inject(ConfigBroadcastService) private readonly broadcast: ConfigBroadcastService,
     @Inject(AesGcmService) private readonly aes: AesGcmService,
+    @Optional()
+    @Inject(RealtimeService)
+    private readonly realtime?: RealtimeService,
   ) {}
 
   async listVersions(auth: AuthContext) {
@@ -166,6 +170,12 @@ export class ConfigService {
         if (op.op === 'mcp.server.upsert') {
           await assertOutboundUrlAllowed(op.url, { allowHosts });
         }
+        if (op.op === 'notify.robot.upsert') {
+          const url = op.webhookUrlEnc
+            ? this.aes.decrypt(op.webhookUrlEnc)
+            : op.webhookUrl;
+          if (url) await assertOutboundUrlAllowed(url, { allowHosts });
+        }
       }
     }
     const result = await this.db.transaction(async (tx) => {
@@ -264,6 +274,10 @@ export class ConfigService {
 
     await this.broadcast.publishVersion({
       tenantId: auth.tenant.id,
+      version: result.targetVersion,
+      changesetId: id,
+    });
+    await this.realtime?.publishToTenant(auth.tenant.id, 'config.version', {
       version: result.targetVersion,
       changesetId: id,
     });
@@ -444,6 +458,31 @@ export class ConfigService {
           400,
         );
       }
+      if (op.op === 'notify.robot.upsert') {
+        if (source !== 'rollback' && (op.webhookUrlEnc !== undefined || op.secretEnc !== undefined)) {
+          throw new AppException(
+            ERROR_CODES.CFG_VALIDATION_FAILED,
+            '不允许直接提交加密字段 webhookUrlEnc 或 secretEnc',
+            400,
+          );
+        }
+        if (source !== 'rollback' && !op.webhookUrl) {
+          throw new AppException(ERROR_CODES.CFG_VALIDATION_FAILED, '必须提供 webhookUrl', 400);
+        }
+        let url = op.webhookUrl;
+        if (!url && op.webhookUrlEnc) {
+          try {
+            url = this.aes.decrypt(op.webhookUrlEnc);
+          } catch {
+            throw new AppException(
+              ERROR_CODES.CFG_VALIDATION_FAILED,
+              '回滚操作中的 Webhook 密文无法解密',
+              400,
+            );
+          }
+        }
+        if (url) await assertOutboundUrlAllowed(url, { skipDns: true, allowHosts });
+      }
     }
     const context = await this.repository.getContext(tenantId);
     const result = validateChangeset({ ops }, context);
@@ -470,6 +509,14 @@ export class ConfigService {
         });
         continue;
       }
+      if (op.op === 'notify.robot.upsert') {
+        const { webhookUrl, secret, ...rest } = op;
+        const next: Record<string, unknown> = { ...rest };
+        if (webhookUrl && !op.webhookUrlEnc) next.webhookUrlEnc = this.aes.encrypt(webhookUrl);
+        if (secret && !op.secretEnc) next.secretEnc = this.aes.encrypt(secret);
+        output.push(next as AtomicOp);
+        continue;
+      }
       output.push(op);
     }
     return output;
@@ -490,6 +537,22 @@ export class ConfigService {
         const hasPassword = Boolean(record.password || record.passwordHash);
         const { password: _plain, passwordHash: _hash, ...rest } = record;
         return hasPassword ? { ...rest, hasPassword: true } : rest;
+      }
+      if (record.op === 'notify.robot.upsert') {
+        const hasWebhookUrl = Boolean(record.webhookUrl || record.webhookUrlEnc);
+        const hasSecret = Boolean(record.secret || record.secretEnc);
+        const {
+          webhookUrl: _plainUrl,
+          webhookUrlEnc: _encUrl,
+          secret: _plainSecret,
+          secretEnc: _encSecret,
+          ...rest
+        } = record;
+        return {
+          ...rest,
+          ...(hasWebhookUrl ? { hasWebhookUrl: true } : {}),
+          ...(hasSecret ? { hasSecret: true } : {}),
+        };
       }
       return item;
     });
@@ -704,6 +767,10 @@ export class ConfigService {
         return `注册或更新外部 MCP 服务 ${op.code}`;
       case 'mcp.server.remove':
         return `移除外部 MCP 服务 ${op.code}`;
+      case 'notify.robot.upsert':
+        return `配置群机器人通道 ${op.code}`;
+      case 'notify.robot.remove':
+        return `移除群机器人通道 ${op.code}`;
       default:
         return op.op;
     }
