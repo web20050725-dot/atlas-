@@ -78,6 +78,15 @@ export const queryKeys = {
     performance: ['crm', 'performance'] as const,
     records: (objectCode: string) => ['crm', 'records', objectCode] as const,
   },
+  hr: {
+    all: ['hr'] as const,
+    summary: ['hr', 'summary'] as const,
+    monthly: (params: Record<string, unknown> = {}) => ['hr', 'monthly', params] as const,
+    balances: (params: Record<string, unknown> = {}) => ['hr', 'balances', params] as const,
+    ledger: (params: Record<string, unknown> = {}) => ['hr', 'ledger', params] as const,
+    distribution: (params: Record<string, unknown> = {}) => ['hr', 'distribution', params] as const,
+    records: (objectCode: string) => ['hr', 'records', objectCode] as const,
+  },
   h5: (token: string) => ['h5', token] as const,
   collab: {
     all: ['collab'] as const,

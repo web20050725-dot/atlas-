@@ -9,6 +9,7 @@ import { tenantPlugins } from '../../common/db/schema/inventory';
 import type { AuthContext } from '../auth/auth.types';
 import { ConfigService } from '../config/config.service';
 import { CrmService } from '../crm/crm.service';
+import { HrService } from '../hr/hr.service';
 import { InventoryService } from './inventory.service';
 import { PluginRegistry } from './plugin.registry';
 import { PluginRepository } from './plugin.repository';
@@ -22,6 +23,7 @@ export class PluginService {
     @Inject(ConfigService) private readonly config: ConfigService,
     @Inject(InventoryService) private readonly inventory: InventoryService,
     @Inject(CrmService) private readonly crm: CrmService,
+    @Inject(HrService) private readonly hr: HrService,
   ) {}
 
   async list(auth: AuthContext) {
@@ -70,7 +72,8 @@ export class PluginService {
       if (!(await this.repository.hasRole(auth.tenant.id, roleCode))) {
         throw new AppException(
           ERROR_CODES.VALIDATION_FAILED,
-          '请先安装 CRM 业务模板 crm_sales，再安装 plugin_crm 插件',
+          plugin.requiresTemplateHint ??
+            `请先安装包含角色 ${plugin.requiresTemplateRoles?.join(' / ')} 的业务模板，再安装 ${plugin.code} 插件`,
           409,
         );
       }
@@ -224,6 +227,9 @@ export class PluginService {
     }
     if (pluginCode === 'plugin_crm') {
       return this.crm.executeAction(auth, actionCode, input);
+    }
+    if (pluginCode === 'plugin_hr') {
+      return this.hr.executeAction(auth, actionCode, input);
     }
     if (pluginCode !== 'plugin_inventory') {
       throw new AppException(

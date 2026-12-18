@@ -72,4 +72,5 @@ export const crmPlugin: AtlasPlugin = {
     followupReminderEnabled: true,
   }),
   requiresTemplateRoles: ['sales_rep', 'sales_manager'],
+  requiresTemplateHint: '请先安装 CRM 业务模板 crm_sales，再安装 plugin_crm 插件',
 };

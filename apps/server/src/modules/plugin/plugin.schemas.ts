@@ -87,6 +87,11 @@ export const pluginSettingsSchema = z
     maxHold: z.number().int().min(1).max(1000).optional(),
     autoRecycleEnabled: z.boolean().optional(),
     followupReminderEnabled: z.boolean().optional(),
+    defaultGeofenceRadiusM: z.number().int().min(20).max(5000).optional(),
+    defaultLateToleranceMinutes: z.number().int().min(0).max(120).optional(),
+    defaultEarlyToleranceMinutes: z.number().int().min(0).max(120).optional(),
+    allowOutsideAsFieldDefault: z.boolean().optional(),
+    performanceDistributionEnabled: z.boolean().optional(),
   })
   .strict();
 

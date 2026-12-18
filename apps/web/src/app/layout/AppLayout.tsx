@@ -2,12 +2,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Activity,
+  Award,
   BarChart3,
   Blocks,
   Bot,
   Building2,
   CalendarDays,
   Circle,
+  Clock,
   Contact,
   ClipboardList,
   Database,
@@ -29,6 +31,7 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  UserCheck,
   Warehouse,
   Workflow,
   Zap,
@@ -80,6 +83,9 @@ const iconMap: Record<string, LucideIcon> = {
   Megaphone,
   Contact,
   BarChart3,
+  Clock,
+  UserCheck,
+  Award,
 };
 
 function NavIcon({ name, className }: { name: string; className?: string }) {

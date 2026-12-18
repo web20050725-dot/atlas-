@@ -1,0 +1,650 @@
+{
+  "code": "hr_performance",
+  "name": "HR 绩效考核业务包",
+  "version": "1.0.0",
+  "category": "hr",
+  "description": "绩效指标库、月度考核计划发布、员工自评/主管终评/申诉归档流程，敏感薪资字段脱敏保护与部门绩效分布看板。",
+  "requires": [
+    "org_office_base",
+    "hr_attendance"
+  ],
+  "objects": [
+    {
+      "code": "hr_perf_metric",
+      "name": "绩效指标",
+      "groupName": "HR 绩效管理",
+      "icon": "target",
+      "schema": {
+        "titleTemplate": "{title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "指标名称",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "code",
+            "name": "指标编码",
+            "type": "text"
+          },
+          {
+            "code": "weight",
+            "name": "权重（%）",
+            "type": "number",
+            "defaultValue": 100,
+            "config": {
+              "precision": 2,
+              "min": 0,
+              "max": 100
+            }
+          },
+          {
+            "code": "max_score",
+            "name": "满分分值",
+            "type": "number",
+            "defaultValue": 100,
+            "config": {
+              "precision": 2,
+              "min": 1
+            }
+          },
+          {
+            "code": "scoring_rule",
+            "name": "评分规则",
+            "type": "textarea"
+          },
+          {
+            "code": "description",
+            "name": "指标说明",
+            "type": "textarea"
+          },
+          {
+            "code": "status",
+            "name": "状态",
+            "type": "select",
+            "defaultValue": "active",
+            "config": {
+              "options": [
+                {
+                  "value": "active",
+                  "label": "启用"
+                },
+                {
+                  "value": "inactive",
+                  "label": "停用"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "code": "hr_perf_plan",
+      "name": "绩效考核计划",
+      "groupName": "HR 绩效管理",
+      "icon": "clipboard-list",
+      "schema": {
+        "titleTemplate": "{title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "计划名称",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "period",
+            "name": "考核周期（YYYY-MM）",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "scope_dept",
+            "name": "适用范围部门",
+            "type": "org",
+            "required": true
+          },
+          {
+            "code": "metric_id",
+            "name": "考核指标",
+            "type": "relation",
+            "config": {
+              "targetObject": "hr_perf_metric",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "metric_name",
+            "name": "指标名称快照",
+            "type": "text"
+          },
+          {
+            "code": "default_base_salary",
+            "name": "默认基本工资（敏感）",
+            "type": "number",
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "default_bonus_amount",
+            "name": "默认绩效奖金（敏感）",
+            "type": "number",
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "status",
+            "name": "计划状态",
+            "type": "select",
+            "defaultValue": "draft",
+            "config": {
+              "options": [
+                {
+                  "value": "draft",
+                  "label": "草稿"
+                },
+                {
+                  "value": "published",
+                  "label": "已发布"
+                },
+                {
+                  "value": "archived",
+                  "label": "已归档"
+                }
+              ]
+            }
+          },
+          {
+            "code": "publish_date",
+            "name": "发布日期",
+            "type": "date"
+          },
+          {
+            "code": "description",
+            "name": "计划说明",
+            "type": "textarea"
+          }
+        ]
+      }
+    },
+    {
+      "code": "hr_perf_evaluation",
+      "name": "员工考核单",
+      "groupName": "HR 绩效管理",
+      "icon": "award",
+      "schema": {
+        "titleTemplate": "{title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "考核单标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "plan_id",
+            "name": "考核计划",
+            "type": "relation",
+            "required": true,
+            "config": {
+              "targetObject": "hr_perf_plan",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "employee",
+            "name": "被考核人",
+            "type": "user",
+            "required": true
+          },
+          {
+            "code": "evaluator",
+            "name": "考评人",
+            "type": "user",
+            "required": true
+          },
+          {
+            "code": "dept",
+            "name": "所属部门",
+            "type": "org",
+            "required": true
+          },
+          {
+            "code": "period",
+            "name": "考核周期",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "metric_name",
+            "name": "考核指标",
+            "type": "text"
+          },
+          {
+            "code": "base_salary",
+            "name": "基本工资（敏感）",
+            "type": "number",
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "bonus_amount",
+            "name": "绩效奖金（敏感）",
+            "type": "number",
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "self_score",
+            "name": "自评分",
+            "type": "number",
+            "config": {
+              "precision": 2,
+              "min": 0,
+              "max": 100
+            }
+          },
+          {
+            "code": "self_comment",
+            "name": "自评说明",
+            "type": "textarea"
+          },
+          {
+            "code": "self_submitted_at",
+            "name": "自评提交时间",
+            "type": "datetime"
+          },
+          {
+            "code": "manager_score",
+            "name": "主管评分",
+            "type": "number",
+            "config": {
+              "precision": 2,
+              "min": 0,
+              "max": 100
+            }
+          },
+          {
+            "code": "manager_comment",
+            "name": "主管评语",
+            "type": "textarea"
+          },
+          {
+            "code": "manager_reviewed_at",
+            "name": "终评时间",
+            "type": "datetime"
+          },
+          {
+            "code": "final_score",
+            "name": "最终得分",
+            "type": "number",
+            "config": {
+              "precision": 2,
+              "min": 0,
+              "max": 100
+            }
+          },
+          {
+            "code": "final_grade",
+            "name": "绩效等级",
+            "type": "text"
+          },
+          {
+            "code": "status",
+            "name": "考核状态",
+            "type": "select",
+            "defaultValue": "pending",
+            "config": {
+              "options": [
+                {
+                  "value": "pending",
+                  "label": "待自评"
+                },
+                {
+                  "value": "self_submitted",
+                  "label": "待主管终评"
+                },
+                {
+                  "value": "manager_reviewed",
+                  "label": "已终评"
+                },
+                {
+                  "value": "appealed",
+                  "label": "申诉中"
+                },
+                {
+                  "value": "archived",
+                  "label": "已归档"
+                }
+              ]
+            }
+          },
+          {
+            "code": "appeal_reason",
+            "name": "申诉理由",
+            "type": "textarea"
+          },
+          {
+            "code": "appealed_at",
+            "name": "申诉时间",
+            "type": "datetime"
+          },
+          {
+            "code": "appeal_resolution",
+            "name": "申诉处理结果",
+            "type": "textarea"
+          },
+          {
+            "code": "archived_at",
+            "name": "归档时间",
+            "type": "datetime"
+          }
+        ]
+      }
+    }
+  ],
+  "permissions": [
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_perf_metric",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_perf_plan",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_perf_evaluation",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_perf_metric",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_perf_plan",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_perf_evaluation",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_perf_metric",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_perf_plan",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_perf_evaluation",
+      "actions": [
+        "read",
+        "export"
+      ]
+    }
+  ],
+  "dataScopes": [
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_perf_metric",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_perf_plan",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_perf_evaluation",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_perf_metric",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_perf_plan",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_perf_evaluation",
+      "scopeType": "dept_sub"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_perf_metric",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_perf_plan",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_perf_evaluation",
+      "scopeType": "self"
+    }
+  ],
+  "fieldPermissions": [
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_perf_evaluation",
+      "fieldCode": "base_salary",
+      "access": "masked"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_perf_evaluation",
+      "fieldCode": "bonus_amount",
+      "access": "masked"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_perf_plan",
+      "fieldCode": "default_base_salary",
+      "access": "masked"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_perf_plan",
+      "fieldCode": "default_bonus_amount",
+      "access": "masked"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_perf_evaluation",
+      "fieldCode": "base_salary",
+      "access": "masked"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_perf_evaluation",
+      "fieldCode": "bonus_amount",
+      "access": "masked"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_perf_plan",
+      "fieldCode": "default_base_salary",
+      "access": "masked"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_perf_plan",
+      "fieldCode": "default_bonus_amount",
+      "access": "masked"
+    }
+  ],
+  "dashboards": [
+    {
+      "code": "dash_hr_performance",
+      "name": "HR 部门绩效分布看板",
+      "isScreen": false,
+      "roleCodes": [
+        "hr_admin",
+        "hr_supervisor",
+        "hr_employee"
+      ],
+      "layout": {
+        "version": 1,
+        "title": "HR 部门绩效分布看板",
+        "widgets": [
+          {
+            "id": "w_hr_perf_archived",
+            "type": "metric",
+            "title": "已归档考核单数",
+            "span": 6,
+            "query": {
+              "objectCode": "hr_perf_evaluation",
+              "metrics": [
+                {
+                  "op": "count",
+                  "alias": "value"
+                }
+              ],
+              "filterAst": {
+                "op": "eq",
+                "field": "status",
+                "value": "archived"
+              }
+            }
+          },
+          {
+            "id": "w_hr_perf_avg",
+            "type": "metric",
+            "title": "归档考核平均得分",
+            "span": 6,
+            "query": {
+              "objectCode": "hr_perf_evaluation",
+              "metrics": [
+                {
+                  "op": "avg",
+                  "field": "final_score",
+                  "alias": "value"
+                }
+              ],
+              "filterAst": {
+                "op": "eq",
+                "field": "status",
+                "value": "archived"
+              }
+            }
+          },
+          {
+            "id": "w_hr_perf_grade",
+            "type": "pie",
+            "title": "绩效等级分布（A/B/C/D）",
+            "span": 12,
+            "query": {
+              "objectCode": "hr_perf_evaluation",
+              "dimensions": [
+                {
+                  "field": "final_grade",
+                  "alias": "grade"
+                }
+              ],
+              "metrics": [
+                {
+                  "op": "count",
+                  "alias": "count"
+                }
+              ],
+              "filterAst": {
+                "op": "eq",
+                "field": "status",
+                "value": "archived"
+              }
+            }
+          },
+          {
+            "id": "w_hr_perf_dept",
+            "type": "bar",
+            "title": "部门绩效平均分",
+            "span": 12,
+            "query": {
+              "objectCode": "hr_perf_evaluation",
+              "dimensions": [
+                {
+                  "field": "dept",
+                  "alias": "dept"
+                }
+              ],
+              "metrics": [
+                {
+                  "op": "avg",
+                  "field": "final_score",
+                  "alias": "avgScore"
+                },
+                {
+                  "op": "count",
+                  "alias": "total"
+                }
+              ],
+              "filterAst": {
+                "op": "eq",
+                "field": "status",
+                "value": "archived"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

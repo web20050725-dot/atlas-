@@ -140,7 +140,7 @@ export interface TemplateFieldPermission {
   roleCode: string;
   objectCode: string;
   fieldCode: string;
-  access: 'hidden' | 'read' | 'write';
+  access: 'hidden' | 'masked' | 'read' | 'write';
   when?: TemplateWhen;
 }
 

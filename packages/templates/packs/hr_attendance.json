@@ -1,0 +1,1908 @@
+{
+  "code": "hr_attendance",
+  "name": "HR 考勤与假期业务包",
+  "version": "1.0.0",
+  "category": "hr",
+  "description": "考勤组、班次、排班周期、定位与 WiFi 打卡校验（外勤/异常标记）、假期类型与只追加假期余额账本，联动请假/加班/补卡审批流与月度考勤看板。",
+  "requires": [
+    "org_office_base"
+  ],
+  "roles": [
+    {
+      "code": "hr_admin",
+      "name": "HR 管理员",
+      "description": "维护考勤组、班次、排班、假期额度与考核计划，查看全员考勤与绩效分布。"
+    },
+    {
+      "code": "hr_supervisor",
+      "name": "部门主管",
+      "description": "查看本部门及下级员工考勤与考核数据，审批请假/加班/补卡，提交主管终评。"
+    },
+    {
+      "code": "hr_employee",
+      "name": "普通员工",
+      "description": "打卡、查看本人排班/假期余额/月度考勤，提交请假/加班/补卡与自评。"
+    }
+  ],
+  "objects": [
+    {
+      "code": "hr_attendance_group",
+      "name": "考勤组",
+      "groupName": "HR 考勤与假期",
+      "icon": "map-pin",
+      "schema": {
+        "titleTemplate": "{name}",
+        "primaryField": "name",
+        "fields": [
+          {
+            "code": "name",
+            "name": "考勤组名称",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "timezone",
+            "name": "时区",
+            "type": "text",
+            "defaultValue": "Asia/Shanghai"
+          },
+          {
+            "code": "require_gps",
+            "name": "要求 GPS 定位",
+            "type": "boolean",
+            "defaultValue": true
+          },
+          {
+            "code": "latitude",
+            "name": "围栏中心纬度",
+            "type": "number",
+            "config": {
+              "precision": 6
+            }
+          },
+          {
+            "code": "longitude",
+            "name": "围栏中心经度",
+            "type": "number",
+            "config": {
+              "precision": 6
+            }
+          },
+          {
+            "code": "geofence_radius_m",
+            "name": "围栏半径（米）",
+            "type": "number",
+            "defaultValue": 200,
+            "config": {
+              "precision": 0,
+              "min": 20,
+              "max": 5000
+            }
+          },
+          {
+            "code": "require_wifi",
+            "name": "要求 WiFi 校验",
+            "type": "boolean",
+            "defaultValue": false
+          },
+          {
+            "code": "wifi_ssids",
+            "name": "允许的 WiFi SSID（逗号分隔）",
+            "type": "text"
+          },
+          {
+            "code": "outside_action",
+            "name": "围栏外/异常处理",
+            "type": "select",
+            "defaultValue": "mark_field",
+            "config": {
+              "options": [
+                {
+                  "value": "mark_field",
+                  "label": "标记外勤"
+                },
+                {
+                  "value": "reject",
+                  "label": "拒绝打卡"
+                }
+              ]
+            }
+          },
+          {
+            "code": "late_tolerance_minutes",
+            "name": "迟到容差（分钟）",
+            "type": "number",
+            "defaultValue": 5,
+            "config": {
+              "precision": 0,
+              "min": 0,
+              "max": 120
+            }
+          },
+          {
+            "code": "early_tolerance_minutes",
+            "name": "早退容差（分钟）",
+            "type": "number",
+            "defaultValue": 5,
+            "config": {
+              "precision": 0,
+              "min": 0,
+              "max": 120
+            }
+          },
+          {
+            "code": "status",
+            "name": "状态",
+            "type": "select",
+            "defaultValue": "active",
+            "config": {
+              "options": [
+                {
+                  "value": "active",
+                  "label": "启用"
+                },
+                {
+                  "value": "inactive",
+                  "label": "停用"
+                }
+              ]
+            }
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ]
+      }
+    },
+    {
+      "code": "hr_shift",
+      "name": "班次",
+      "groupName": "HR 考勤与假期",
+      "icon": "clock",
+      "schema": {
+        "titleTemplate": "{title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "班次名称",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "start_time",
+            "name": "上班时间（HH:mm）",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "end_time",
+            "name": "下班时间（HH:mm）",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "late_tolerance_minutes",
+            "name": "迟到容差（分钟）",
+            "type": "number",
+            "defaultValue": 5,
+            "config": {
+              "precision": 0,
+              "min": 0,
+              "max": 120
+            }
+          },
+          {
+            "code": "early_tolerance_minutes",
+            "name": "早退容差（分钟）",
+            "type": "number",
+            "defaultValue": 5,
+            "config": {
+              "precision": 0,
+              "min": 0,
+              "max": 120
+            }
+          },
+          {
+            "code": "status",
+            "name": "状态",
+            "type": "select",
+            "defaultValue": "active",
+            "config": {
+              "options": [
+                {
+                  "value": "active",
+                  "label": "启用"
+                },
+                {
+                  "value": "inactive",
+                  "label": "停用"
+                }
+              ]
+            }
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ]
+      }
+    },
+    {
+      "code": "hr_schedule",
+      "name": "排班计划",
+      "groupName": "HR 考勤与假期",
+      "icon": "calendar-days",
+      "schema": {
+        "titleTemplate": "{title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "排班标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "employee",
+            "name": "员工",
+            "type": "user",
+            "required": true
+          },
+          {
+            "code": "dept",
+            "name": "部门",
+            "type": "org",
+            "config": {
+              "defaultCurrentOrg": true
+            }
+          },
+          {
+            "code": "attendance_group",
+            "name": "考勤组",
+            "type": "relation",
+            "required": true,
+            "config": {
+              "targetObject": "hr_attendance_group",
+              "displayField": "name"
+            }
+          },
+          {
+            "code": "shift",
+            "name": "班次",
+            "type": "relation",
+            "required": true,
+            "config": {
+              "targetObject": "hr_shift",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "schedule_date",
+            "name": "排班日期",
+            "type": "date",
+            "required": true
+          },
+          {
+            "code": "cycle_code",
+            "name": "排班周期编码",
+            "type": "text"
+          },
+          {
+            "code": "cycle_type",
+            "name": "周期类型",
+            "type": "select",
+            "defaultValue": "weekly",
+            "config": {
+              "options": [
+                {
+                  "value": "weekly",
+                  "label": "按周"
+                },
+                {
+                  "value": "monthly",
+                  "label": "按月"
+                },
+                {
+                  "value": "custom",
+                  "label": "自定义"
+                }
+              ]
+            }
+          },
+          {
+            "code": "status",
+            "name": "状态",
+            "type": "select",
+            "defaultValue": "planned",
+            "config": {
+              "options": [
+                {
+                  "value": "planned",
+                  "label": "计划"
+                },
+                {
+                  "value": "cancelled",
+                  "label": "取消"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "code": "hr_attendance_record",
+      "name": "打卡记录",
+      "groupName": "HR 考勤与假期",
+      "icon": "fingerprint",
+      "schema": {
+        "titleTemplate": "{title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "打卡标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "employee",
+            "name": "员工",
+            "type": "user",
+            "required": true
+          },
+          {
+            "code": "dept",
+            "name": "部门",
+            "type": "org"
+          },
+          {
+            "code": "attendance_group",
+            "name": "考勤组",
+            "type": "relation",
+            "config": {
+              "targetObject": "hr_attendance_group",
+              "displayField": "name"
+            }
+          },
+          {
+            "code": "shift",
+            "name": "班次",
+            "type": "relation",
+            "config": {
+              "targetObject": "hr_shift",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "work_date",
+            "name": "考勤日期",
+            "type": "date",
+            "required": true
+          },
+          {
+            "code": "punch_type",
+            "name": "打卡类型",
+            "type": "select",
+            "required": true,
+            "config": {
+              "options": [
+                {
+                  "value": "clock_in",
+                  "label": "上班打卡"
+                },
+                {
+                  "value": "clock_out",
+                  "label": "下班打卡"
+                }
+              ]
+            }
+          },
+          {
+            "code": "punch_at",
+            "name": "打卡时间",
+            "type": "datetime"
+          },
+          {
+            "code": "latitude",
+            "name": "打卡纬度",
+            "type": "number",
+            "config": {
+              "precision": 6
+            }
+          },
+          {
+            "code": "longitude",
+            "name": "打卡经度",
+            "type": "number",
+            "config": {
+              "precision": 6
+            }
+          },
+          {
+            "code": "wifi_ssid",
+            "name": "WiFi SSID",
+            "type": "text"
+          },
+          {
+            "code": "location_status",
+            "name": "定位状态",
+            "type": "select",
+            "defaultValue": "inside",
+            "config": {
+              "options": [
+                {
+                  "value": "inside",
+                  "label": "围栏内"
+                },
+                {
+                  "value": "outside",
+                  "label": "围栏外"
+                },
+                {
+                  "value": "no_location",
+                  "label": "无定位"
+                },
+                {
+                  "value": "wifi_mismatch",
+                  "label": "WiFi 不匹配"
+                },
+                {
+                  "value": "makeup",
+                  "label": "补卡"
+                }
+              ]
+            }
+          },
+          {
+            "code": "result",
+            "name": "打卡结果",
+            "type": "select",
+            "defaultValue": "normal",
+            "config": {
+              "options": [
+                {
+                  "value": "normal",
+                  "label": "正常"
+                },
+                {
+                  "value": "late",
+                  "label": "迟到"
+                },
+                {
+                  "value": "early",
+                  "label": "早退"
+                },
+                {
+                  "value": "exception",
+                  "label": "异常"
+                },
+                {
+                  "value": "field",
+                  "label": "外勤"
+                }
+              ]
+            }
+          },
+          {
+            "code": "is_field",
+            "name": "是否外勤",
+            "type": "boolean",
+            "defaultValue": false
+          },
+          {
+            "code": "exception_reason",
+            "name": "异常原因",
+            "type": "text"
+          },
+          {
+            "code": "source",
+            "name": "来源",
+            "type": "select",
+            "defaultValue": "app",
+            "config": {
+              "options": [
+                {
+                  "value": "app",
+                  "label": "移动打卡"
+                },
+                {
+                  "value": "makeup",
+                  "label": "补卡"
+                },
+                {
+                  "value": "import",
+                  "label": "导入"
+                }
+              ]
+            }
+          },
+          {
+            "code": "source_request_id",
+            "name": "来源申请 ID",
+            "type": "text"
+          },
+          {
+            "code": "remark",
+            "name": "备注",
+            "type": "textarea"
+          }
+        ]
+      }
+    },
+    {
+      "code": "hr_leave_type",
+      "name": "假期类型",
+      "groupName": "HR 考勤与假期",
+      "icon": "palmtree",
+      "schema": {
+        "titleTemplate": "{title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "假期名称",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "code",
+            "name": "假期编码",
+            "type": "text"
+          },
+          {
+            "code": "annual_quota_days",
+            "name": "默认年度额度（天）",
+            "type": "number",
+            "defaultValue": 0,
+            "config": {
+              "precision": 1,
+              "min": 0
+            }
+          },
+          {
+            "code": "requires_approval",
+            "name": "需要审批",
+            "type": "boolean",
+            "defaultValue": true
+          },
+          {
+            "code": "status",
+            "name": "状态",
+            "type": "select",
+            "defaultValue": "active",
+            "config": {
+              "options": [
+                {
+                  "value": "active",
+                  "label": "启用"
+                },
+                {
+                  "value": "inactive",
+                  "label": "停用"
+                }
+              ]
+            }
+          },
+          {
+            "code": "remark",
+            "name": "说明",
+            "type": "textarea"
+          }
+        ]
+      }
+    },
+    {
+      "code": "hr_leave_balance",
+      "name": "假期余额",
+      "groupName": "HR 考勤与假期",
+      "icon": "wallet",
+      "schema": {
+        "titleTemplate": "{title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "余额标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "employee",
+            "name": "员工",
+            "type": "user",
+            "required": true
+          },
+          {
+            "code": "leave_type",
+            "name": "假期类型",
+            "type": "relation",
+            "required": true,
+            "config": {
+              "targetObject": "hr_leave_type",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "leave_type_name",
+            "name": "假期名称快照",
+            "type": "text"
+          },
+          {
+            "code": "year",
+            "name": "年度",
+            "type": "number",
+            "required": true,
+            "config": {
+              "precision": 0,
+              "min": 2000,
+              "max": 2100
+            }
+          },
+          {
+            "code": "total_days",
+            "name": "总额度（天）",
+            "type": "number",
+            "required": true,
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "used_days",
+            "name": "已用天数",
+            "type": "number",
+            "defaultValue": 0,
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "remaining_days",
+            "name": "剩余天数",
+            "type": "number",
+            "required": true,
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "status",
+            "name": "状态",
+            "type": "select",
+            "defaultValue": "active",
+            "config": {
+              "options": [
+                {
+                  "value": "active",
+                  "label": "生效"
+                },
+                {
+                  "value": "inactive",
+                  "label": "失效"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "code": "hr_leave_request",
+      "name": "请假申请",
+      "groupName": "HR 考勤与假期",
+      "icon": "calendar-off",
+      "schema": {
+        "titleTemplate": "{title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "请假标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "employee",
+            "name": "申请人",
+            "type": "user",
+            "required": true,
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "dept",
+            "name": "部门",
+            "type": "org",
+            "config": {
+              "defaultCurrentOrg": true
+            }
+          },
+          {
+            "code": "leave_type",
+            "name": "假期类型",
+            "type": "relation",
+            "required": true,
+            "config": {
+              "targetObject": "hr_leave_type",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "balance_id",
+            "name": "假期余额",
+            "type": "relation",
+            "required": true,
+            "config": {
+              "targetObject": "hr_leave_balance",
+              "displayField": "title"
+            }
+          },
+          {
+            "code": "available_days",
+            "name": "当前可用余额（天）",
+            "type": "lookup",
+            "config": {
+              "relationField": "balance_id",
+              "targetField": "remaining_days"
+            }
+          },
+          {
+            "code": "start_date",
+            "name": "开始日期",
+            "type": "date",
+            "required": true
+          },
+          {
+            "code": "end_date",
+            "name": "结束日期",
+            "type": "date",
+            "required": true
+          },
+          {
+            "code": "duration_days",
+            "name": "请假天数",
+            "type": "number",
+            "required": true,
+            "config": {
+              "precision": 2,
+              "min": 0.5
+            }
+          },
+          {
+            "code": "reason",
+            "name": "请假事由",
+            "type": "textarea"
+          },
+          {
+            "code": "status",
+            "name": "状态",
+            "type": "select",
+            "defaultValue": "pending",
+            "config": {
+              "options": [
+                {
+                  "value": "pending",
+                  "label": "审批中"
+                },
+                {
+                  "value": "approved",
+                  "label": "已通过"
+                },
+                {
+                  "value": "rejected",
+                  "label": "已驳回"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "flowCode": "hr_leave_flow"
+    },
+    {
+      "code": "hr_overtime_request",
+      "name": "加班申请",
+      "groupName": "HR 考勤与假期",
+      "icon": "hourglass",
+      "schema": {
+        "titleTemplate": "{title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "加班标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "employee",
+            "name": "申请人",
+            "type": "user",
+            "required": true,
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "dept",
+            "name": "部门",
+            "type": "org",
+            "config": {
+              "defaultCurrentOrg": true
+            }
+          },
+          {
+            "code": "overtime_date",
+            "name": "加班日期",
+            "type": "date",
+            "required": true
+          },
+          {
+            "code": "start_time",
+            "name": "开始时间（HH:mm）",
+            "type": "text"
+          },
+          {
+            "code": "end_time",
+            "name": "结束时间（HH:mm）",
+            "type": "text"
+          },
+          {
+            "code": "hours",
+            "name": "加班时长（小时）",
+            "type": "number",
+            "required": true,
+            "config": {
+              "precision": 2,
+              "min": 0.5
+            }
+          },
+          {
+            "code": "reason",
+            "name": "加班事由",
+            "type": "textarea"
+          },
+          {
+            "code": "status",
+            "name": "状态",
+            "type": "select",
+            "defaultValue": "pending",
+            "config": {
+              "options": [
+                {
+                  "value": "pending",
+                  "label": "审批中"
+                },
+                {
+                  "value": "approved",
+                  "label": "已通过"
+                },
+                {
+                  "value": "rejected",
+                  "label": "已驳回"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "flowCode": "hr_overtime_flow"
+    },
+    {
+      "code": "hr_makeup_request",
+      "name": "补卡申请",
+      "groupName": "HR 考勤与假期",
+      "icon": "file-clock",
+      "schema": {
+        "titleTemplate": "{title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "补卡标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "employee",
+            "name": "申请人",
+            "type": "user",
+            "required": true,
+            "config": {
+              "defaultCurrentUser": true
+            }
+          },
+          {
+            "code": "dept",
+            "name": "部门",
+            "type": "org",
+            "config": {
+              "defaultCurrentOrg": true
+            }
+          },
+          {
+            "code": "attendance_group",
+            "name": "考勤组",
+            "type": "relation",
+            "config": {
+              "targetObject": "hr_attendance_group",
+              "displayField": "name"
+            }
+          },
+          {
+            "code": "work_date",
+            "name": "补卡日期",
+            "type": "date",
+            "required": true
+          },
+          {
+            "code": "punch_type",
+            "name": "补卡类型",
+            "type": "select",
+            "required": true,
+            "config": {
+              "options": [
+                {
+                  "value": "clock_in",
+                  "label": "上班补卡"
+                },
+                {
+                  "value": "clock_out",
+                  "label": "下班补卡"
+                }
+              ]
+            }
+          },
+          {
+            "code": "punch_at",
+            "name": "补卡时间",
+            "type": "datetime",
+            "required": true
+          },
+          {
+            "code": "reason",
+            "name": "补卡事由",
+            "type": "textarea",
+            "required": true
+          },
+          {
+            "code": "status",
+            "name": "状态",
+            "type": "select",
+            "defaultValue": "pending",
+            "config": {
+              "options": [
+                {
+                  "value": "pending",
+                  "label": "审批中"
+                },
+                {
+                  "value": "approved",
+                  "label": "已通过"
+                },
+                {
+                  "value": "rejected",
+                  "label": "已驳回"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "flowCode": "hr_makeup_flow"
+    },
+    {
+      "code": "hr_monthly_attendance",
+      "name": "月度考勤统计",
+      "groupName": "HR 考勤与假期",
+      "icon": "bar-chart-3",
+      "schema": {
+        "titleTemplate": "{title}",
+        "primaryField": "title",
+        "fields": [
+          {
+            "code": "title",
+            "name": "统计标题",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "month",
+            "name": "月份（YYYY-MM）",
+            "type": "text",
+            "required": true
+          },
+          {
+            "code": "employee",
+            "name": "员工",
+            "type": "user",
+            "required": true
+          },
+          {
+            "code": "dept",
+            "name": "部门",
+            "type": "org"
+          },
+          {
+            "code": "planned_days",
+            "name": "应出勤天数",
+            "type": "number",
+            "defaultValue": 0,
+            "config": {
+              "precision": 0,
+              "min": 0
+            }
+          },
+          {
+            "code": "attended_days",
+            "name": "实际出勤天数",
+            "type": "number",
+            "defaultValue": 0,
+            "config": {
+              "precision": 0,
+              "min": 0
+            }
+          },
+          {
+            "code": "late_count",
+            "name": "迟到次数",
+            "type": "number",
+            "defaultValue": 0,
+            "config": {
+              "precision": 0,
+              "min": 0
+            }
+          },
+          {
+            "code": "early_count",
+            "name": "早退次数",
+            "type": "number",
+            "defaultValue": 0,
+            "config": {
+              "precision": 0,
+              "min": 0
+            }
+          },
+          {
+            "code": "missed_count",
+            "name": "缺卡/缺勤天数",
+            "type": "number",
+            "defaultValue": 0,
+            "config": {
+              "precision": 0,
+              "min": 0
+            }
+          },
+          {
+            "code": "exception_count",
+            "name": "异常次数",
+            "type": "number",
+            "defaultValue": 0,
+            "config": {
+              "precision": 0,
+              "min": 0
+            }
+          },
+          {
+            "code": "field_count",
+            "name": "外勤次数",
+            "type": "number",
+            "defaultValue": 0,
+            "config": {
+              "precision": 0,
+              "min": 0
+            }
+          },
+          {
+            "code": "leave_days",
+            "name": "请假天数",
+            "type": "number",
+            "defaultValue": 0,
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          },
+          {
+            "code": "overtime_hours",
+            "name": "加班小时数",
+            "type": "number",
+            "defaultValue": 0,
+            "config": {
+              "precision": 2,
+              "min": 0
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "flows": [
+    {
+      "code": "hr_leave_flow",
+      "name": "请假审批流",
+      "objectCode": "hr_leave_request",
+      "definition": {
+        "root": {
+          "id": "hr_leave_start",
+          "type": "start",
+          "name": "发起",
+          "next": {
+            "id": "hr_leave_approve",
+            "type": "approve",
+            "name": "部门主管审批",
+            "assigneeStrategy": {
+              "type": "role",
+              "roleCodes": [
+                "hr_supervisor"
+              ]
+            },
+            "multiMode": "or",
+            "emptyStrategy": "skip",
+            "next": {
+              "id": "hr_leave_end",
+              "type": "end",
+              "name": "结束"
+            }
+          }
+        },
+        "settings": {
+          "allowWithdraw": true,
+          "withdrawRule": "before_first_approve",
+          "autoApproveIfSameAsStarter": false,
+          "dedupeConsecutiveApprover": true,
+          "notifyStarterOnApprove": true
+        }
+      }
+    },
+    {
+      "code": "hr_overtime_flow",
+      "name": "加班审批流",
+      "objectCode": "hr_overtime_request",
+      "definition": {
+        "root": {
+          "id": "hr_overtime_start",
+          "type": "start",
+          "name": "发起",
+          "next": {
+            "id": "hr_overtime_approve",
+            "type": "approve",
+            "name": "部门主管审批",
+            "assigneeStrategy": {
+              "type": "role",
+              "roleCodes": [
+                "hr_supervisor"
+              ]
+            },
+            "multiMode": "or",
+            "emptyStrategy": "skip",
+            "next": {
+              "id": "hr_overtime_end",
+              "type": "end",
+              "name": "结束"
+            }
+          }
+        },
+        "settings": {
+          "allowWithdraw": true,
+          "withdrawRule": "before_first_approve",
+          "autoApproveIfSameAsStarter": false,
+          "dedupeConsecutiveApprover": true,
+          "notifyStarterOnApprove": true
+        }
+      }
+    },
+    {
+      "code": "hr_makeup_flow",
+      "name": "补卡审批流",
+      "objectCode": "hr_makeup_request",
+      "definition": {
+        "root": {
+          "id": "hr_makeup_start",
+          "type": "start",
+          "name": "发起",
+          "next": {
+            "id": "hr_makeup_approve",
+            "type": "approve",
+            "name": "部门主管审批",
+            "assigneeStrategy": {
+              "type": "role",
+              "roleCodes": [
+                "hr_supervisor"
+              ]
+            },
+            "multiMode": "or",
+            "emptyStrategy": "skip",
+            "next": {
+              "id": "hr_makeup_end",
+              "type": "end",
+              "name": "结束"
+            }
+          }
+        },
+        "settings": {
+          "allowWithdraw": true,
+          "withdrawRule": "before_first_approve",
+          "autoApproveIfSameAsStarter": false,
+          "dedupeConsecutiveApprover": true,
+          "notifyStarterOnApprove": true
+        }
+      }
+    }
+  ],
+  "automations": [
+    {
+      "code": "hr_leave_balance_check_create",
+      "name": "请假天数不得超过假期余额（新建）",
+      "triggerType": "record.before_create",
+      "triggerConfig": {
+        "objectCode": "hr_leave_request"
+      },
+      "conditionAst": {
+        "op": "gt",
+        "field": "duration_days",
+        "valueField": "available_days"
+      },
+      "actions": [
+        {
+          "type": "data.validate",
+          "field": "duration_days",
+          "message": "假期余额不足，无法提交申请"
+        }
+      ]
+    },
+    {
+      "code": "hr_leave_balance_check_update",
+      "name": "请假天数不得超过假期余额（修改）",
+      "triggerType": "record.before_update",
+      "triggerConfig": {
+        "objectCode": "hr_leave_request"
+      },
+      "conditionAst": {
+        "op": "gt",
+        "field": "duration_days",
+        "valueField": "available_days"
+      },
+      "actions": [
+        {
+          "type": "data.validate",
+          "field": "duration_days",
+          "message": "假期余额不足，无法提交申请"
+        }
+      ]
+    },
+    {
+      "code": "hr_leave_approved_deduct_balance",
+      "name": "请假审批通过后扣减假期余额并回写月度考勤",
+      "triggerType": "flow.approved",
+      "triggerConfig": {
+        "flowCode": "hr_leave_flow"
+      },
+      "actions": [
+        {
+          "type": "plugin.invoke",
+          "plugin": "plugin_hr",
+          "action": "hr.leave.on_approved",
+          "input": {
+            "requestId": "{{trigger.recordId}}"
+          }
+        }
+      ]
+    },
+    {
+      "code": "hr_overtime_approved_recalculate",
+      "name": "加班审批通过后回写月度考勤",
+      "triggerType": "flow.approved",
+      "triggerConfig": {
+        "flowCode": "hr_overtime_flow"
+      },
+      "actions": [
+        {
+          "type": "plugin.invoke",
+          "plugin": "plugin_hr",
+          "action": "hr.overtime.on_approved",
+          "input": {
+            "requestId": "{{trigger.recordId}}"
+          }
+        }
+      ]
+    },
+    {
+      "code": "hr_makeup_approved_create_record",
+      "name": "补卡审批通过后生成补卡记录并回写月度考勤",
+      "triggerType": "flow.approved",
+      "triggerConfig": {
+        "flowCode": "hr_makeup_flow"
+      },
+      "actions": [
+        {
+          "type": "plugin.invoke",
+          "plugin": "plugin_hr",
+          "action": "hr.makeup.on_approved",
+          "input": {
+            "requestId": "{{trigger.recordId}}"
+          }
+        }
+      ]
+    }
+  ],
+  "permissions": [
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_attendance_group",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_shift",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_leave_type",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_schedule",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_attendance_record",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_leave_balance",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_leave_request",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_overtime_request",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_makeup_request",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_monthly_attendance",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_attendance_group",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_attendance_group",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_shift",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_shift",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_leave_type",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_leave_type",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_schedule",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_schedule",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_attendance_record",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_attendance_record",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_leave_balance",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_leave_balance",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_leave_request",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_leave_request",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_overtime_request",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_overtime_request",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_makeup_request",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_makeup_request",
+      "actions": [
+        "read",
+        "write",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_monthly_attendance",
+      "actions": [
+        "read",
+        "export"
+      ]
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_monthly_attendance",
+      "actions": [
+        "read",
+        "export"
+      ]
+    }
+  ],
+  "dataScopes": [
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_attendance_group",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_shift",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_leave_type",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_schedule",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_attendance_record",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_leave_balance",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_leave_request",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_overtime_request",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_makeup_request",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_admin",
+      "objectCode": "hr_monthly_attendance",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_attendance_group",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_attendance_group",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_shift",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_shift",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_leave_type",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_leave_type",
+      "scopeType": "all"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_schedule",
+      "scopeType": "dept_sub"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_schedule",
+      "scopeType": "self"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_attendance_record",
+      "scopeType": "dept_sub"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_attendance_record",
+      "scopeType": "self"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_leave_balance",
+      "scopeType": "dept_sub"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_leave_balance",
+      "scopeType": "self"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_leave_request",
+      "scopeType": "dept_sub"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_leave_request",
+      "scopeType": "self"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_overtime_request",
+      "scopeType": "dept_sub"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_overtime_request",
+      "scopeType": "self"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_makeup_request",
+      "scopeType": "dept_sub"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_makeup_request",
+      "scopeType": "self"
+    },
+    {
+      "roleCode": "hr_supervisor",
+      "objectCode": "hr_monthly_attendance",
+      "scopeType": "dept_sub"
+    },
+    {
+      "roleCode": "hr_employee",
+      "objectCode": "hr_monthly_attendance",
+      "scopeType": "self"
+    }
+  ],
+  "dashboards": [
+    {
+      "code": "dash_hr_attendance",
+      "name": "HR 月度考勤与假期看板",
+      "isScreen": false,
+      "roleCodes": [
+        "hr_admin",
+        "hr_supervisor",
+        "hr_employee"
+      ],
+      "layout": {
+        "version": 1,
+        "title": "HR 月度考勤与假期看板",
+        "widgets": [
+          {
+            "id": "w_hr_attended_total",
+            "type": "metric",
+            "title": "累计出勤天数",
+            "span": 6,
+            "query": {
+              "objectCode": "hr_monthly_attendance",
+              "metrics": [
+                {
+                  "op": "sum",
+                  "field": "attended_days",
+                  "alias": "value"
+                }
+              ]
+            }
+          },
+          {
+            "id": "w_hr_leave_total",
+            "type": "metric",
+            "title": "累计请假天数",
+            "span": 6,
+            "query": {
+              "objectCode": "hr_monthly_attendance",
+              "metrics": [
+                {
+                  "op": "sum",
+                  "field": "leave_days",
+                  "alias": "value"
+                }
+              ]
+            }
+          },
+          {
+            "id": "w_hr_result_dist",
+            "type": "pie",
+            "title": "打卡结果分布",
+            "span": 12,
+            "query": {
+              "objectCode": "hr_attendance_record",
+              "dimensions": [
+                {
+                  "field": "result",
+                  "alias": "result"
+                }
+              ],
+              "metrics": [
+                {
+                  "op": "count",
+                  "alias": "count"
+                }
+              ]
+            }
+          },
+          {
+            "id": "w_hr_monthly_table",
+            "type": "table",
+            "title": "月度考勤统计明细",
+            "span": 12,
+            "query": {
+              "objectCode": "hr_monthly_attendance",
+              "dimensions": [
+                {
+                  "field": "month",
+                  "alias": "month"
+                },
+                {
+                  "field": "employee",
+                  "alias": "employee"
+                }
+              ],
+              "metrics": [
+                {
+                  "op": "sum",
+                  "field": "planned_days",
+                  "alias": "plannedDays"
+                },
+                {
+                  "op": "sum",
+                  "field": "attended_days",
+                  "alias": "attendedDays"
+                },
+                {
+                  "op": "sum",
+                  "field": "late_count",
+                  "alias": "lateCount"
+                },
+                {
+                  "op": "sum",
+                  "field": "field_count",
+                  "alias": "fieldCount"
+                },
+                {
+                  "op": "sum",
+                  "field": "leave_days",
+                  "alias": "leaveDays"
+                },
+                {
+                  "op": "sum",
+                  "field": "overtime_hours",
+                  "alias": "overtimeHours"
+                }
+              ]
+            }
+          },
+          {
+            "id": "w_hr_balance_table",
+            "type": "table",
+            "title": "假期余额台账",
+            "span": 12,
+            "query": {
+              "objectCode": "hr_leave_balance",
+              "dimensions": [
+                {
+                  "field": "employee",
+                  "alias": "employee"
+                },
+                {
+                  "field": "leave_type_name",
+                  "alias": "leaveType"
+                }
+              ],
+              "metrics": [
+                {
+                  "op": "sum",
+                  "field": "total_days",
+                  "alias": "totalDays"
+                },
+                {
+                  "op": "sum",
+                  "field": "used_days",
+                  "alias": "usedDays"
+                },
+                {
+                  "op": "sum",
+                  "field": "remaining_days",
+                  "alias": "remainingDays"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

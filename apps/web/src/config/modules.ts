@@ -245,6 +245,27 @@ export const MODULES: readonly ModuleConfig[] = [
     ],
   },
   {
+    key: 'hr',
+    label: 'HR 考勤绩效',
+    icon: 'UserCheck',
+    children: [
+      {
+        path: '/hr/attendance',
+        name: 'hr-attendance',
+        label: '考勤与假期',
+        icon: 'Clock',
+        permission: 'obj:hr_attendance_group:read',
+      },
+      {
+        path: '/hr/performance',
+        name: 'hr-performance',
+        label: '绩效考核',
+        icon: 'Award',
+        permission: 'obj:hr_perf_plan:read',
+      },
+    ],
+  },
+  {
     key: 'collab',
     label: '协同办公',
     icon: 'Megaphone',
@@ -308,6 +329,8 @@ export const IMPLEMENTED_PAGES: Record<string, () => Promise<PageModule>> = {
   inventory: () => import('@/features/inventory/pages/InventoryPage'),
   crm: () => import('@/features/crm/pages/CrmPage'),
   'crm-performance': () => import('@/features/crm/pages/CrmPerformancePage'),
+  'hr-attendance': () => import('@/features/hr/pages/HrPage'),
+  'hr-performance': () => import('@/features/hr/pages/HrPerformancePage'),
   system: () => import('@/features/system/pages/SettingsPage'),
   'system-ops': () => import('@/features/system/pages/SystemOpsPage'),
   'system-changesets': () => import('@/features/system/pages/ChangesetPage'),

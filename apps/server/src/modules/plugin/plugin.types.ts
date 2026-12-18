@@ -43,4 +43,6 @@ export interface AtlasPlugin {
   defaultSettings?(): Record<string, unknown>;
   /** 可选：依赖的业务模板编码；安装前需已存在关键角色（避免顺序错误）。 */
   requiresTemplateRoles?: string[];
+  /** 可选：依赖模板缺失时的安装提示；未声明时使用通用提示。 */
+  requiresTemplateHint?: string;
 }

@@ -20,6 +20,8 @@ import presetMachining from '../packs/preset_factory_machining.json';
 import presetAssembly from '../packs/preset_factory_assembly.json';
 import presetFood from '../packs/preset_factory_food.json';
 import crmSales from '../packs/crm_sales.json';
+import hrAttendance from '../packs/hr_attendance.json';
+import hrPerformance from '../packs/hr_performance.json';
 
 const packs = [
   orgOfficeBase,
@@ -43,6 +45,8 @@ const packs = [
   presetAssembly,
   presetFood,
   crmSales,
+  hrAttendance,
+  hrPerformance,
 ] as unknown as TemplatePack[];
 
 export const TEMPLATE_PACKS: readonly TemplatePack[] = packs;
