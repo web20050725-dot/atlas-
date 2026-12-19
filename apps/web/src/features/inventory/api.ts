@@ -5,8 +5,11 @@ export type InventoryQuality = 'good' | 'defect';
 export interface InventoryBalance {
   id: string;
   warehouseId: string;
+  warehouseName?: string | null;
   materialId: string;
+  materialName?: string | null;
   skuId: string | null;
+  skuName?: string | null;
   quality: InventoryQuality;
   qty: string;
   lockedQty: string;
@@ -16,8 +19,11 @@ export interface InventoryBalance {
 export interface InventoryLedgerRow {
   id: string;
   warehouseId: string;
+  warehouseName?: string | null;
   materialId: string;
+  materialName?: string | null;
   skuId: string | null;
+  skuName?: string | null;
   quality: InventoryQuality;
   direction: string;
   qty: string;
@@ -31,8 +37,11 @@ export interface InventoryLedgerRow {
 export interface InventoryStockLimit {
   id: string;
   warehouseId: string | null;
+  warehouseName?: string | null;
   materialId: string;
+  materialName?: string | null;
   skuId: string | null;
+  skuName?: string | null;
   quality: InventoryQuality;
   minQty: string | null;
   maxQty: string | null;
@@ -47,8 +56,11 @@ export interface InventoryStockLimit {
 export interface InventoryStockAlert {
   limitId: string;
   warehouseId: string | null;
+  warehouseName?: string | null;
   materialId: string;
+  materialName?: string | null;
   skuId: string | null;
+  skuName?: string | null;
   quality: InventoryQuality;
   minQty: string | null;
   maxQty: string | null;
