@@ -2,10 +2,8 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Check, Package, Sparkles } from 'lucide-react';
-import { StatusTag } from '@atlas/ui-web';
-import { Button } from '@/components/ui/button';
+import { Button, PageHeader, StatusTag } from '@atlas/ui-web';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { PageHeader } from '@/components/ui/page-header';
 import { configApi } from '@/features/config/api';
 import { queryKeys } from '@/lib/query';
 import type { TemplatePackage } from '@/types/domain';
@@ -17,7 +15,8 @@ export default function TemplateCenterPage() {
     queryKey: queryKeys.config.templates,
     queryFn: configApi.templates,
   });
-  const [overrides, setOverrides] = useState<Record<string, boolean>>({});
+  /* 仅记录本次会话已生成待发布草稿的模板 ID，绝不反转已安装状态 */
+  const [draftedIds, setDraftedIds] = useState<Record<string, string>>({});
   const [category, setCategory] = useState('全部');
 
   const install = useMutation({
@@ -26,8 +25,10 @@ export default function TemplateCenterPage() {
         ? configApi.upgradeTemplate(template.code)
         : configApi.installTemplate(template.code),
     onSuccess: (result, template) => {
-      setOverrides((prev) => ({ ...prev, [template.id]: !template.installed }));
-      toast.success(`变更集 ${result.id} 已创建，配置管理员发布后生效`);
+      setDraftedIds((prev) => ({ ...prev, [template.id]: result.id }));
+      toast.success(
+        `${template.installed ? '升级' : '安装'}变更集 ${result.id} 已创建，请在「配置版本」确认发布`,
+      );
       void queryClient.invalidateQueries({ queryKey: queryKeys.config.changesets });
     },
     onError: (error) => toast.error(error.message),
@@ -45,21 +46,18 @@ export default function TemplateCenterPage() {
     <div className="space-y-5">
       <PageHeader
         title="模板中心"
-        description="企业办公、工厂制造与行业预设以模板包交付；安装/升级先创建变更集，不直接覆盖线上配置。"
-        actions={<StatusTag label="演示环境" tone="info" />}
+        description="企业办公、工厂制造与行业预设以模板包交付；安装或升级均先生成变更集，不直接覆盖线上配置。"
       />
 
-      <div className="flex flex-wrap gap-2">
+      <div className="inline-flex flex-wrap rounded-control border border-line bg-muted/60 p-1">
         {categories.map((item) => (
           <button
             key={item}
             type="button"
             onClick={() => setCategory(item)}
             className={cn(
-              'rounded-full border px-3 py-1 text-xs',
-              category === item
-                ? 'border-primary bg-primary/10 text-primary'
-                : 'border-line bg-surface text-ink-2 hover:bg-muted',
+              'rounded-md px-3 py-1.5 text-[13px] font-medium transition',
+              category === item ? 'bg-surface text-ink shadow-xs' : 'text-ink-2 hover:text-ink',
             )}
           >
             {item}
@@ -69,42 +67,45 @@ export default function TemplateCenterPage() {
 
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {rows.map((template) => {
-          const installed = overrides[template.id] ?? template.installed;
+          const pendingChangesetId = draftedIds[template.id];
           return (
             <Card key={template.id} className="flex flex-col">
               <CardHeader>
                 <div className="flex items-start justify-between gap-2">
-                  <span className="grid h-10 w-10 place-items-center rounded-control bg-primary/10 text-primary">
+                  <span className="grid h-10 w-10 place-items-center rounded-xl bg-primary/10 text-primary">
                     <Package className="h-5 w-5" />
                   </span>
-                  {installed ? (
-                    <StatusTag label="已安装" tone="success" />
-                  ) : (
-                    <StatusTag label="未安装" tone="neutral" />
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    {pendingChangesetId ? <StatusTag label="有待发布变更" tone="warning" /> : null}
+                    <StatusTag
+                      label={template.installed ? '已安装' : '未安装'}
+                      tone={template.installed ? 'success' : 'neutral'}
+                    />
+                  </div>
                 </div>
-                <CardTitle className="mt-2 text-base">{template.name}</CardTitle>
+                <CardTitle className="mt-2">{template.name}</CardTitle>
                 <CardDescription>
-                  {template.category} · v{template.version}
+                  {template.category} · <span className="num">v{template.version}</span>
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-1 flex-col gap-3">
                 <p className="text-sm leading-6 text-ink-2">{template.description}</p>
-                <div className="space-y-1">
+                <ul className="space-y-1.5">
                   {template.includes.map((item) => (
-                    <p key={item} className="inline-flex items-center gap-1 text-xs text-ink-2">
-                      <Check className="h-3.5 w-3.5 text-success" /> {item}
-                    </p>
+                    <li key={item} className="flex items-center gap-1.5 text-xs text-ink-2">
+                      <Check className="h-3.5 w-3.5 shrink-0 text-success" />
+                      <span>{item}</span>
+                    </li>
                   ))}
-                </div>
-                <div className="mt-auto flex justify-end">
+                </ul>
+                <div className="mt-auto flex justify-end pt-2">
                   <Button
-                    variant={installed ? 'outline' : 'primary'}
+                    variant={template.installed ? 'outline' : 'primary'}
                     disabled={install.isPending}
-                    onClick={() => install.mutate({ ...template, installed })}
+                    onClick={() => install.mutate(template)}
                   >
                     <Sparkles className="h-4 w-4" />
-                    {installed ? '升级模板' : '安装模板'}
+                    {template.installed ? '升级模板' : '安装模板'}
                   </Button>
                 </div>
               </CardContent>

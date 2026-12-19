@@ -2,10 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Loader2, ShieldCheck } from 'lucide-react';
-import { FormDrawer, StatusTag } from '@atlas/ui-web';
-import { Button } from '@/components/ui/button';
+import { Button, FormDrawer, Input, PageHeader, StatusTag } from '@atlas/ui-web';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { PageHeader } from '@/components/ui/page-header';
 import { configApi } from '@/features/config/api';
 import { orgApi, type IamRole } from '@/features/org/api';
 import { humanizeErrorMessage } from '@/lib/http';
@@ -41,6 +39,7 @@ const PERM_MODULE_LABELS: Record<string, string> = {
   hr: '考勤与绩效',
   collab: '协同办公',
   mcp: '外部扩展网关',
+  obj: '业务单据',
   expense_reimbursement: '费用报销单',
   office_expense: '费用报销单',
   office_leave: '请假申请',
@@ -49,6 +48,11 @@ const PERM_MODULE_LABELS: Record<string, string> = {
   mfg_production_report: '生产报工',
   production_work_order: '生产工单',
 };
+
+function groupKeyOf(code: string): string {
+  const parts = code.split(':');
+  return parts[0] || 'other';
+}
 
 function labelForPermission(code: string): string {
   if (code === '*') return '全部系统权限';
@@ -73,6 +77,7 @@ export default function IamPage() {
   });
   const [editing, setEditing] = useState<IamRole | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [permSearch, setPermSearch] = useState('');
 
   const detail = useQuery({
     queryKey: ['iam', 'role', editing?.id],
@@ -116,19 +121,43 @@ export default function IamPage() {
     onError: (error) => toast.error(humanizeErrorMessage(error.message)),
   });
 
-  const permissions = catalog.data ?? [];
+  const permissions = useMemo(() => catalog.data ?? [], [catalog.data]);
   const list = roles.data ?? [];
+
+  /* 按模块分组并支持关键词搜索 */
+  const groupedPermissions = useMemo(() => {
+    const kw = permSearch.trim().toLowerCase();
+    const map = new Map<string, string[]>();
+    for (const perm of permissions) {
+      const label = labelForPermission(perm);
+      if (kw && !label.toLowerCase().includes(kw) && !perm.toLowerCase().includes(kw)) {
+        continue;
+      }
+      const key = groupKeyOf(perm);
+      map.set(key, [...(map.get(key) ?? []), perm]);
+    }
+    return Array.from(map.entries()).map(([key, items]) => ({
+      key,
+      label: PERM_MODULE_LABELS[key] ?? key,
+      items,
+    }));
+  }, [permissions, permSearch]);
+
+  const toggleGroup = (items: string[]) => {
+    const allChecked = items.every((p) => selected.includes(p));
+    setSelected((prev) =>
+      allChecked
+        ? prev.filter((p) => !items.includes(p))
+        : Array.from(new Set([...prev, ...items])),
+    );
+  };
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="角色与权限"
-        description="管理不同角色可见的功能与数据范围；保存后需确认发布才生效，避免误改影响全员。"
+        description="管理不同角色可见的功能与数据范围；保存后进入配置版本审核发布，防止误改影响全员。"
       />
-
-      <div className="rounded-control border border-line bg-muted/40 px-4 py-3 text-xs leading-6 text-ink-2">
-        权限由服务端统一把关：每个角色分别控制可用功能和可见数据范围，调整后会先存为待发布修改。
-      </div>
 
       {roles.isLoading ? (
         <div className="flex items-center gap-2 text-sm text-ink-2">
@@ -144,8 +173,8 @@ export default function IamPage() {
             <Card key={role.id}>
               <CardHeader className="flex-row items-start justify-between space-y-0">
                 <div>
-                  <CardTitle className="text-base">{role.name}</CardTitle>
-                  <CardDescription>{role.code}</CardDescription>
+                  <CardTitle>{role.name}</CardTitle>
+                  <CardDescription className="num">{role.code}</CardDescription>
                 </div>
                 <div className="flex items-center gap-1">
                   {role.isBuiltin ? <StatusTag label="内置" tone="info" /> : null}
@@ -161,14 +190,14 @@ export default function IamPage() {
                 ) : null}
                 <div className="grid grid-cols-2 gap-2 text-sm">
                   <div>
-                    <p className="text-xs text-ink-3">权限码</p>
-                    <p className="text-ink">
+                    <p className="text-xs text-ink-3">授权项</p>
+                    <p className="num font-medium text-ink">
                       {role.code === 'super_admin' ? '全部' : `${role.permissionCount} 项`}
                     </p>
                   </div>
                   <div>
                     <p className="text-xs text-ink-3">已授予成员</p>
-                    <p className="text-ink">{role.assignmentCount} 人</p>
+                    <p className="num font-medium text-ink">{role.assignmentCount} 人</p>
                   </div>
                 </div>
                 <Button
@@ -178,6 +207,7 @@ export default function IamPage() {
                   title={role.code === 'super_admin' ? '超级管理员固定拥有全部权限' : undefined}
                   onClick={() => {
                     setSelected([]);
+                    setPermSearch('');
                     setEditing(role);
                   }}
                 >
@@ -192,17 +222,22 @@ export default function IamPage() {
       <FormDrawer
         open={Boolean(editing)}
         title={`编辑权限 · ${editing?.name ?? ''}`}
-        description="保存后会生成待发布修改，确认发布后权限立即生效。"
+        description="按业务模块勾选权限，保存后会生成待发布草稿并在发布后立即生效。"
         width="lg"
         onClose={() => setEditing(null)}
         footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setEditing(null)}>
-              取消
-            </Button>
-            <Button disabled={save.isPending || detail.isLoading} onClick={() => save.mutate()}>
-              {save.isPending ? '正在保存…' : '保存修改草稿'}
-            </Button>
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <span className="num text-xs text-ink-3">
+              已选 {selected.length} / {permissions.length} 项
+            </span>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" onClick={() => setEditing(null)}>
+                取消
+              </Button>
+              <Button disabled={save.isPending || detail.isLoading} onClick={() => save.mutate()}>
+                {save.isPending ? '正在保存…' : '保存修改草稿'}
+              </Button>
+            </div>
           </div>
         }
       >
@@ -215,36 +250,86 @@ export default function IamPage() {
             权限加载失败：{humanizeErrorMessage((detail.error as Error)?.message)}
           </div>
         ) : (
-          <>
-            <p className="mb-3 text-xs text-ink-3">
-              已勾选 {selected.length} / {permissions.length} 项权限，保存时会自动对比并仅提交有变动的项。
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {permissions.map((permission) => (
-                <label
-                  key={permission}
-                  className="flex items-start gap-2 rounded-control border border-line px-3 py-2 text-xs"
-                >
-                  <input
-                    type="checkbox"
-                    className="mt-0.5"
-                    checked={selected.includes(permission)}
-                    onChange={(event) =>
-                      setSelected((prev) =>
-                        event.target.checked
-                          ? [...prev, permission]
-                          : prev.filter((item) => item !== permission),
-                      )
-                    }
-                  />
-                  <span className="min-w-0">
-                    <span className="block font-medium text-ink">{labelForPermission(permission)}</span>
-                    <span className="block truncate text-[10px] text-ink-3">{permission}</span>
-                  </span>
-                </label>
-              ))}
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                aria-label="搜索权限项"
+                className="flex-1"
+                placeholder="搜索模块或权限名称…"
+                value={permSearch}
+                onChange={(e) => setPermSearch(e.target.value)}
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setSelected(permissions)}
+              >
+                全选
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setSelected([])}>
+                清空
+              </Button>
             </div>
-          </>
+
+            <div className="space-y-3">
+              {groupedPermissions.map((group) => {
+                const allChecked = group.items.every((p) => selected.includes(p));
+                return (
+                  <div key={group.key} className="space-y-2 rounded-xl border border-line bg-muted/40 p-3.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[13px] font-semibold text-ink">
+                        {group.label}（<span className="num">{group.items.length}</span>）
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(group.items)}
+                        className="text-xs font-medium text-primary hover:underline"
+                      >
+                        {allChecked ? '取消本组' : '全选本组'}
+                      </button>
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {group.items.map((permission) => {
+                        const checked = selected.includes(permission);
+                        return (
+                          <label
+                            key={permission}
+                            className={`flex cursor-pointer items-start gap-2 rounded-control border px-3 py-2 text-xs transition ${
+                              checked
+                                ? 'border-primary/40 bg-primary/8 text-ink'
+                                : 'border-line bg-surface text-ink-2 hover:bg-muted'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              className="mt-0.5"
+                              checked={checked}
+                              onChange={(event) =>
+                                setSelected((prev) =>
+                                  event.target.checked
+                                    ? [...prev, permission]
+                                    : prev.filter((item) => item !== permission),
+                                )
+                              }
+                            />
+                            <span className="min-w-0">
+                              <span className="block font-medium text-ink">
+                                {labelForPermission(permission)}
+                              </span>
+                              <span className="num block truncate text-xs text-ink-3">{permission}</span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+              {groupedPermissions.length === 0 && (
+                <p className="py-6 text-center text-sm text-ink-3">没有匹配的权限项</p>
+              )}
+            </div>
+          </div>
         )}
       </FormDrawer>
     </div>

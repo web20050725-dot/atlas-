@@ -2,7 +2,8 @@ import { useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { BookOpen, Headphones, Loader2, Send, ShieldCheck } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button, Textarea } from '@atlas/ui-web';
+import { Card, CardContent } from '@/components/ui/card';
 import { guestPublicApi, type GuestPublicCitation, type GuestPublicImage } from '@/features/agent/api';
 import { getGuestVisitorId } from '@/stores/agent';
 import { cn } from '@/lib/utils';
@@ -74,7 +75,7 @@ export default function GuestSupportPublicPage() {
 
   if (config.isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-ink-3">
+      <div className="flex min-h-screen items-center justify-center text-sm text-ink-3">
         <Loader2 className="mr-2 h-4 w-4 animate-spin" /> 正在连接在线客服…
       </div>
     );
@@ -82,14 +83,16 @@ export default function GuestSupportPublicPage() {
 
   if (config.isError || !config.data) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
-        <div className="w-full max-w-md rounded-card border border-line bg-surface p-6 text-center">
-          <Headphones className="mx-auto h-8 w-8 text-ink-3" />
-          <h1 className="mt-3 text-base font-semibold text-ink">客服暂不可用</h1>
-          <p className="mt-1 text-xs leading-5 text-ink-3">
-            {config.error instanceof Error ? config.error.message : '该访客客服不存在或已关闭。'}
-          </p>
-        </div>
+      <div className="flex min-h-screen items-center justify-center px-4">
+        <Card className="w-full max-w-md">
+          <CardContent className="p-6 text-center">
+            <Headphones className="mx-auto h-8 w-8 text-ink-3" />
+            <h1 className="mt-3 text-[15px] font-semibold text-ink">客服暂不可用</h1>
+            <p className="mt-1.5 text-sm leading-6 text-ink-2">
+              {config.error instanceof Error ? config.error.message : '该访客客服不存在或已关闭。'}
+            </p>
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -97,22 +100,22 @@ export default function GuestSupportPublicPage() {
   const service = config.data;
 
   return (
-    <div className="flex min-h-screen justify-center bg-canvas px-3 py-6 sm:py-10">
-      <div className="flex h-[min(760px,calc(100vh-3rem))] w-full max-w-2xl flex-col overflow-hidden rounded-card border border-line bg-surface shadow-sm">
-        <header className="flex items-center gap-3 border-b border-line px-4 py-3">
-          <span className="grid h-9 w-9 place-items-center rounded-full bg-primary text-primary-foreground">
+    <div className="flex min-h-screen justify-center px-4 py-6 sm:py-10">
+      <Card className="flex h-[min(760px,calc(100vh-3rem))] w-full max-w-2xl flex-col overflow-hidden">
+        <header className="flex items-center gap-3 border-b border-line px-5 py-3.5">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
             <Headphones className="h-4 w-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-sm font-semibold text-ink">{service.title}</h1>
-            <p className="flex items-center gap-1 text-[11px] text-ink-3">
-              <ShieldCheck className="h-3 w-3" /> 公开资料 AI 客服 · 免登录
+            <h1 className="truncate text-[15px] font-semibold text-ink">{service.title}</h1>
+            <p className="flex items-center gap-1 text-xs text-ink-3">
+              <ShieldCheck className="h-3.5 w-3.5" /> 公开资料智能客服 · 免登录
             </p>
           </div>
         </header>
 
-        <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-canvas/60 p-4">
-          <div className="max-w-[88%] rounded-card border border-line bg-surface px-3 py-2 text-sm leading-6 text-ink">
+        <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-muted/30 p-4">
+          <div className="max-w-[88%] rounded-xl border border-line bg-surface px-4 py-3 text-sm leading-6 text-ink">
             {service.welcome}
           </div>
           {messages.map((message) => (
@@ -122,24 +125,24 @@ export default function GuestSupportPublicPage() {
             >
               <div
                 className={cn(
-                  'max-w-[88%] rounded-card px-3 py-2 text-sm leading-6',
+                  'max-w-[88%] rounded-xl px-4 py-2.5 text-sm leading-6',
                   message.role === 'user'
                     ? 'bg-primary text-primary-foreground'
                     : message.error
-                      ? 'border border-warning/40 bg-warning/5 text-ink'
+                      ? 'border border-warning/40 bg-warning/10 text-ink'
                       : 'border border-line bg-surface text-ink',
                 )}
               >
                 <p className="whitespace-pre-wrap break-words">{message.content}</p>
                 {message.images && message.images.length > 0 && (
-                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {message.images.map((image, index) => (
                       <a
                         key={`${image.url}-${index}`}
                         href={image.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="overflow-hidden rounded-control border border-line/70 bg-surface"
+                        className="overflow-hidden rounded-control border border-line bg-surface"
                       >
                         <img
                           src={image.url}
@@ -147,7 +150,7 @@ export default function GuestSupportPublicPage() {
                           className="max-h-36 w-full object-contain"
                           loading="lazy"
                         />
-                        <span className="block truncate px-2 py-1 text-[10px] text-ink-3">
+                        <span className="block truncate px-2.5 py-1.5 text-xs text-ink-3">
                           {image.title}
                           {image.sectionTitle ? ` · ${image.sectionTitle}` : ''}
                         </span>
@@ -156,10 +159,10 @@ export default function GuestSupportPublicPage() {
                   </div>
                 )}
                 {message.citations && message.citations.length > 0 && (
-                  <div className="mt-2 space-y-1 border-t border-line/70 pt-1.5">
+                  <div className="mt-2.5 space-y-1 border-t border-line pt-2">
                     {message.citations.map((citation) => (
-                      <p key={`${citation.docId}-${citation.index}`} className="text-[11px] text-ink-3">
-                        <BookOpen className="mr-1 inline h-3 w-3" />
+                      <p key={`${citation.docId}-${citation.index}`} className="text-xs text-ink-3">
+                        <BookOpen className="mr-1 inline h-3.5 w-3.5" />
                         [{citation.index}] {citation.title}
                         {citation.sectionTitle ? ` · ${citation.sectionTitle}` : ''}
                       </p>
@@ -176,9 +179,9 @@ export default function GuestSupportPublicPage() {
           )}
         </div>
 
-        <footer className="border-t border-line p-3">
+        <footer className="border-t border-line p-4">
           <div className="flex items-end gap-2">
-            <textarea
+            <Textarea
               value={input}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={(event) => {
@@ -189,18 +192,18 @@ export default function GuestSupportPublicPage() {
               }}
               rows={2}
               maxLength={500}
-              placeholder="请输入您想咨询的问题，Enter 发送"
-              className="min-h-[44px] flex-1 resize-none rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-3 focus:border-primary"
+              placeholder="请输入您想咨询的问题，按 Enter 发送"
+              className="min-h-[44px] flex-1 resize-none"
             />
             <Button aria-label="发送问题" disabled={!input.trim() || ask.isPending} onClick={submit}>
               <Send className="h-4 w-4" />
             </Button>
           </div>
-          <p className="mt-1.5 text-[10px] text-ink-3">
+          <p className="mt-2 text-xs text-ink-3">
             回答仅基于企业公开资料生成，请勿提交个人敏感信息。
           </p>
         </footer>
-      </div>
+      </Card>
     </div>
   );
 }

@@ -101,7 +101,7 @@ export default function StudioChatPage() {
             <Card>
               <CardContent className="p-4">
                 <p className="text-xs text-ink-3">配置版本</p>
-                <p className="mt-1 text-2xl font-semibold text-ink">
+                <p className="num mt-1 text-2xl font-semibold text-ink">
                   v{user?.configVersion ?? '—'}
                 </p>
               </CardContent>
@@ -109,13 +109,13 @@ export default function StudioChatPage() {
             <Card>
               <CardContent className="p-4">
                 <p className="text-xs text-ink-3">业务对象 / 表单</p>
-                <p className="mt-1 text-2xl font-semibold text-ink">{forms.data?.length ?? 0}</p>
+                <p className="num mt-1 text-2xl font-semibold text-ink">{forms.data?.length ?? 0}</p>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="p-4">
                 <p className="text-xs text-ink-3">待发布变更集</p>
-                <p className="mt-1 text-2xl font-semibold text-ink">{pendingChangesets.length}</p>
+                <p className="num mt-1 text-2xl font-semibold text-ink">{pendingChangesets.length}</p>
               </CardContent>
             </Card>
           </div>
@@ -143,9 +143,9 @@ export default function StudioChatPage() {
                     type="button"
                     onClick={() => selectFlow(flow.code)}
                     className={cn(
-                      'rounded-full border px-2.5 py-1 text-[11px]',
+                      'rounded-full border px-2.5 py-1 text-xs transition',
                       selectedCode === flow.code
-                        ? 'border-primary bg-primary/10 text-primary'
+                        ? 'border-primary bg-primary/10 font-medium text-primary'
                         : 'border-line text-ink-2 hover:border-primary',
                     )}
                   >
@@ -172,7 +172,7 @@ export default function StudioChatPage() {
                     : '选择一条流程后显示草稿预览'}
                 </div>
               )}
-              <p className="text-[11px] text-ink-3">
+              <p className="text-xs text-ink-3">
                 点击任意节点后，左侧对话会自动携带该节点作为上下文，可直接说“把这个节点改成……”。
               </p>
             </CardContent>
@@ -219,7 +219,7 @@ export default function StudioChatPage() {
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm text-ink">{item.title ?? item.id}</p>
-                      <p className="text-[11px] text-ink-3">
+                      <p className="text-xs text-ink-3">
                         {item.source === 'agent' ? '智能体' : '人工'} · {item.operations} 项操作
                       </p>
                     </div>

@@ -3,32 +3,49 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Download, Pencil, ShieldCheck, Upload, UserPlus } from 'lucide-react';
 import {
+  Button,
   DataTable,
+  FilterBar,
   FormDrawer,
+  FormField,
+  Input,
+  PageHeader,
+  Select,
   StatusTag,
+  Textarea,
   type DataTableColumn,
+  type FilterField,
   type FilterValues,
 } from '@atlas/ui-web';
-import { Button } from '@/components/ui/button';
-import { PageHeader } from '@/components/ui/page-header';
 import { orgApi } from '@/features/org/api';
 import { queryKeys } from '@/lib/query';
 import type { Person } from '@/types/domain';
 
 const sampleCsv = `工号,姓名,手机号,组织,岗位
-A0001,演示管理员,13800138000,总部,平台管理员
-A0002,李静,13900139000,财务部,财务主管
-A0003,赵强,13700137000,生产部,生产经理`;
+A1011,陈立,13800138011,制造一部,工艺工程师
+A1012,孙悦,13900139012,财务部,成本会计`;
+
+interface ParsedImportRow {
+  empNo: string;
+  name: string;
+  mobile: string;
+  orgName: string;
+  position: string;
+}
+
+const PAGE_SIZE = 10;
 
 export default function PeoplePage() {
   const queryClient = useQueryClient();
-  const [filters, setFilters] = useState<FilterValues>({ keyword: '', orgName: '' });
-  const [query, setQuery] = useState(filters);
+  const [filters, setFilters] = useState<FilterValues>({ keyword: '', orgName: '', status: '' });
+  const [page, setPage] = useState(1);
+
+  /* 批量导入状态 */
   const [importOpen, setImportOpen] = useState(false);
   const [csv, setCsv] = useState(sampleCsv);
-  const [preview, setPreview] = useState<{ rows: number; errors: string[] } | null>(null);
+  const [preview, setPreview] = useState<{ rows: ParsedImportRow[]; errors: string[] } | null>(null);
 
-  // 新增员工抽屉状态
+  /* 新增员工抽屉状态 */
   const [addOpen, setAddOpen] = useState(false);
   const [addName, setAddName] = useState('');
   const [addUsername, setAddUsername] = useState('');
@@ -38,7 +55,7 @@ export default function PeoplePage() {
   const [addOrgId, setAddOrgId] = useState('');
   const [addRoleIds, setAddRoleIds] = useState<string[]>([]);
 
-  // 编辑员工与授角抽屉状态
+  /* 编辑员工与授角抽屉状态 */
   const [editingPerson, setEditingPerson] = useState<Person | null>(null);
   const [editName, setEditName] = useState('');
   const [editMobile, setEditMobile] = useState('');
@@ -48,8 +65,8 @@ export default function PeoplePage() {
   const [grantRoleId, setGrantRoleId] = useState('');
 
   const people = useQuery({
-    queryKey: queryKeys.org.people(query),
-    queryFn: () => orgApi.people(query),
+    queryKey: queryKeys.org.people({ keyword: filters.keyword || undefined }),
+    queryFn: () => orgApi.people({ keyword: filters.keyword || undefined }),
   });
   const units = useQuery({ queryKey: queryKeys.org.units, queryFn: orgApi.units });
   const roles = useQuery({ queryKey: queryKeys.org.roles, queryFn: orgApi.roles });
@@ -123,9 +140,7 @@ export default function PeoplePage() {
         status: editStatus,
       });
       if (editOrgId) {
-        await orgApi.replaceEmployments(editingPerson.id, [
-          { orgUnitId: editOrgId, isPrimary: true },
-        ]);
+        await orgApi.replaceEmployments(editingPerson.id, [{ orgUnitId: editOrgId, isPrimary: true }]);
       }
       if (grantRoleId) {
         await orgApi.grantRoleToUser(grantRoleId, editingPerson.id);
@@ -140,24 +155,110 @@ export default function PeoplePage() {
     onError: (error) => toast.error(error instanceof Error ? error.message : '更新失败，请稍后重试'),
   });
 
+  /* 真实调用 createUser 执行批量导入，告别假提示 */
+  const batchImportMutation = useMutation({
+    mutationFn: async (rows: ParsedImportRow[]) => {
+      const unitList = units.data ?? [];
+      const fallbackOrgId = unitList[0]?.id ?? '';
+      let succeeded = 0;
+      const failed: string[] = [];
+      for (const row of rows) {
+        const matchedOrg = unitList.find((u) => u.name === row.orgName)?.id ?? fallbackOrgId;
+        const username = `u_${row.empNo.toLowerCase().replace(/[^a-z0-9]/g, '')}_${Date.now().toString(36).slice(-3)}`;
+        try {
+          await orgApi.createUser({
+            username,
+            name: row.name,
+            phone: row.mobile,
+            employeeNo: row.empNo,
+            password: 'Atlas@202612',
+            employments: matchedOrg ? [{ orgUnitId: matchedOrg, isPrimary: true }] : [],
+          });
+          succeeded += 1;
+        } catch (err) {
+          failed.push(`${row.name}（${err instanceof Error ? err.message : '创建失败'}）`);
+        }
+      }
+      return { succeeded, failed };
+    },
+    onSuccess: ({ succeeded, failed }) => {
+      if (failed.length === 0) {
+        toast.success(`批量导入完成：成功创建 ${succeeded} 位员工账号`);
+      } else {
+        toast.warning(`导入成功 ${succeeded} 位，失败 ${failed.length} 位：${failed.slice(0, 2).join('；')}`);
+      }
+      setImportOpen(false);
+      setPreview(null);
+      void queryClient.invalidateQueries({ queryKey: ['org', 'people'] });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : '批量导入失败'),
+  });
+
+  const filteredPeople = useMemo(() => {
+    return (people.data ?? []).filter((p) => {
+      if (filters.orgName && p.orgUnitName !== filters.orgName) return false;
+      if (filters.status && p.status !== filters.status) return false;
+      return true;
+    });
+  }, [people.data, filters.orgName, filters.status]);
+
+  const pagedPeople = useMemo(() => {
+    const start = (page - 1) * PAGE_SIZE;
+    return filteredPeople.slice(start, start + PAGE_SIZE);
+  }, [filteredPeople, page]);
+
+  const filterFields: FilterField[] = useMemo(
+    () => [
+      { key: 'keyword', label: '搜索人员', placeholder: '搜索姓名、工号或手机号…' },
+      {
+        key: 'orgName',
+        label: '所属组织',
+        type: 'select',
+        options: (units.data ?? []).map((u) => ({ value: u.name, label: u.name })),
+      },
+      {
+        key: 'status',
+        label: '账号状态',
+        type: 'select',
+        options: [
+          { value: 'ACTIVE', label: '在职' },
+          { value: 'INACTIVE', label: '停用' },
+        ],
+      },
+    ],
+    [units.data],
+  );
+
   const columns: DataTableColumn<Person>[] = [
     {
       accessorKey: 'employeeNo',
       header: '工号',
-      cell: ({ row }) => <span className="font-mono text-xs">{row.original.employeeNo}</span>,
+      cell: ({ row }) => <span className="num text-xs text-ink-2">{row.original.employeeNo}</span>,
     },
     {
       accessorKey: 'name',
       header: '姓名',
-      cell: ({ row }) => <span className="font-medium">{row.original.name}</span>,
+      cell: ({ row }) => <span className="font-medium text-ink">{row.original.name}</span>,
     },
     {
       accessorKey: 'mobile',
       header: '手机号',
-      cell: ({ row }) => <span className="text-ink-2">{row.original.mobile}</span>,
+      cell: ({ row }) => <span className="num text-ink-2">{row.original.mobile}</span>,
     },
-    { accessorKey: 'orgUnitName', header: '组织' },
-    { accessorKey: 'positionName', header: '岗位' },
+    { accessorKey: 'orgUnitName', header: '所属组织' },
+    {
+      id: 'roles',
+      header: '岗位 / 角色',
+      cell: ({ row }) => (
+        <div className="flex flex-wrap items-center gap-1">
+          {row.original.roleNames?.length ? (
+            row.original.roleNames.map((name) => <StatusTag key={name} tone="info" label={name} />)
+          ) : (
+            <span className="text-ink-2">{row.original.positionName}</span>
+          )}
+        </div>
+      ),
+    },
     {
       accessorKey: 'status',
       header: '状态',
@@ -179,14 +280,6 @@ export default function PeoplePage() {
     },
   ];
 
-  const unitOptions = useMemo(
-    () => [
-      { value: '', label: '全部组织' },
-      ...(units.data ?? []).map((unit) => ({ value: unit.name, label: unit.name })),
-    ],
-    [units.data],
-  );
-
   function downloadTemplate() {
     const blob = new Blob([`\uFEFF${sampleCsv}`], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -204,6 +297,7 @@ export default function PeoplePage() {
       .split(/\r?\n/)
       .filter((line) => line.trim().length > 0);
     const errors: string[] = [];
+    const rows: ParsedImportRow[] = [];
     const seenNos = new Set<string>();
     if (lines.length < 2) {
       errors.push('导入内容不能为空：请保留首行表头，并至少填写 1 位员工信息');
@@ -215,27 +309,28 @@ export default function PeoplePage() {
         errors.push(`第 ${rowNo} 行列数不对：请按「工号,姓名,手机号,组织,岗位」填齐 5 项`);
         return;
       }
-      const [empNo, name, mobile, orgName, position] = cells;
+      const [empNo = '', name = '', mobile = '', orgName = '', position = ''] = cells;
       if (!empNo) errors.push(`第 ${rowNo} 行缺少工号`);
       else if (seenNos.has(empNo)) errors.push(`第 ${rowNo} 行工号「${empNo}」与前面重复`);
       else seenNos.add(empNo);
       if (!name) errors.push(`第 ${rowNo} 行缺少员工姓名`);
-      if (!/^1\d{10}$/.test(mobile ?? '')) {
+      if (!/^1\d{10}$/.test(mobile)) {
         errors.push(`第 ${rowNo} 行手机号「${mobile || '空'}」格式有误，请输入 11 位手机号码`);
       }
       if (!orgName) errors.push(`第 ${rowNo} 行缺少所属部门/组织`);
       if (!position) errors.push(`第 ${rowNo} 行缺少岗位名称`);
+      rows.push({ empNo, name, mobile, orgName, position });
     });
-    setPreview({ rows: Math.max(0, lines.length - 1), errors });
+    setPreview({ rows, errors });
   }
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="人员与任职"
-        description="维护员工工号、所属部门、岗位与审批角色；支持单个添加授角或批量导入。"
+        description="维护员工工号、所属部门、岗位与审批角色；支持单个添加授角或 CSV 校验导入。"
         actions={
-          <>
+          <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={downloadTemplate}>
               <Download className="h-4 w-4" /> 下载模板
             </Button>
@@ -245,17 +340,27 @@ export default function PeoplePage() {
             <Button onClick={openAddDrawer}>
               <UserPlus className="h-4 w-4" /> 新增员工
             </Button>
-          </>
+          </div>
         }
       />
 
-      <div className="rounded-control border border-line bg-muted/40 px-4 py-3 text-xs leading-6 text-ink-2">
-        添加员工时可直接归属所属部门/车间并分配审批角色；批量导入前会先检查格式，修正后再提交即可。
-      </div>
+      {/* 筛选栏回归表格正上方 */}
+      <FilterBar
+        fields={filterFields}
+        value={filters}
+        onChange={(next) => {
+          setFilters(next);
+          setPage(1);
+        }}
+        onReset={() => {
+          setFilters({ keyword: '', orgName: '', status: '' });
+          setPage(1);
+        }}
+      />
 
       <DataTable
         columns={columns}
-        data={people.data ?? []}
+        data={pagedPeople}
         rowKey={(row) => row.id}
         loading={people.isLoading}
         error={
@@ -266,42 +371,14 @@ export default function PeoplePage() {
             : undefined
         }
         emptyTitle="没有匹配的人员"
+        emptyDescription="可调整筛选条件或点击右上角「新增员工」。"
+        pagination={{
+          page,
+          pageSize: PAGE_SIZE,
+          total: filteredPeople.length,
+          onPageChange: setPage,
+        }}
       />
-
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          aria-label="人员关键词"
-          value={String(filters.keyword ?? '')}
-          onChange={(event) => setFilters((prev) => ({ ...prev, keyword: event.target.value }))}
-          placeholder="搜索姓名 / 工号 / 手机号"
-          className="h-9 w-64 rounded-control border border-line bg-surface px-3 text-sm outline-none focus:border-primary"
-        />
-        <select
-          aria-label="组织筛选"
-          value={String(filters.orgName ?? '')}
-          onChange={(event) => setFilters((prev) => ({ ...prev, orgName: event.target.value }))}
-          className="h-9 rounded-control border border-line bg-surface px-3 text-sm outline-none focus:border-primary"
-        >
-          {unitOptions.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        <Button variant="outline" onClick={() => setQuery(filters)}>
-          查询
-        </Button>
-        <Button
-          variant="ghost"
-          onClick={() => {
-            const empty = { keyword: '', orgName: '' };
-            setFilters(empty);
-            setQuery(empty);
-          }}
-        >
-          重置
-        </Button>
-      </div>
 
       {/* 新增员工抽屉 */}
       <FormDrawer
@@ -314,106 +391,93 @@ export default function PeoplePage() {
             <Button variant="outline" onClick={() => setAddOpen(false)}>
               取消
             </Button>
-            <Button
-              disabled={createUserMutation.isPending}
-              onClick={() => createUserMutation.mutate()}
-            >
+            <Button disabled={createUserMutation.isPending} onClick={() => createUserMutation.mutate()}>
               {createUserMutation.isPending ? '正在保存…' : '确认添加'}
             </Button>
           </div>
         }
       >
-        <div className="space-y-3">
-          <label className="block space-y-1 text-xs text-ink-2">
-            员工姓名 *
-            <input
+        <div className="space-y-4">
+          <FormField label="员工姓名" required>
+            <Input
               aria-label="新增员工姓名"
               value={addName}
-              onChange={(event) => setAddName(event.target.value)}
+              onChange={(e) => setAddName(e.target.value)}
               placeholder="例如：王明"
-              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
             />
-          </label>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block space-y-1 text-xs text-ink-2">
-              登录账号 *
-              <input
+          </FormField>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="登录账号" required>
+              <Input
                 aria-label="新增登录账号"
+                className="num"
                 value={addUsername}
-                onChange={(event) => setAddUsername(event.target.value)}
-                className="h-9 w-full rounded-control border border-line bg-surface px-3 font-mono text-sm text-ink"
+                onChange={(e) => setAddUsername(e.target.value)}
               />
-            </label>
-            <label className="block space-y-1 text-xs text-ink-2">
-              工号
-              <input
+            </FormField>
+            <FormField label="工号">
+              <Input
                 aria-label="新增工号"
+                className="num"
                 value={addEmpNo}
-                onChange={(event) => setAddEmpNo(event.target.value)}
-                className="h-9 w-full rounded-control border border-line bg-surface px-3 font-mono text-sm text-ink"
+                onChange={(e) => setAddEmpNo(e.target.value)}
               />
-            </label>
+            </FormField>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block space-y-1 text-xs text-ink-2">
-              手机号
-              <input
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="手机号">
+              <Input
                 aria-label="新增手机号"
+                className="num"
                 value={addMobile}
-                onChange={(event) => setAddMobile(event.target.value)}
+                onChange={(e) => setAddMobile(e.target.value)}
                 placeholder="11 位手机号"
-                className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
               />
-            </label>
-            <label className="block space-y-1 text-xs text-ink-2">
-              初始密码（至少 10 位）*
-              <input
+            </FormField>
+            <FormField label="初始密码" required hint="至少 10 位">
+              <Input
                 aria-label="初始密码"
+                className="num"
                 value={addPassword}
-                onChange={(event) => setAddPassword(event.target.value)}
-                className="h-9 w-full rounded-control border border-line bg-surface px-3 font-mono text-sm text-ink"
+                onChange={(e) => setAddPassword(e.target.value)}
               />
-            </label>
+            </FormField>
           </div>
-          <label className="block space-y-1 text-xs text-ink-2">
-            所属组织 / 车间 *
-            <select
-              aria-label="所属组织"
-              value={addOrgId}
-              onChange={(event) => setAddOrgId(event.target.value)}
-              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
-            >
+          <FormField label="所属组织 / 车间" required>
+            <Select aria-label="所属组织" value={addOrgId} onChange={(e) => setAddOrgId(e.target.value)}>
               {(units.data ?? []).map((unit) => (
                 <option key={unit.id} value={unit.id}>
                   {unit.name}
                 </option>
               ))}
-            </select>
-          </label>
-          <div className="space-y-1.5">
-            <p className="flex items-center gap-1 text-xs font-medium text-ink-2">
-              <ShieldCheck className="h-3.5 w-3.5 text-primary" /> 分配角色（可多选）
+            </Select>
+          </FormField>
+          <div className="space-y-2">
+            <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
+              <ShieldCheck className="h-4 w-4 text-primary" /> 分配角色（可多选）
             </p>
-            <div className="grid gap-1.5 sm:grid-cols-2">
-              {(roles.data ?? []).map((role) => (
-                <label
-                  key={role.id}
-                  className="flex items-center gap-2 rounded-control border border-line bg-surface px-2.5 py-2 text-xs text-ink"
-                >
-                  <input
-                    type="checkbox"
-                    checked={addRoleIds.includes(role.id)}
-                    onChange={(event) =>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {(roles.data ?? []).map((role) => {
+                const checked = addRoleIds.includes(role.id);
+                return (
+                  <button
+                    key={role.id}
+                    type="button"
+                    onClick={() =>
                       setAddRoleIds((prev) =>
-                        event.target.checked
-                          ? [...prev, role.id]
-                          : prev.filter((id) => id !== role.id),
+                        checked ? prev.filter((id) => id !== role.id) : [...prev, role.id],
                       )
                     }
-                  />
-                  <span className="truncate">{role.name}</span>
-                </label>
-              ))}
+                    className={`rounded-control border px-3 py-2 text-left text-[13px] transition ${
+                      checked
+                        ? 'border-primary bg-primary/10 font-medium text-primary'
+                        : 'border-line bg-surface text-ink hover:bg-muted'
+                    }`}
+                  >
+                    {role.name}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -423,95 +487,84 @@ export default function PeoplePage() {
       <FormDrawer
         open={Boolean(editingPerson)}
         title={`编辑员工 · ${editingPerson?.name ?? ''}`}
-        description="修改基本信息、调换所属组织，或为其授予审批与业务角色。"
+        description="修改基本信息、调换所属组织，或为其追加授予审批与业务角色。"
         onClose={() => setEditingPerson(null)}
         footer={
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setEditingPerson(null)}>
               取消
             </Button>
-            <Button
-              disabled={updateUserMutation.isPending}
-              onClick={() => updateUserMutation.mutate()}
-            >
+            <Button disabled={updateUserMutation.isPending} onClick={() => updateUserMutation.mutate()}>
               {updateUserMutation.isPending ? '正在保存…' : '保存修改'}
             </Button>
           </div>
         }
       >
-        <div className="space-y-3">
-          <label className="block space-y-1 text-xs text-ink-2">
-            姓名 *
-            <input
+        <div className="space-y-4">
+          <FormField label="姓名" required>
+            <Input
               aria-label="编辑员工姓名"
               value={editName}
-              onChange={(event) => setEditName(event.target.value)}
-              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
+              onChange={(e) => setEditName(e.target.value)}
             />
-          </label>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block space-y-1 text-xs text-ink-2">
-              工号
-              <input
+          </FormField>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="工号">
+              <Input
                 aria-label="编辑工号"
+                className="num"
                 value={editEmpNo}
-                onChange={(event) => setEditEmpNo(event.target.value)}
-                className="h-9 w-full rounded-control border border-line bg-surface px-3 font-mono text-sm text-ink"
+                onChange={(e) => setEditEmpNo(e.target.value)}
               />
-            </label>
-            <label className="block space-y-1 text-xs text-ink-2">
-              手机号
-              <input
+            </FormField>
+            <FormField label="手机号">
+              <Input
                 aria-label="编辑手机号"
+                className="num"
                 value={editMobile}
-                onChange={(event) => setEditMobile(event.target.value)}
-                className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
+                onChange={(e) => setEditMobile(e.target.value)}
               />
-            </label>
+            </FormField>
           </div>
-          <label className="block space-y-1 text-xs text-ink-2">
-            所属组织 / 车间
-            <select
-              aria-label="调整所属组织"
-              value={editOrgId}
-              onChange={(event) => setEditOrgId(event.target.value)}
-              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
-            >
+          <FormField label="所属组织 / 车间">
+            <Select aria-label="调整所属组织" value={editOrgId} onChange={(e) => setEditOrgId(e.target.value)}>
               {(units.data ?? []).map((unit) => (
                 <option key={unit.id} value={unit.id}>
                   {unit.name}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="block space-y-1 text-xs text-ink-2">
-            账号状态
-            <select
+            </Select>
+          </FormField>
+          <FormField label="账号状态">
+            <Select
               aria-label="账号状态"
               value={editStatus}
-              onChange={(event) => setEditStatus(event.target.value as 'active' | 'disabled')}
-              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
+              onChange={(e) => setEditStatus(e.target.value as 'active' | 'disabled')}
             >
               <option value="active">在职（启用）</option>
               <option value="disabled">停用</option>
-            </select>
-          </label>
-          <label className="block space-y-1 text-xs text-ink-2">
-            追加授予角色（可选）
-            <select
-              aria-label="授予角色"
-              value={grantRoleId}
-              onChange={(event) => setGrantRoleId(event.target.value)}
-              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
-            >
+            </Select>
+          </FormField>
+          <div className="space-y-2 rounded-xl border border-line bg-muted/45 p-3.5">
+            <p className="text-[13px] font-medium text-ink">当前已拥有角色</p>
+            <div className="flex flex-wrap gap-1.5">
+              {(editingPerson?.roleNames ?? []).length > 0 ? (
+                editingPerson?.roleNames.map((name) => <StatusTag key={name} tone="info" label={name} />)
+              ) : (
+                <span className="text-xs text-ink-3">暂未分配角色</span>
+              )}
+            </div>
+          </div>
+          <FormField label="追加授予角色（可选）">
+            <Select aria-label="授予角色" value={grantRoleId} onChange={(e) => setGrantRoleId(e.target.value)}>
               <option value="">不新增角色</option>
               {(roles.data ?? []).map((role) => (
                 <option key={role.id} value={role.id}>
                   {role.name}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </FormField>
         </div>
       </FormDrawer>
 
@@ -519,7 +572,7 @@ export default function PeoplePage() {
       <FormDrawer
         open={importOpen}
         title="批量导入人员"
-        description="粘贴从表格复制的内容后先点「校验预览」，确认全部无误再提交导入。"
+        description="粘贴从表格复制的 CSV 内容后先点「校验预览」，全部无误后再提交创建。"
         onClose={() => setImportOpen(false)}
         footer={
           <div className="flex justify-end gap-2">
@@ -527,35 +580,37 @@ export default function PeoplePage() {
               取消
             </Button>
             <Button
-              disabled={!preview || preview.errors.length > 0}
+              disabled={!preview || preview.errors.length > 0 || batchImportMutation.isPending}
               onClick={() => {
-                toast.success(`已提交 ${preview?.rows ?? 0} 位员工的导入任务`);
-                setImportOpen(false);
-                setPreview(null);
+                if (preview) batchImportMutation.mutate(preview.rows);
               }}
             >
-              提交导入
+              {batchImportMutation.isPending ? '正在导入…' : `确认导入（${preview?.rows.length ?? 0} 人）`}
             </Button>
           </div>
         }
       >
-        <div className="space-y-3">
-          <textarea
-            aria-label="CSV 内容"
-            value={csv}
-            onChange={(event) => {
-              setCsv(event.target.value);
-              setPreview(null);
-            }}
-            rows={10}
-            className="w-full rounded-control border border-line bg-surface px-3 py-2 font-mono text-xs leading-6 text-ink outline-none focus:border-primary"
-          />
+        <div className="space-y-4">
+          <FormField label="CSV 导入内容" hint="列顺序：工号,姓名,手机号,组织,岗位（初始密码默认 Atlas@202612）">
+            <Textarea
+              aria-label="CSV 内容"
+              className="num leading-6"
+              value={csv}
+              onChange={(e) => {
+                setCsv(e.target.value);
+                setPreview(null);
+              }}
+              rows={9}
+            />
+          </FormField>
           <Button variant="outline" onClick={validateImport}>
             校验预览
           </Button>
           {preview ? (
-            <div className="space-y-1 rounded-control border border-line p-3 text-xs">
-              <p className="text-ink">待导入 {preview.rows} 行</p>
+            <div className="space-y-1.5 rounded-xl border border-line bg-muted/45 p-3.5 text-xs">
+              <p className="font-medium text-ink">
+                共解析 <span className="num">{preview.rows.length}</span> 位员工
+              </p>
               {preview.errors.length ? (
                 preview.errors.map((error) => (
                   <p key={error} className="text-danger">
@@ -563,7 +618,7 @@ export default function PeoplePage() {
                   </p>
                 ))
               ) : (
-                <p className="text-success">校验通过，可提交。</p>
+                <p className="text-success">全部格式校验通过，点击右下角即可批量创建账号。</p>
               )}
             </div>
           ) : null}

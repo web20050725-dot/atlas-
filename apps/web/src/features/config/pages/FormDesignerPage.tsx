@@ -13,7 +13,16 @@ import {
   Save,
   Trash2,
 } from 'lucide-react';
-import { ConditionBuilder, FormDrawer, FormRenderer, StatusTag } from '@atlas/ui-web';
+import {
+  ConditionBuilder,
+  FormDrawer,
+  FormField,
+  FormRenderer,
+  Input,
+  Select,
+  StatusTag,
+  Textarea,
+} from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
@@ -405,10 +414,10 @@ export default function FormDesignerPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[200px_minmax(0,1fr)] 2xl:grid-cols-[220px_minmax(0,1fr)_360px]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[200px_minmax(0,1fr)] xl:grid-cols-[200px_minmax(0,1fr)_320px] 2xl:grid-cols-[220px_minmax(0,1fr)_360px]">
         <Card className="min-w-0">
           <CardHeader>
-            <CardTitle className="text-base">表单清单</CardTitle>
+            <CardTitle>表单清单</CardTitle>
             <CardDescription>{forms.data?.length ?? 0} 个表单</CardDescription>
           </CardHeader>
           <CardContent className="space-y-1">
@@ -427,7 +436,7 @@ export default function FormDesignerPage() {
                 )}
               >
                 <p className="truncate font-medium">{item.name}</p>
-                <p className="mt-0.5 text-[11px] text-ink-3">版本 v{item.version}</p>
+                <p className="num mt-0.5 text-xs text-ink-3">版本 v{item.version}</p>
               </button>
             ))}
           </CardContent>
@@ -460,11 +469,11 @@ export default function FormDesignerPage() {
           </CardContent>
         </Card>
 
-        <div className="grid min-w-0 gap-4 md:grid-cols-2 lg:col-span-2 2xl:col-span-1 2xl:grid-cols-1 2xl:content-start">
+        <div className="grid min-w-0 gap-4 md:grid-cols-2 lg:col-span-2 xl:col-span-1 xl:grid-cols-1 xl:content-start">
           <Card className="min-w-0">
             <CardHeader className="flex-row items-center justify-between gap-2 space-y-0">
               <div>
-                <CardTitle className="text-base">字段管理</CardTitle>
+                <CardTitle>字段管理</CardTitle>
                 <CardDescription>共 {visibleFields.length} 个可见字段</CardDescription>
               </div>
               <Button size="sm" onClick={openAddField} disabled={!draftSchema}>
@@ -475,14 +484,14 @@ export default function FormDesignerPage() {
               {visibleFields.map((field, index) => (
                 <div
                   key={field.code}
-                  className="flex items-center justify-between gap-2 rounded-control border border-line bg-canvas px-2.5 py-1.5 text-xs"
+                  className="flex items-center justify-between gap-2 rounded-control border border-line bg-muted/40 px-2.5 py-2 text-xs"
                 >
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-ink">
+                    <p className="truncate text-[13px] font-medium text-ink">
                       {field.name}
                       {field.required ? <span className="ml-1 text-danger">*</span> : null}
                     </p>
-                    <p className="text-[11px] text-ink-3">
+                    <p className="text-xs text-ink-3">
                       {FIELD_TYPE_LABEL[field.type] ?? field.type}
                     </p>
                   </div>
@@ -529,7 +538,7 @@ export default function FormDesignerPage() {
 
           <Card className="min-w-0">
             <CardHeader>
-              <CardTitle className="text-base">动态条件规则</CardTitle>
+              <CardTitle>动态条件规则</CardTitle>
               <CardDescription>根据当前表单字段设置显隐或必填联动</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3 overflow-x-auto">
@@ -544,10 +553,9 @@ export default function FormDesignerPage() {
                   fields={conditionFields}
                 />
               ) : null}
-              <div className="grid gap-2 border-t border-line pt-3 sm:grid-cols-2">
-                <label className="block space-y-1 text-xs text-ink-2">
-                  满足条件时
-                  <select
+              <div className="grid gap-3 border-t border-line pt-3 sm:grid-cols-2">
+                <FormField label="满足条件时">
+                  <Select
                     aria-label="联动动作"
                     value={ruleAction}
                     onChange={(event) => {
@@ -555,15 +563,13 @@ export default function FormDesignerPage() {
                       setRuleTouched(true);
                       setDirty(true);
                     }}
-                    className="h-8 w-full rounded-control border border-line bg-surface px-2 text-xs text-ink"
                   >
                     <option value="require">将目标字段设为必填</option>
                     <option value="show">显示目标字段</option>
-                  </select>
-                </label>
-                <label className="block space-y-1 text-xs text-ink-2">
-                  目标字段
-                  <select
+                  </Select>
+                </FormField>
+                <FormField label="目标字段">
+                  <Select
                     aria-label="目标字段"
                     value={ruleTargetField}
                     onChange={(event) => {
@@ -571,15 +577,14 @@ export default function FormDesignerPage() {
                       setRuleTouched(true);
                       setDirty(true);
                     }}
-                    className="h-8 w-full rounded-control border border-line bg-surface px-2 text-xs text-ink"
                   >
                     {visibleFields.map((field) => (
                       <option key={field.code} value={field.code}>
                         {field.name}
                       </option>
                     ))}
-                  </select>
-                </label>
+                  </Select>
+                </FormField>
               </div>
             </CardContent>
           </Card>
@@ -602,46 +607,40 @@ export default function FormDesignerPage() {
           </div>
         }
       >
-        <div className="space-y-3">
-          <label className="block space-y-1 text-xs text-ink-2">
-            字段中文名称 *
-            <input
+        <div className="space-y-4">
+          <FormField label="字段中文名称" required>
+            <Input
               aria-label="字段名称"
               value={fieldName}
               onChange={(event) => setFieldName(event.target.value)}
               placeholder="例如：项目编号、出差城市、客户名称"
-              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
             />
-          </label>
-          <label className="block space-y-1 text-xs text-ink-2">
-            字段类型
-            <select
+          </FormField>
+          <FormField label="字段类型">
+            <Select
               aria-label="字段类型"
               value={fieldType}
               onChange={(event) => setFieldType(event.target.value as FieldType)}
-              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
             >
               {EDITABLE_FIELD_TYPES.map((item) => (
                 <option key={item.value} value={item.value}>
                   {item.label}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </FormField>
           {fieldType === 'select' ? (
-            <label className="block space-y-1 text-xs text-ink-2">
-              下拉选项（用逗号或换行分隔）*
-              <textarea
+            <FormField label="下拉选项（用逗号或换行分隔）" required>
+              <Textarea
                 aria-label="下拉选项"
                 rows={3}
                 value={fieldOptionsText}
                 onChange={(event) => setFieldOptionsText(event.target.value)}
                 placeholder="例如：高铁，飞机，自驾"
-                className="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink"
               />
-            </label>
+            </FormField>
           ) : null}
-          <label className="flex items-center gap-2 rounded-control border border-line bg-canvas px-3 py-2 text-xs text-ink">
+          <label className="flex items-center gap-2 rounded-control border border-line bg-muted/40 px-3 py-2.5 text-[13px] text-ink">
             <input
               type="checkbox"
               aria-label="设为必填字段"
@@ -650,26 +649,23 @@ export default function FormDesignerPage() {
             />
             <span>设为必填项（员工提交时必须填写）</span>
           </label>
-          <label className="block space-y-1 text-xs text-ink-2">
-            填写提示语（可选）
-            <input
+          <FormField label="填写提示语（可选）">
+            <Input
               aria-label="填写提示语"
               value={fieldPlaceholder}
               onChange={(event) => setFieldPlaceholder(event.target.value)}
               placeholder="例如：请输入内部立项编号"
-              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
             />
-          </label>
+          </FormField>
           {!editingFieldCode ? (
-            <label className="block space-y-1 text-xs text-ink-2">
-              字段标识（自动生成，可按需修改）
-              <input
+            <FormField label="字段标识" hint="自动生成，可按需修改">
+              <Input
                 aria-label="字段标识"
+                className="num"
                 value={fieldCode}
                 onChange={(event) => setFieldCode(event.target.value)}
-                className="h-9 w-full rounded-control border border-line bg-surface px-3 font-mono text-xs text-ink-2"
               />
-            </label>
+            </FormField>
           ) : null}
         </div>
       </FormDrawer>

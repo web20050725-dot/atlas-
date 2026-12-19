@@ -2,11 +2,20 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Copy, Headphones, KeyRound, RefreshCw, Save, ShieldAlert } from 'lucide-react';
-import { StatusTag } from '@atlas/ui-web';
-import { Button } from '@/components/ui/button';
+import {
+  Button,
+  ConfirmDialog,
+  DataTable,
+  FormField,
+  Input,
+  PageHeader,
+  StatusTag,
+  Switch,
+  Textarea,
+  type DataTableColumn,
+} from '@atlas/ui-web';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { PageHeader } from '@/components/ui/page-header';
-import { agentApi } from '@/features/agent/api';
+import { agentApi, type GuestSupportStats } from '@/features/agent/api';
 import { queryKeys } from '@/lib/query';
 
 function formatTime(value: string): string {
@@ -24,6 +33,7 @@ export default function GuestSupportPage() {
   const [welcome, setWelcome] = useState('您好，我是 Atlas 在线客服，请问有什么可以帮您？');
   const [rateLimitRpm, setRateLimitRpm] = useState(20);
   const [blockedWords, setBlockedWords] = useState('');
+  const [rotateConfirmOpen, setRotateConfirmOpen] = useState(false);
 
   useEffect(() => {
     const data = config.data;
@@ -58,7 +68,8 @@ export default function GuestSupportPage() {
   const rotate = useMutation({
     mutationFn: () => agentApi.rotateGuestKey(),
     onSuccess: () => {
-      toast.success('分享链接 key 已轮换，旧链接立即失效');
+      toast.success('分享密钥已轮换，旧链接立即失效');
+      setRotateConfirmOpen(false);
       void queryClient.invalidateQueries({ queryKey: queryKeys.agent.guestConfig });
       void queryClient.invalidateQueries({ queryKey: queryKeys.agent.guestStats });
     },
@@ -77,11 +88,41 @@ export default function GuestSupportPage() {
     }
   };
 
+  const logColumns: Array<DataTableColumn<GuestSupportStats['recent'][number]>> = [
+    {
+      id: 'question',
+      header: '访客提问',
+      cell: ({ row }) => (
+        <div className="min-w-[220px]">
+          <p className="font-medium text-ink">{row.original.question}</p>
+          {row.original.answer && (
+            <p className="mt-0.5 line-clamp-2 text-xs text-ink-3">{row.original.answer}</p>
+          )}
+        </div>
+      ),
+    },
+    {
+      id: 'result',
+      header: '处理结果',
+      cell: ({ row }) =>
+        row.original.blocked ? (
+          <StatusTag label={`拦截：${row.original.blockReason ?? '风控'}`} tone="danger" />
+        ) : (
+          <StatusTag label={`命中 ${row.original.hitCount} 条资料`} tone="success" />
+        ),
+    },
+    {
+      id: 'createdAt',
+      header: '时间',
+      cell: ({ row }) => <span className="num text-xs text-ink-3">{formatTime(row.original.createdAt)}</span>,
+    },
+  ];
+
   return (
     <div className="space-y-5">
       <PageHeader
         title="访客 AI 客服"
-        description="对外公开免登录客服：仅检索 public_external 知识库空间，内置频控与敏感词守卫，并统计访客提问。"
+        description="对外公开免登录客服：仅检索公开资料空间，内置频控与敏感词守卫并自动统计问答日志。"
         actions={
           <div className="flex items-center gap-2">
             <StatusTag
@@ -91,96 +132,70 @@ export default function GuestSupportPage() {
             <Button
               variant="outline"
               disabled={rotate.isPending}
-              onClick={() => {
-                if (window.confirm('轮换后旧分享链接将立即失效，确认继续？')) rotate.mutate();
-              }}
+              onClick={() => setRotateConfirmOpen(true)}
             >
-              <KeyRound className="h-4 w-4" /> 轮换分享 key
+              <KeyRound className="h-4 w-4" /> 轮换分享链接
             </Button>
           </div>
         }
       />
 
-      <div className="flex flex-wrap items-center gap-2 rounded-control border border-line bg-muted/40 px-4 py-3 text-xs leading-6 text-ink-2">
-        <ShieldAlert className="h-4 w-4 text-primary" />
-        访客只能看到 public_external 分类的公开资料；内部 hr / finance 等分类与文档标题不会出现在索引、引用或回答中。
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-muted/45 px-4 py-3 text-xs leading-6 text-ink-2">
+        <ShieldAlert className="h-4 w-4 shrink-0 text-primary" />
+        访客仅能检索公开对外分类的资料；内部人事、财务等受限文档不会出现在索引、引用或回答中。
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
         <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Headphones className="h-4 w-4" /> 客服配置
+            <CardTitle className="flex items-center gap-2">
+              <Headphones className="h-4 w-4 text-primary" /> 客服配置
             </CardTitle>
-            <CardDescription>关闭后公开页与提问接口均返回不可用；敏感词命中会被拦截并记入访客日志。</CardDescription>
+            <CardDescription>关闭后公开页不可访问；命中敏感词的提问将被拦截并记入日志。</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4 text-sm">
-            <div className="flex items-center justify-between rounded-control border border-line px-3 py-2">
+          <CardContent className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-line bg-muted/45 px-4 py-3">
               <div>
-                <p className="font-medium text-ink">启用对外访客客服</p>
-                <p className="text-xs text-ink-3">开启后可通过下方免登录链接访问</p>
+                <p className="text-[13px] font-medium text-ink">启用对外访客客服</p>
+                <p className="text-xs text-ink-3">开启后访客可通过右侧公开链接免登录咨询</p>
               </div>
-              <label className="flex items-center gap-2 text-xs text-ink-2">
-                <input
-                  type="checkbox"
-                  checked={enabled}
-                  onChange={(event) => setEnabled(event.target.checked)}
-                  className="h-4 w-4 accent-primary"
-                />
-                {enabled ? '已开启' : '已关闭'}
-              </label>
+              <Switch checked={enabled} onChange={setEnabled} />
             </div>
 
-            <label className="block space-y-1">
-              <span className="text-xs text-ink-2">客服标题</span>
-              <input
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                maxLength={60}
-                className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-primary"
-              />
-            </label>
+            <FormField label="客服标题">
+              <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} />
+            </FormField>
 
-            <label className="block space-y-1">
-              <span className="text-xs text-ink-2">欢迎语</span>
-              <textarea
-                value={welcome}
-                onChange={(event) => setWelcome(event.target.value)}
-                rows={2}
-                maxLength={300}
-                className="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary"
-              />
-            </label>
+            <FormField label="欢迎语">
+              <Textarea value={welcome} onChange={(e) => setWelcome(e.target.value)} rows={2} maxLength={300} />
+            </FormField>
 
-            <label className="block space-y-1">
-              <span className="text-xs text-ink-2">频控上限（每访客 IP 每分钟提问次数，1–120）</span>
-              <input
+            <FormField label="单访客频控上限（次 / 分钟）" hint="范围 1 ~ 120">
+              <Input
                 type="number"
                 min={1}
                 max={120}
+                className="num w-36"
                 value={rateLimitRpm}
-                onChange={(event) => setRateLimitRpm(Math.min(120, Math.max(1, Number(event.target.value) || 1)))}
-                className="h-9 w-32 rounded-control border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-primary"
+                onChange={(e) => setRateLimitRpm(Math.min(120, Math.max(1, Number(e.target.value) || 1)))}
               />
-            </label>
+            </FormField>
 
-            <label className="block space-y-1">
-              <span className="text-xs text-ink-2">敏感词（每行一个，或用逗号分隔）</span>
-              <textarea
+            <FormField label="敏感词列表" hint="每行一个或用逗号分隔">
+              <Textarea
                 value={blockedWords}
-                onChange={(event) => setBlockedWords(event.target.value)}
+                onChange={(e) => setBlockedWords(e.target.value)}
                 rows={3}
                 placeholder={'银行卡号\n内部薪酬'}
-                className="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary"
               />
-            </label>
+            </FormField>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-3">
               <Button disabled={save.isPending} onClick={() => save.mutate()}>
                 <Save className="h-4 w-4" /> {save.isPending ? '保存中…' : '保存配置'}
               </Button>
               {config.data?.updatedAt && (
-                <span className="text-[11px] text-ink-3">最近更新：{formatTime(config.data.updatedAt)}</span>
+                <span className="num text-xs text-ink-3">最近更新：{formatTime(config.data.updatedAt)}</span>
               )}
             </div>
           </CardContent>
@@ -189,20 +204,20 @@ export default function GuestSupportPage() {
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">公开分享链接</CardTitle>
-              <CardDescription>访客免登录打开；轮换 key 后旧链接立即失效。</CardDescription>
+              <CardTitle>公开分享链接</CardTitle>
+              <CardDescription>访客免登录打开；轮换密钥后旧链接将立即失效。</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-2 text-sm">
+            <CardContent className="space-y-2.5">
               <div className="flex items-center gap-2 rounded-control border border-line bg-muted/50 px-3 py-2">
-                <span className="min-w-0 flex-1 truncate font-mono text-xs text-ink-2" title={shareUrl}>
+                <span className="num min-w-0 flex-1 truncate text-xs text-ink-2" title={shareUrl}>
                   {shareUrl || '正在生成分享链接…'}
                 </span>
                 <Button variant="outline" size="sm" disabled={!shareUrl} onClick={() => void copyShareUrl()}>
                   <Copy className="h-3.5 w-3.5" /> 复制
                 </Button>
               </div>
-              <p className="text-[11px] text-ink-3">
-                请先在「系统设置」将公开资料文档上传到知识库分类 <code>public_external</code>。
+              <p className="text-xs text-ink-3">
+                如需更新客服知识内容，请前往知识库上传文档至公开对外空间。
               </p>
             </CardContent>
           </Card>
@@ -216,7 +231,7 @@ export default function GuestSupportPage() {
               <Card key={item.label}>
                 <CardContent className="p-4">
                   <p className="text-xs text-ink-3">{item.label}</p>
-                  <p className="mt-1 text-2xl font-semibold text-ink num">{item.value}</p>
+                  <p className="num mt-1 text-2xl font-semibold text-ink">{item.value}</p>
                 </CardContent>
               </Card>
             ))}
@@ -225,21 +240,22 @@ export default function GuestSupportPage() {
           <Card>
             <CardHeader className="flex-row items-center justify-between space-y-0">
               <div>
-                <CardTitle className="text-base">近 7 天访客提问</CardTitle>
-                <CardDescription>被频控或敏感词拦截的请求也计入统计。</CardDescription>
+                <CardTitle>近 7 天访客提问</CardTitle>
+                <CardDescription>被频控或敏感词拦截的请求同步计入统计。</CardDescription>
               </div>
               <Button variant="ghost" size="sm" onClick={() => void stats.refetch()}>
                 <RefreshCw className="h-3.5 w-3.5" /> 刷新
               </Button>
             </CardHeader>
             <CardContent className="space-y-1.5 text-xs">
-              {(stats.data?.last7Days ?? []).length === 0 && (
-                <p className="text-ink-3">暂无访客提问记录。</p>
-              )}
+              {(stats.data?.last7Days ?? []).length === 0 && <p className="text-ink-3">暂无访客提问记录。</p>}
               {(stats.data?.last7Days ?? []).map((item) => (
-                <div key={item.date} className="flex items-center justify-between rounded-control border border-line px-3 py-1.5">
-                  <span className="text-ink-2">{item.date}</span>
-                  <span className="text-ink">
+                <div
+                  key={item.date}
+                  className="flex items-center justify-between rounded-control border border-line px-3 py-2"
+                >
+                  <span className="num text-ink-2">{item.date}</span>
+                  <span className="num text-ink">
                     {item.count} 次{item.blocked > 0 ? ` · 拦截 ${item.blocked}` : ''}
                   </span>
                 </div>
@@ -249,33 +265,29 @@ export default function GuestSupportPage() {
         </div>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">近期访客问答</CardTitle>
-          <CardDescription>仅展示对外客服日志，便于核查命中情况与拦截原因。</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {(stats.data?.recent ?? []).map((log) => (
-            <div key={log.id} className="rounded-control border border-line px-3 py-2 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium text-ink">{log.question}</span>
-                <div className="flex items-center gap-2">
-                  {log.blocked ? (
-                    <StatusTag label={`拦截：${log.blockReason ?? '风控'}`} tone="danger" />
-                  ) : (
-                    <StatusTag label={`命中 ${log.hitCount} 条`} tone="neutral" />
-                  )}
-                  <span className="text-[10px] text-ink-3">{formatTime(log.createdAt)}</span>
-                </div>
-              </div>
-              {log.answer && <p className="mt-1 leading-5 text-ink-2">{log.answer}</p>}
-            </div>
-          ))}
-          {(stats.data?.recent ?? []).length === 0 && (
-            <p className="text-xs text-ink-3">暂无访客问答日志。</p>
-          )}
-        </CardContent>
-      </Card>
+      <div className="space-y-2.5">
+        <h3 className="text-[15px] font-semibold text-ink">近期访客问答日志</h3>
+        <DataTable
+          columns={logColumns}
+          data={stats.data?.recent ?? []}
+          rowKey={(row) => row.id}
+          loading={stats.isLoading}
+          emptyTitle="暂无访客问答日志"
+          emptyDescription="对外链接收到访客咨询后将自动记录在此。"
+        />
+      </div>
+
+      {/* 轮换分享链接确认弹窗 */}
+      <ConfirmDialog
+        open={rotateConfirmOpen}
+        title="确认轮换访客分享链接"
+        description="轮换后系统会生成全新访问链接，旧链接将立即失效，已对外发布的二维码或官网入口需同步更新。"
+        tone="danger"
+        confirmLabel="确认轮换"
+        loading={rotate.isPending}
+        onClose={() => setRotateConfirmOpen(false)}
+        onConfirm={() => rotate.mutate()}
+      />
     </div>
   );
 }

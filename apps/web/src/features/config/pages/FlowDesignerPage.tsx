@@ -22,9 +22,13 @@ import {
 } from 'lucide-react';
 import {
   ConditionBuilder,
+  ConfirmDialog,
   FlowDesigner,
   FlowDiffView,
   FormDrawer,
+  FormField,
+  Input,
+  Select,
   StatusTag,
 } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
@@ -65,6 +69,8 @@ export default function FlowDesignerPage() {
 
   const [editableFlow, setEditableFlow] = useState<FlowDefinition | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [centerTab, setCenterTab] = useState<'canvas' | 'diff'>('canvas');
+  const [deleteNodeConfirm, setDeleteNodeConfirm] = useState<FlowNode | null>(null);
 
   // 新建流程抽屉状态
   const [createOpen, setCreateOpen] = useState(false);
@@ -311,29 +317,26 @@ export default function FlowDesignerPage() {
     };
 
     return (
-      <div className="space-y-2.5">
-        <label className="block space-y-1 text-xs text-ink-2">
-          {node.type === 'cc' ? '抄送对象方式' : '审批人指定方式'}
-          <select
+      <div className="space-y-3">
+        <FormField label={node.type === 'cc' ? '抄送对象方式' : '审批人指定方式'}>
+          <Select
             aria-label="审批人指定方式"
             value={strategy.type}
             onChange={(event) => changeStrategyType(event.target.value)}
-            className="h-9 w-full rounded-control border border-line bg-surface px-2.5 text-xs text-ink"
           >
             <option value="direct_manager">发起人的直属上级</option>
             <option value="role">指定审批角色（如财务经理、总经理）</option>
             <option value="org_leader">发起人所属部门/车间负责人</option>
             <option value="starter_choose">发起人提交时自选</option>
             {node.type === 'cc' ? <option value="starter_self">抄送发起人本人</option> : null}
-          </select>
-        </label>
+          </Select>
+        </FormField>
 
         {strategy.type === 'direct_manager' ? (
-          <label className="block space-y-1 text-xs text-ink-2">
-            向上审批层级
-            <select
+          <FormField label="向上审批层级">
+            <Select
               aria-label="向上审批层级"
-              value={strategy.level}
+              value={String(strategy.level)}
               onChange={(event) =>
                 mutateNode(
                   node.id,
@@ -344,18 +347,16 @@ export default function FlowDesignerPage() {
                     }) as FlowNode,
                 )
               }
-              className="h-9 w-full rounded-control border border-line bg-surface px-2.5 text-xs text-ink"
             >
-              <option value={1}>第 1 级直属主管</option>
-              <option value={2}>第 2 级上级领导</option>
-            </select>
-          </label>
+              <option value="1">第 1 级直属主管</option>
+              <option value="2">第 2 级上级领导</option>
+            </Select>
+          </FormField>
         ) : null}
 
         {strategy.type === 'role' ? (
-          <label className="block space-y-1 text-xs text-ink-2">
-            选择审批角色
-            <select
+          <FormField label="选择审批角色">
+            <Select
               aria-label="选择审批角色"
               value={strategy.roleCodes[0] ?? 'dept_manager'}
               onChange={(event) =>
@@ -368,21 +369,19 @@ export default function FlowDesignerPage() {
                     }) as FlowNode,
                 )
               }
-              className="h-9 w-full rounded-control border border-line bg-surface px-2.5 text-xs text-ink"
             >
               {roleOptions.map((r) => (
                 <option key={r.code} value={r.code}>
                   {r.name}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </FormField>
         ) : null}
 
         {strategy.type === 'org_leader' ? (
-          <label className="block space-y-1 text-xs text-ink-2">
-            负责组织类型
-            <select
+          <FormField label="负责组织类型">
+            <Select
               aria-label="负责组织类型"
               value={strategy.orgTypeCode}
               onChange={(event) =>
@@ -395,19 +394,17 @@ export default function FlowDesignerPage() {
                     }) as FlowNode,
                 )
               }
-              className="h-9 w-full rounded-control border border-line bg-surface px-2.5 text-xs text-ink"
             >
               <option value="dept">部门负责人</option>
               <option value="workshop">车间主任</option>
               <option value="company">公司负责人</option>
-            </select>
-          </label>
+            </Select>
+          </FormField>
         ) : null}
 
         {node.type === 'approve' ? (
-          <label className="block space-y-1 text-xs text-ink-2">
-            多人审批规则
-            <select
+          <FormField label="多人审批规则">
+            <Select
               aria-label="多人审批规则"
               value={node.multiMode ?? 'or'}
               onChange={(event) =>
@@ -416,13 +413,12 @@ export default function FlowDesignerPage() {
                   (n) => ({ ...n, multiMode: event.target.value as MultiApproverMode }) as FlowNode,
                 )
               }
-              className="h-9 w-full rounded-control border border-line bg-surface px-2.5 text-xs text-ink"
             >
               <option value="or">或签（任一人同意即通过）</option>
               <option value="and">会签（需全部人员同意）</option>
               <option value="sequential">依次审批（按顺序逐一通过）</option>
-            </select>
-          </label>
+            </Select>
+          </FormField>
         ) : null}
       </div>
     );
@@ -473,10 +469,10 @@ export default function FlowDesignerPage() {
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[210px_minmax(0,1fr)] 2xl:grid-cols-[220px_minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[200px_minmax(0,1fr)] xl:grid-cols-[200px_minmax(0,1fr)_320px] 2xl:grid-cols-[220px_minmax(0,1fr)_340px]">
         <Card className="min-w-0">
           <CardHeader>
-            <CardTitle className="text-base">流程清单</CardTitle>
+            <CardTitle>流程清单</CardTitle>
             <CardDescription>{flows.data?.length ?? 0} 条审批流</CardDescription>
           </CardHeader>
           <CardContent className="space-y-1">
@@ -497,7 +493,7 @@ export default function FlowDesignerPage() {
                     tone={flow.status === 'ACTIVE' ? 'success' : 'warning'}
                   />
                 </div>
-                <p className="mt-0.5 text-[11px] text-ink-3">
+                <p className="num mt-0.5 text-xs text-ink-3">
                   版本 v{flow.version} · 在途 {flow.runningCount}
                 </p>
               </button>
@@ -507,65 +503,77 @@ export default function FlowDesignerPage() {
 
         <div className="min-w-0 space-y-4">
           <Card className="min-w-0">
-            <CardHeader className="flex-row flex-wrap items-start justify-between gap-2 space-y-0">
+            <CardHeader className="flex-row flex-wrap items-start justify-between gap-3 space-y-0">
               <div>
                 <CardTitle>
                   {flowSummary ? `${flowSummary.name} · 草稿 v${flowVersion + 1}` : '流程设计器'}
                 </CardTitle>
                 <CardDescription>
-                  点击画布中的节点进行选中编辑，或在选中节点下方插入新的审批、抄送与条件分支。
+                  点击画布节点进行编辑，或切换至「版本对比」查看与线上流程的实时差异。
                 </CardDescription>
               </div>
-              <StatusTag label={dirty ? '已编辑未发布' : '草稿可编辑'} tone="warning" />
-            </CardHeader>
-            <CardContent className="overflow-x-auto">
-              {editableFlow ? (
-                <FlowDesigner
-                  definition={editableFlow}
-                  selectedId={activeNode?.id}
-                  onSelect={selectNode}
-                  fieldLabels={fieldLabels}
-                />
-              ) : (flows.data ?? []).length === 0 ? (
-                <div className="grid h-64 place-items-center rounded-control bg-muted text-xs text-ink-3">
-                  还没有审批流，点击右上角「新建审批流」或在配置对话中生成
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-control border border-line bg-muted/60 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setCenterTab('canvas')}
+                    className={cn(
+                      'rounded-md px-2.5 py-1 text-xs font-medium transition',
+                      centerTab === 'canvas' ? 'bg-surface text-ink shadow-xs' : 'text-ink-2 hover:text-ink',
+                    )}
+                  >
+                    画布编排
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCenterTab('diff')}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition',
+                      centerTab === 'diff' ? 'bg-surface text-ink shadow-xs' : 'text-ink-2 hover:text-ink',
+                    )}
+                  >
+                    <GitCompareArrows className="h-3.5 w-3.5" /> 版本对比
+                  </button>
                 </div>
-              ) : (
-                <div className="h-64 animate-pulse rounded-control bg-muted" />
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="min-w-0">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <GitCompareArrows className="h-4 w-4" /> 与线上版本对比
-              </CardTitle>
-              <CardDescription>新增、删除与修改的节点实时标出，方便发布前核对。</CardDescription>
+                <StatusTag label={dirty ? '已编辑未发布' : '草稿可编辑'} tone="warning" />
+              </div>
             </CardHeader>
             <CardContent className="overflow-x-auto">
-              {definition.data && editableFlow ? (
-                <FlowDiffView
-                  before={definition.data}
-                  after={editableFlow}
-                  fieldLabels={fieldLabels}
-                />
-              ) : null}
+              {centerTab === 'canvas' ? (
+                editableFlow ? (
+                  <FlowDesigner
+                    definition={editableFlow}
+                    selectedId={activeNode?.id}
+                    onSelect={selectNode}
+                    fieldLabels={fieldLabels}
+                  />
+                ) : (flows.data ?? []).length === 0 ? (
+                  <div className="grid h-64 place-items-center rounded-control bg-muted text-xs text-ink-3">
+                    还没有审批流，点击右上角「新建审批流」或在配置对话中生成
+                  </div>
+                ) : (
+                  <div className="h-64 animate-pulse rounded-control bg-muted" />
+                )
+              ) : definition.data && editableFlow ? (
+                <FlowDiffView before={definition.data} after={editableFlow} fieldLabels={fieldLabels} />
+              ) : (
+                <p className="py-10 text-center text-sm text-ink-3">暂无线上的对照版本</p>
+              )}
             </CardContent>
           </Card>
         </div>
 
         {/* 节点属性与编排面板 */}
-        <Card className="min-w-0 lg:col-span-2 2xl:col-span-1">
+        <Card className="min-w-0 lg:col-span-2 xl:col-span-1">
           <CardHeader>
-            <CardTitle className="text-base">节点配置与编排</CardTitle>
+            <CardTitle>节点配置与编排</CardTitle>
             <CardDescription>
               {activeNode ? `当前选中：${activeNode.name}` : '请在画布中点击任意节点'}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {activeNode && activeNode.type !== 'end' ? (
-              <div className="space-y-2 rounded-control border border-line bg-canvas p-3">
+              <div className="space-y-2 rounded-xl border border-line bg-muted/40 p-3">
                 <p className="text-xs font-medium text-ink">在「{activeNode.name}」之后插入节点</p>
                 <div className="flex flex-wrap gap-1.5">
                   <Button
@@ -591,17 +599,15 @@ export default function FlowDesignerPage() {
 
             {activeNode && (activeNode.type === 'approve' || activeNode.type === 'cc') ? (
               <div className="space-y-3">
-                <label className="block space-y-1 text-xs text-ink-2">
-                  节点名称
-                  <input
+                <FormField label="节点名称">
+                  <Input
                     aria-label="节点名称"
                     value={activeNode.name}
                     onChange={(event) =>
                       mutateNode(activeNode.id, (n) => ({ ...n, name: event.target.value }))
                     }
-                    className="h-9 w-full rounded-control border border-line bg-surface px-2.5 text-sm text-ink"
                   />
-                </label>
+                </FormField>
                 {renderAssigneeEditor(activeNode)}
               </div>
             ) : null}
@@ -612,10 +618,10 @@ export default function FlowDesignerPage() {
                 {activeNode.branches.map((branch, idx) => (
                   <div
                     key={branch.id}
-                    className="space-y-2 rounded-control border border-line bg-canvas p-2.5"
+                    className="space-y-2 rounded-xl border border-line bg-muted/40 p-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <input
+                      <Input
                         aria-label={`分支 ${idx + 1} 名称`}
                         value={branch.name}
                         onChange={(event) =>
@@ -629,7 +635,6 @@ export default function FlowDesignerPage() {
                             };
                           })
                         }
-                        className="h-8 flex-1 rounded-control border border-line bg-surface px-2 text-xs font-medium text-ink"
                       />
                       {branch.isDefault ? <StatusTag label="默认分支" tone="neutral" /> : null}
                     </div>
@@ -669,7 +674,7 @@ export default function FlowDesignerPage() {
                   size="sm"
                   variant="ghost"
                   className="text-danger hover:bg-danger/10 hover:text-danger"
-                  onClick={handleRemoveActiveNode}
+                  onClick={() => setDeleteNodeConfirm(activeNode)}
                 >
                   <Trash2 className="h-3.5 w-3.5" /> 删除此节点
                 </Button>
@@ -698,44 +703,56 @@ export default function FlowDesignerPage() {
           </div>
         }
       >
-        <div className="space-y-3">
-          <label className="block space-y-1 text-xs text-ink-2">
-            审批流名称 *
-            <input
+        <div className="space-y-4">
+          <FormField label="审批流名称" required>
+            <Input
               aria-label="新建审批流名称"
               value={newFlowName}
               onChange={(event) => setNewFlowName(event.target.value)}
               placeholder="例如：出差审批流、请假审批流"
-              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
             />
-          </label>
-          <label className="block space-y-1 text-xs text-ink-2">
-            绑定业务单据 *
-            <select
+          </FormField>
+          <FormField label="绑定业务单据" required>
+            <Select
               aria-label="绑定业务单据"
               value={newFlowObjectCode}
               onChange={(event) => setNewFlowObjectCode(event.target.value)}
-              className="h-9 w-full rounded-control border border-line bg-surface px-3 text-sm text-ink"
             >
               {(objects.data ?? []).map((obj) => (
                 <option key={obj.id} value={obj.code}>
                   {obj.name}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="block space-y-1 text-xs text-ink-2">
-            唯一标识（可选，不填则自动生成）
-            <input
+            </Select>
+          </FormField>
+          <FormField label="唯一标识" hint="可选，留空时系统自动生成">
+            <Input
               aria-label="新建流程标识"
+              className="num"
               value={newFlowCode}
               onChange={(event) => setNewFlowCode(event.target.value)}
               placeholder="例如：flow_business_trip"
-              className="h-9 w-full rounded-control border border-line bg-surface px-3 font-mono text-xs text-ink-2"
             />
-          </label>
+          </FormField>
         </div>
       </FormDrawer>
+
+      <ConfirmDialog
+        open={Boolean(deleteNodeConfirm)}
+        title="确认删除流程节点"
+        description={
+          deleteNodeConfirm
+            ? `删除节点「${deleteNodeConfirm.name}」后，该节点及其分支配置将从当前草稿移除。`
+            : ''
+        }
+        tone="danger"
+        confirmLabel="确认删除"
+        onClose={() => setDeleteNodeConfirm(null)}
+        onConfirm={() => {
+          setDeleteNodeConfirm(null);
+          handleRemoveActiveNode();
+        }}
+      />
     </div>
   );
 }

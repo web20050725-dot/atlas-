@@ -1,11 +1,22 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { FlaskConical, Play, Save, Trash2 } from 'lucide-react';
-import { StatusTag } from '@atlas/ui-web';
-import { Button } from '@/components/ui/button';
+import { FlaskConical, ListChecks, Play, Plus, Save, SlidersHorizontal, Trash2 } from 'lucide-react';
+import {
+  Button,
+  ConfirmDialog,
+  DataTable,
+  FormDrawer,
+  FormField,
+  Input,
+  PageHeader,
+  Select,
+  StatusTag,
+  Switch,
+  Textarea,
+  type DataTableColumn,
+} from '@atlas/ui-web';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { PageHeader } from '@/components/ui/page-header';
 import {
   agentApi,
   type KbEvalRunDetail,
@@ -13,9 +24,6 @@ import {
   type KbRetrievalSettings,
 } from '@/features/agent/api';
 import { queryKeys } from '@/lib/query';
-
-const inputClass =
-  'w-full rounded-md border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-slate-400';
 
 function formatTime(value: string): string {
   const date = new Date(value);
@@ -42,8 +50,18 @@ const DEFAULT_SETTINGS: KbRetrievalSettings = {
   ocrTimeoutMs: 8000,
 };
 
+const OCR_POLICY_LABEL: Record<KbRetrievalSettings['ocrPolicy'], string> = {
+  auto: '防向量污染（推荐）',
+  caption_only: '仅图片说明',
+  full: 'OCR 全文入库',
+};
+
 export default function KbEvalPage() {
   const queryClient = useQueryClient();
+
+  const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false);
+  const [casesDrawerOpen, setCasesDrawerOpen] = useState(false);
+  const [deleteConfirmCase, setDeleteConfirmCase] = useState<{ id: string; question: string } | null>(null);
 
   const settingsQuery = useQuery({
     queryKey: queryKeys.agent.retrievalSettings,
@@ -67,6 +85,7 @@ export default function KbEvalPage() {
     mutationFn: () => agentApi.updateRetrievalSettings(settings),
     onSuccess: (data) => {
       setSettings(data);
+      setSettingsDrawerOpen(false);
       toast.success('检索增强配置已保存');
       void queryClient.invalidateQueries({ queryKey: queryKeys.agent.retrievalSettings });
     },
@@ -107,6 +126,7 @@ export default function KbEvalPage() {
     mutationFn: (id: string) => agentApi.deleteEvalCase(id),
     onSuccess: () => {
       toast.success('评测用例已删除');
+      setDeleteConfirmCase(null);
       void queryClient.invalidateQueries({ queryKey: ['kb', 'eval', 'cases'] });
     },
     onError: (error: Error) => toast.error(error.message),
@@ -133,238 +153,125 @@ export default function KbEvalPage() {
   const cases = casesQuery.data?.items ?? [];
   const runs = runsQuery.data?.items ?? [];
 
+  const caseResultColumns: Array<DataTableColumn<KbEvalRunDetail['report']['cases'][number]>> = [
+    {
+      id: 'question',
+      header: '评测问题',
+      cell: ({ row }) => (
+        <span className="block max-w-[280px] truncate font-medium text-ink" title={row.original.question}>
+          {row.original.question}
+        </span>
+      ),
+    },
+    {
+      id: 'hit',
+      header: '命中',
+      cell: ({ row }) => (
+        <StatusTag tone={row.original.hit ? 'success' : 'danger'} label={row.original.hit ? '命中' : '未命中'} />
+      ),
+    },
+    {
+      id: 'recall',
+      header: '召回率',
+      cell: ({ row }) => <span className="num text-ink-2">{percent(row.original.recallAtK)}</span>,
+    },
+    {
+      id: 'citation',
+      header: '引用合规',
+      cell: ({ row }) => (
+        <StatusTag
+          tone={row.original.citationCompliant ? 'success' : 'warning'}
+          label={row.original.citationCompliant ? '合规' : '待优化'}
+        />
+      ),
+    },
+    {
+      id: 'latency',
+      header: '耗时',
+      cell: ({ row }) => <span className="num text-xs text-ink-3">{row.original.latencyMs} ms</span>,
+    },
+  ];
+
   return (
     <div className="space-y-5">
       <PageHeader
         title="知识库评测与检索增强"
-        description="配置 OCR 防污染策略、Query Rewrite、Rerank 与视觉回传，并用评测用例持续验证召回率与引用合规率。"
+        description="持续验证知识库召回率、命中率与引用合规率，并通过抽屉按需调优检索增强参数与评测用例。"
         actions={
-          <Button onClick={() => runEval.mutate()} disabled={runEval.isPending || cases.length === 0}>
-            <Play className="mr-1 h-4 w-4" />
-            {runEval.isPending ? '评测中…' : '运行全部用例'}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => setSettingsDrawerOpen(true)}>
+              <SlidersHorizontal className="h-4 w-4" /> 检索配置
+            </Button>
+            <Button variant="outline" onClick={() => setCasesDrawerOpen(true)}>
+              <ListChecks className="h-4 w-4" /> 用例管理（{cases.length}）
+            </Button>
+            <Button onClick={() => runEval.mutate()} disabled={runEval.isPending || cases.length === 0}>
+              <Play className="h-4 w-4" />
+              {runEval.isPending ? '评测中…' : '运行全部用例'}
+            </Button>
+          </div>
         }
       />
 
+      {/* 当前检索策略紧凑摘要条 */}
       <Card>
-        <CardHeader>
-          <CardTitle>检索增强配置</CardTitle>
-          <CardDescription>
-            OCR 策略 auto：OCR 文本仅存元数据不向量化；full：OCR 正文并入向量；caption_only：仅图片说明参与检索。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-3">
-            <label className="space-y-1 text-sm">
-              <span className="text-ink-2">OCR 策略</span>
-              <select
-                className={inputClass}
-                value={settings.ocrPolicy}
-                onChange={(event) =>
-                  setSettings((prev) => ({
-                    ...prev,
-                    ocrPolicy: event.target.value as KbRetrievalSettings['ocrPolicy'],
-                  }))
-                }
-              >
-                <option value="auto">auto（防向量污染，推荐）</option>
-                <option value="caption_only">caption_only（仅图片说明）</option>
-                <option value="full">full（OCR 并入正文向量）</option>
-              </select>
-            </label>
-            <label className="space-y-1 text-sm">
-              <span className="text-ink-2">截图命中折减系数（0-1）</span>
-              <input
-                type="number"
-                min={0}
-                max={1}
-                step={0.05}
-                className={inputClass}
-                value={settings.screenshotScoreFactor}
-                onChange={(event) =>
-                  setSettings((prev) => ({
-                    ...prev,
-                    screenshotScoreFactor: Number(event.target.value),
-                  }))
-                }
-              />
-            </label>
-            <label className="space-y-1 text-sm">
-              <span className="text-ink-2">OCR 超时（毫秒）</span>
-              <input
-                type="number"
-                min={1000}
-                max={60000}
-                step={500}
-                className={inputClass}
-                value={settings.ocrTimeoutMs}
-                onChange={(event) =>
-                  setSettings((prev) => ({ ...prev, ocrTimeoutMs: Number(event.target.value) }))
-                }
-              />
-            </label>
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5 text-xs text-ink-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>
+              OCR 策略：<strong className="text-ink">{OCR_POLICY_LABEL[settings.ocrPolicy]}</strong>
+            </span>
+            <span>
+              问题改写：<strong className="text-ink">{settings.queryRewriteEnabled ? '已开启' : '未开启'}</strong>
+            </span>
+            <span>
+              结果重排：<strong className="text-ink">{settings.rerankEnabled ? '已开启' : '未开启'}</strong>
+            </span>
+            <span>
+              视觉回传：<strong className="text-ink">{settings.visionEnabled ? '已开启' : '未开启'}</strong>
+            </span>
           </div>
-          <div className="flex flex-wrap gap-6 text-sm">
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={settings.queryRewriteEnabled}
-                onChange={(event) =>
-                  setSettings((prev) => ({ ...prev, queryRewriteEnabled: event.target.checked }))
-                }
-              />
-              <span>启用 Query Rewrite（失败自动回退原问题）</span>
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={settings.rerankEnabled}
-                onChange={(event) =>
-                  setSettings((prev) => ({ ...prev, rerankEnabled: event.target.checked }))
-                }
-              />
-              <span>启用 Rerank 重排</span>
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={settings.visionEnabled}
-                onChange={(event) =>
-                  setSettings((prev) => ({ ...prev, visionEnabled: event.target.checked }))
-                }
-              />
-              <span>视觉模型图片回传（最多 3 张）</span>
-            </label>
-          </div>
-          <div>
-            <Button
-              variant="outline"
-              onClick={() => saveSettings.mutate()}
-              disabled={saveSettings.isPending}
-            >
-              <Save className="mr-1 h-4 w-4" />
-              {saveSettings.isPending ? '保存中…' : '保存检索配置'}
-            </Button>
-          </div>
+          <Button size="sm" variant="ghost" onClick={() => setSettingsDrawerOpen(true)}>
+            调整策略
+          </Button>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>评测用例</CardTitle>
-          <CardDescription>
-            每条用例配置期望命中的文档 ID 或关键词；评测将真实调用知识库检索并计算 hitRate、recall@K
-            与引用合规率。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-3 md:grid-cols-2">
-            <textarea
-              className={`${inputClass} md:col-span-2`}
-              rows={2}
-              placeholder="问题，例如：差旅住宿标准是多少？"
-              value={question}
-              onChange={(event) => setQuestion(event.target.value)}
-            />
-            <input
-              className={inputClass}
-              placeholder="期望关键词（逗号分隔，可选）"
-              value={keywords}
-              onChange={(event) => setKeywords(event.target.value)}
-            />
-            <input
-              className={inputClass}
-              placeholder="期望文档 ID（逗号分隔，可选）"
-              value={docIds}
-              onChange={(event) => setDocIds(event.target.value)}
-            />
-            <div className="flex items-center gap-3">
-              <label className="flex items-center gap-2 text-sm text-ink-2">
-                topK
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  className="w-24 rounded-md border border-line px-2 py-1.5 text-sm"
-                  value={topK}
-                  onChange={(event) => setTopK(Number(event.target.value))}
-                />
-              </label>
-              <Button
-                onClick={() => {
-                  if (!question.trim()) {
-                    toast.error('请填写评测问题');
-                    return;
-                  }
-                  createCase.mutate();
-                }}
-                disabled={createCase.isPending}
-              >
-                {createCase.isPending ? '添加中…' : '添加用例'}
-              </Button>
-            </div>
-          </div>
-
-          {casesQuery.isLoading ? (
-            <p className="text-sm text-ink-3">用例加载中…</p>
-          ) : cases.length === 0 ? (
-            <p className="text-sm text-ink-3">暂无评测用例，先添加一条吧。</p>
-          ) : (
-            <div className="divide-y rounded-md border border-slate-100">
-              {cases.map((item) => (
-                <div key={item.id} className="flex items-start justify-between gap-3 px-3 py-2.5">
-                  <div className="min-w-0 space-y-1 text-sm">
-                    <p className="font-medium text-ink">{item.question}</p>
-                    <p className="text-xs text-ink-3">
-                      topK={item.topK}
-                      {item.expectedKeywords.length > 0
-                        ? ` · 关键词：${item.expectedKeywords.join('、')}`
-                        : ''}
-                      {item.expectedDocIds.length > 0
-                        ? ` · 文档：${item.expectedDocIds.map((id) => id.slice(0, 8)).join('、')}`
-                        : ''}
-                    </p>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => deleteCase.mutate(item.id)}
-                    disabled={deleteCase.isPending}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
-        <Card>
+      {/* 首屏主体：评测历史 + 评测报告前置 */}
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,300px)_minmax(0,1fr)]">
+        <Card className="h-fit">
           <CardHeader>
             <CardTitle>评测历史</CardTitle>
-            <CardDescription>点击查看报告与上一次运行对比。</CardDescription>
+            <CardDescription>点击任一历史批次查看指标变化与明细。</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
             {runsQuery.isLoading ? (
               <p className="text-sm text-ink-3">加载中…</p>
             ) : runs.length === 0 ? (
-              <p className="text-sm text-ink-3">暂无评测运行记录。</p>
+              <p className="text-sm text-ink-3">暂无评测运行记录，点击右上角运行评测。</p>
             ) : (
               runs.map((run: KbEvalRunSummary) => (
                 <button
                   key={run.id}
                   type="button"
                   onClick={() => openRun.mutate(run.id)}
-                  className={`w-full rounded-md border px-3 py-2 text-left text-sm transition hover:border-line ${
-                    activeRun?.id === run.id ? 'border-slate-400 bg-canvas' : 'border-slate-100'
+                  className={`w-full rounded-xl border px-3.5 py-2.5 text-left text-sm transition ${
+                    activeRun?.id === run.id
+                      ? 'border-primary/50 bg-primary/8'
+                      : 'border-line bg-surface hover:bg-muted/60'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium">命中 {percent(run.hitRate)}</span>
+                    <span className="num font-semibold text-ink">命中 {percent(run.hitRate)}</span>
                     <StatusTag
-                      label={run.status === 'succeeded' ? '成功' : run.status === 'degraded' ? '部分失败' : run.status === 'failed' ? '失败' : '运行中'}
+                      label={
+                        run.status === 'succeeded'
+                          ? '成功'
+                          : run.status === 'degraded'
+                            ? '部分失败'
+                            : run.status === 'failed'
+                              ? '失败'
+                              : '运行中'
+                      }
                       tone={
                         run.status === 'succeeded'
                           ? 'success'
@@ -374,7 +281,7 @@ export default function KbEvalPage() {
                       }
                     />
                   </div>
-                  <p className="mt-1 text-xs text-ink-3">
+                  <p className="num mt-1 text-xs text-ink-3">
                     {formatTime(run.createdAt)} · {run.totalCases} 条 · {(run.avgLatencyMs / 1000).toFixed(2)}s
                   </p>
                 </button>
@@ -386,131 +293,295 @@ export default function KbEvalPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
-              <FlaskConical className="h-4 w-4" />
+              <FlaskConical className="h-4 w-4 text-primary" />
               评测报告
             </CardTitle>
             <CardDescription>
               {activeRun
                 ? `${formatTime(activeRun.createdAt)} · 共 ${activeRun.totalCases} 条用例，命中 ${activeRun.hitCount} 条`
-                : '运行评测或从左侧选择历史报告查看详情。'}
+                : '运行评测或从左侧选择历史报告查看指标与失败明细。'}
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-5">
             {!activeRun ? (
-              <p className="text-sm text-ink-3">暂无报告。</p>
+              <p className="py-10 text-center text-sm text-ink-3">暂未选中评测报告</p>
             ) : (
               <>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b text-left text-xs text-ink-3">
-                        <th className="py-2 pr-3 font-medium">指标</th>
-                        <th className="py-2 pr-3 font-medium">本次</th>
-                        <th className="py-2 pr-3 font-medium">上次</th>
-                        <th className="py-2 font-medium">变化</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr className="border-b">
-                        <td className="py-2 pr-3">命中率 hitRate</td>
-                        <td className="py-2 pr-3 font-medium">{percent(activeRun.report.metrics.hitRate)}</td>
-                        <td className="py-2 pr-3 text-ink-3">
-                          {activeRun.comparison.previous ? percent(activeRun.comparison.previous.hitRate) : '—'}
-                        </td>
-                        <td className="py-2">{deltaText(activeRun.report.metrics.hitRate, activeRun.comparison.previous?.hitRate)}</td>
-                      </tr>
-                      <tr className="border-b">
-                        <td className="py-2 pr-3">召回率 recall@K</td>
-                        <td className="py-2 pr-3 font-medium">{percent(activeRun.report.metrics.recallAtK)}</td>
-                        <td className="py-2 pr-3 text-ink-3">
-                          {activeRun.comparison.previous ? percent(activeRun.comparison.previous.recallAtK) : '—'}
-                        </td>
-                        <td className="py-2">{deltaText(activeRun.report.metrics.recallAtK, activeRun.comparison.previous?.recallAtK)}</td>
-                      </tr>
-                      <tr className="border-b">
-                        <td className="py-2 pr-3">引用合规率</td>
-                        <td className="py-2 pr-3 font-medium">
-                          {percent(activeRun.report.metrics.citationComplianceRate)}
-                        </td>
-                        <td className="py-2 pr-3 text-ink-3">
-                          {activeRun.comparison.previous
-                            ? percent(activeRun.comparison.previous.citationComplianceRate)
-                            : '—'}
-                        </td>
-                        <td className="py-2">
-                          {deltaText(
-                            activeRun.report.metrics.citationComplianceRate,
-                            activeRun.comparison.previous?.citationComplianceRate,
-                          )}
-                        </td>
-                      </tr>
-                      <tr>
-                        <td className="py-2 pr-3">平均延迟</td>
-                        <td className="py-2 pr-3 font-medium">{activeRun.report.metrics.avgLatencyMs} ms</td>
-                        <td className="py-2 pr-3 text-ink-3">
-                          {activeRun.comparison.previous ? `${activeRun.comparison.previous.avgLatencyMs} ms` : '—'}
-                        </td>
-                        <td className="py-2">
-                          {deltaText(activeRun.report.metrics.avgLatencyMs, activeRun.comparison.previous?.avgLatencyMs, false)}
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="space-y-2">
-                  <h3 className="text-sm font-medium text-ink-2">失败明细</h3>
-                  {activeRun.report.cases.filter((item) => !item.hit || !item.citationCompliant || item.error).length === 0 ? (
-                    <p className="text-sm text-emerald-600">全部用例命中且引用合规。</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {activeRun.report.cases
-                        .filter((item) => !item.hit || !item.citationCompliant || item.error)
-                        .map((item) => (
-                          <div key={item.caseId} className="rounded-md border border-amber-200 bg-amber-50/60 px-3 py-2 text-sm">
-                            <p className="font-medium text-ink">{item.question}</p>
-                            <p className="mt-1 text-xs text-ink-2">
-                              {item.error
-                                ? `执行失败：${item.error}`
-                                : `命中=${item.hit ? '是' : '否'} · recall=${percent(item.recallAtK)} · 引用合规=${item.citationCompliant ? '是' : '否'}`}
-                            </p>
-                          </div>
-                        ))}
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  {[
+                    {
+                      label: '命中率',
+                      value: percent(activeRun.report.metrics.hitRate),
+                      delta: deltaText(activeRun.report.metrics.hitRate, activeRun.comparison.previous?.hitRate),
+                    },
+                    {
+                      label: '召回率 Recall@K',
+                      value: percent(activeRun.report.metrics.recallAtK),
+                      delta: deltaText(activeRun.report.metrics.recallAtK, activeRun.comparison.previous?.recallAtK),
+                    },
+                    {
+                      label: '引用合规率',
+                      value: percent(activeRun.report.metrics.citationComplianceRate),
+                      delta: deltaText(
+                        activeRun.report.metrics.citationComplianceRate,
+                        activeRun.comparison.previous?.citationComplianceRate,
+                      ),
+                    },
+                    {
+                      label: '平均延迟',
+                      value: `${activeRun.report.metrics.avgLatencyMs} ms`,
+                      delta: deltaText(
+                        activeRun.report.metrics.avgLatencyMs,
+                        activeRun.comparison.previous?.avgLatencyMs,
+                        false,
+                      ),
+                    },
+                  ].map((m) => (
+                    <div key={m.label} className="rounded-xl border border-line bg-muted/45 p-3">
+                      <p className="text-xs text-ink-3">{m.label}</p>
+                      <p className="num mt-1 text-lg font-semibold text-ink">{m.value}</p>
+                      <p className="num mt-0.5 text-xs text-ink-3">较上次：{m.delta}</p>
                     </div>
-                  )}
+                  ))}
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b text-left text-xs text-ink-3">
-                        <th className="py-2 pr-3 font-medium">用例</th>
-                        <th className="py-2 pr-3 font-medium">命中</th>
-                        <th className="py-2 pr-3 font-medium">Recall</th>
-                        <th className="py-2 pr-3 font-medium">引用合规</th>
-                        <th className="py-2 font-medium">延迟</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {activeRun.report.cases.map((item) => (
-                        <tr key={item.caseId} className="border-b last:border-b-0">
-                          <td className="max-w-[260px] truncate py-2 pr-3" title={item.question}>
-                            {item.question}
-                          </td>
-                          <td className="py-2 pr-3">{item.hit ? '✓' : '✗'}</td>
-                          <td className="py-2 pr-3">{percent(item.recallAtK)}</td>
-                          <td className="py-2 pr-3">{item.citationCompliant ? '✓' : '✗'}</td>
-                          <td className="py-2">{item.latencyMs} ms</td>
-                        </tr>
+                {activeRun.report.cases.filter((item) => !item.hit || !item.citationCompliant || item.error).length >
+                0 ? (
+                  <div className="space-y-2">
+                    <p className="text-[13px] font-semibold text-ink">未达标明细</p>
+                    {activeRun.report.cases
+                      .filter((item) => !item.hit || !item.citationCompliant || item.error)
+                      .map((item) => (
+                        <div
+                          key={item.caseId}
+                          className="rounded-xl border border-warning/30 bg-warning/10 px-3.5 py-2.5 text-sm"
+                        >
+                          <p className="font-medium text-ink">{item.question}</p>
+                          <p className="num mt-1 text-xs text-ink-2">
+                            {item.error
+                              ? `执行失败：${item.error}`
+                              : `命中=${item.hit ? '是' : '否'} · 召回率=${percent(item.recallAtK)} · 引用合规=${item.citationCompliant ? '是' : '否'}`}
+                          </p>
+                        </div>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
+                  </div>
+                ) : (
+                  <p className="text-sm font-medium text-success">本次全部用例均命中且引用合规。</p>
+                )}
+
+                <DataTable
+                  columns={caseResultColumns}
+                  data={activeRun.report.cases}
+                  rowKey={(row) => row.caseId}
+                  emptyTitle="本次无用例明细"
+                />
               </>
             )}
           </CardContent>
         </Card>
       </div>
+
+      {/* 抽屉 1：检索增强配置 */}
+      <FormDrawer
+        open={settingsDrawerOpen}
+        title="检索增强配置"
+        description="配置 OCR 策略、截图折减系数、问题改写、重排与视觉图片回传。"
+        width="md"
+        onClose={() => setSettingsDrawerOpen(false)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setSettingsDrawerOpen(false)}>
+              取消
+            </Button>
+            <Button onClick={() => saveSettings.mutate()} disabled={saveSettings.isPending}>
+              <Save className="h-4 w-4" /> {saveSettings.isPending ? '保存中…' : '保存检索配置'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <FormField label="OCR 文本入库策略" hint="推荐防向量污染模式：仅存元数据不直接污染正文向量">
+            <Select
+              value={settings.ocrPolicy}
+              onChange={(event) =>
+                setSettings((prev) => ({
+                  ...prev,
+                  ocrPolicy: event.target.value as KbRetrievalSettings['ocrPolicy'],
+                }))
+              }
+            >
+              <option value="auto">auto（防向量污染，推荐）</option>
+              <option value="caption_only">caption_only（仅图片说明）</option>
+              <option value="full">full（OCR 全文并入向量）</option>
+            </Select>
+          </FormField>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="截图命中折减系数（0~1）">
+              <Input
+                type="number"
+                min={0}
+                max={1}
+                step={0.05}
+                className="num"
+                value={settings.screenshotScoreFactor}
+                onChange={(event) =>
+                  setSettings((prev) => ({ ...prev, screenshotScoreFactor: Number(event.target.value) }))
+                }
+              />
+            </FormField>
+            <FormField label="OCR 超时阈值（毫秒）">
+              <Input
+                type="number"
+                min={1000}
+                max={60000}
+                step={500}
+                className="num"
+                value={settings.ocrTimeoutMs}
+                onChange={(event) =>
+                  setSettings((prev) => ({ ...prev, ocrTimeoutMs: Number(event.target.value) }))
+                }
+              />
+            </FormField>
+          </div>
+          <div className="space-y-3 rounded-xl border border-line bg-muted/45 p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[13px] font-medium text-ink">启用问题改写（Query Rewrite）</p>
+                <p className="text-xs text-ink-3">将口语提问转为精准检索词，失败时自动回退原问题</p>
+              </div>
+              <Switch
+                checked={settings.queryRewriteEnabled}
+                onChange={(checked) => setSettings((prev) => ({ ...prev, queryRewriteEnabled: checked }))}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
+              <div>
+                <p className="text-[13px] font-medium text-ink">启用结果重排（Rerank）</p>
+                <p className="text-xs text-ink-3">对召回候选片段进行语义精排，提升首位命中率</p>
+              </div>
+              <Switch
+                checked={settings.rerankEnabled}
+                onChange={(checked) => setSettings((prev) => ({ ...prev, rerankEnabled: checked }))}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
+              <div>
+                <p className="text-[13px] font-medium text-ink">视觉模型图片回传</p>
+                <p className="text-xs text-ink-3">问答命中带图文档时最多附带 3 张关键配图</p>
+              </div>
+              <Switch
+                checked={settings.visionEnabled}
+                onChange={(checked) => setSettings((prev) => ({ ...prev, visionEnabled: checked }))}
+              />
+            </div>
+          </div>
+        </div>
+      </FormDrawer>
+
+      {/* 抽屉 2：评测用例管理 */}
+      <FormDrawer
+        open={casesDrawerOpen}
+        title={`评测用例管理（${cases.length}）`}
+        description="维护标准问答回归集，验证知识库更新或策略调整后的真实召回表现。"
+        width="lg"
+        onClose={() => setCasesDrawerOpen(false)}
+      >
+        <div className="space-y-5">
+          <div className="space-y-3 rounded-xl border border-line bg-muted/45 p-4">
+            <p className="text-[13px] font-semibold text-ink">新增评测用例</p>
+            <FormField label="测试问题" required>
+              <Textarea
+                rows={2}
+                placeholder="例如：差旅住宿报销标准是多少？"
+                value={question}
+                onChange={(e) => setQuestion(e.target.value)}
+              />
+            </FormField>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <FormField label="期望命中关键词" hint="逗号分隔，可选">
+                <Input
+                  placeholder="差旅, 住宿标准"
+                  value={keywords}
+                  onChange={(e) => setKeywords(e.target.value)}
+                />
+              </FormField>
+              <FormField label="期望文档编号" hint="逗号分隔，可选">
+                <Input
+                  className="num"
+                  placeholder="doc-1, doc-2"
+                  value={docIds}
+                  onChange={(e) => setDocIds(e.target.value)}
+                />
+              </FormField>
+            </div>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <FormField label="召回条数 (topK)" className="w-32">
+                <Input
+                  type="number"
+                  min={1}
+                  max={20}
+                  className="num"
+                  value={topK}
+                  onChange={(e) => setTopK(Number(e.target.value))}
+                />
+              </FormField>
+              <Button
+                disabled={createCase.isPending || !question.trim()}
+                onClick={() => createCase.mutate()}
+              >
+                <Plus className="h-4 w-4" /> {createCase.isPending ? '添加中…' : '添加用例'}
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {cases.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-start justify-between gap-3 rounded-xl border border-line bg-surface px-3.5 py-3"
+              >
+                <div className="min-w-0 space-y-1">
+                  <p className="text-sm font-medium text-ink">{item.question}</p>
+                  <p className="num text-xs text-ink-3">
+                    topK={item.topK}
+                    {item.expectedKeywords.length > 0 ? ` · 关键词：${item.expectedKeywords.join('、')}` : ''}
+                    {item.expectedDocIds.length > 0
+                      ? ` · 文档：${item.expectedDocIds.map((id) => id.slice(0, 8)).join('、')}`
+                      : ''}
+                  </p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label="删除用例"
+                  onClick={() => setDeleteConfirmCase({ id: item.id, question: item.question })}
+                >
+                  <Trash2 className="h-4 w-4 text-danger" />
+                </Button>
+              </div>
+            ))}
+            {!casesQuery.isLoading && cases.length === 0 && (
+              <p className="py-6 text-center text-sm text-ink-3">暂无评测用例，可在上方添加第一条。</p>
+            )}
+          </div>
+        </div>
+      </FormDrawer>
+
+      {/* 删除评测用例确认弹窗 */}
+      <ConfirmDialog
+        open={Boolean(deleteConfirmCase)}
+        title="确认删除评测用例"
+        description={
+          deleteConfirmCase ? `删除用例「${deleteConfirmCase.question}」后，后续评测将不再校验该问题。` : ''
+        }
+        tone="danger"
+        confirmLabel="确认删除"
+        loading={deleteCase.isPending}
+        onClose={() => setDeleteConfirmCase(null)}
+        onConfirm={() => {
+          if (deleteConfirmCase) deleteCase.mutate(deleteConfirmCase.id);
+        }}
+      />
     </div>
   );
 }

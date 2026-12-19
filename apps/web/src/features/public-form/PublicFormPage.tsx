@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { CheckCircle2, ClipboardList, Loader2, Lock } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button, FormField, Input, Select, Switch, Textarea } from '@atlas/ui-web';
+import { Card, CardContent } from '@/components/ui/card';
 import { http } from '@/lib/http';
 
 interface PublicFormField {
@@ -29,6 +30,8 @@ interface SubmitResult {
   recordId: string;
   message: string;
 }
+
+const UNSUPPORTED_PUBLIC_TYPES = new Set(['image', 'file', 'signature']);
 
 export default function PublicFormPage() {
   const params = useParams<{ shareKey: string }>();
@@ -66,8 +69,9 @@ export default function PublicFormPage() {
       return;
     }
     for (const field of config.data.fields) {
+      /* 解除死锁：公开表单不支持直接上传的附件/签名字段，跳过前端必填拦截 */
+      if (!field.required || UNSUPPORTED_PUBLIC_TYPES.has(field.type)) continue;
       const value = values[field.code];
-      if (!field.required) continue;
       const empty =
         value === undefined ||
         value === null ||
@@ -83,7 +87,7 @@ export default function PublicFormPage() {
 
   if (config.isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas text-sm text-ink-3">
+      <div className="flex min-h-screen items-center justify-center text-sm text-ink-3">
         <Loader2 className="mr-2 h-4 w-4 animate-spin" /> 正在加载表单…
       </div>
     );
@@ -91,14 +95,16 @@ export default function PublicFormPage() {
 
   if (config.isError || !config.data) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
-        <div className="w-full max-w-md rounded-card border border-line bg-surface p-6 text-center">
-          <ClipboardList className="mx-auto h-8 w-8 text-ink-3" />
-          <h1 className="mt-3 text-base font-semibold text-ink">表单暂不可用</h1>
-          <p className="mt-1 text-xs leading-5 text-ink-3">
-            {config.error instanceof Error ? config.error.message : '该公开表单不存在、已停用或已过期。'}
-          </p>
-        </div>
+      <div className="flex min-h-screen items-center justify-center px-4">
+        <Card className="w-full max-w-md">
+          <CardContent className="p-6 text-center">
+            <ClipboardList className="mx-auto h-8 w-8 text-ink-3" />
+            <h1 className="mt-3 text-[15px] font-semibold text-ink">表单暂不可用</h1>
+            <p className="mt-1.5 text-sm leading-6 text-ink-2">
+              {config.error instanceof Error ? config.error.message : '该公开表单不存在、已停用或已过期。'}
+            </p>
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -107,193 +113,212 @@ export default function PublicFormPage() {
 
   if (result) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
-        <div className="w-full max-w-md rounded-card border border-line bg-surface p-8 text-center shadow-sm">
-          <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-600" />
-          <h1 className="mt-3 text-lg font-semibold text-ink">{result.message}</h1>
-          <p className="mt-2 text-xs text-ink-3">提交编号：{result.recordId}</p>
-        </div>
+      <div className="flex min-h-screen items-center justify-center px-4">
+        <Card className="w-full max-w-md">
+          <CardContent className="p-8 text-center">
+            <CheckCircle2 className="mx-auto h-10 w-10 text-success" />
+            <h1 className="mt-3 text-lg font-semibold text-ink">{result.message}</h1>
+            <p className="num mt-2 text-xs text-ink-3">提交编号：{result.recordId}</p>
+          </CardContent>
+        </Card>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen justify-center bg-canvas px-3 py-6 sm:py-10">
-      <div className="w-full max-w-xl rounded-card border border-line bg-surface p-5 shadow-sm sm:p-7">
-        <header className="border-b border-line pb-4">
-          <h1 className="text-lg font-semibold text-ink">{form.name}</h1>
-          {form.description && (
-            <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-ink-3">{form.description}</p>
-          )}
-          {form.remaining !== null && (
-            <p className="mt-2 text-[11px] text-ink-3">剩余可提交次数：{form.remaining}</p>
-          )}
-        </header>
-
-        <div className="mt-5 space-y-4">
-          {form.fields.map((field) => {
-            const value = values[field.code];
-            const inputClass =
-              'w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-3 focus:border-primary';
-            if (field.type === 'textarea') {
-              return (
-                <label key={field.code} className="block">
-                  <span className="mb-1 block text-xs font-medium text-ink">
-                    {field.name}
-                    {field.required && <span className="ml-0.5 text-danger">*</span>}
-                  </span>
-                  <textarea
-                    rows={4}
-                    value={typeof value === 'string' ? value : ''}
-                    placeholder={field.placeholder}
-                    onChange={(e) => setValue(field.code, e.target.value)}
-                    className={inputClass}
-                  />
-                  {field.description && (
-                    <span className="mt-1 block text-[11px] text-ink-3">{field.description}</span>
-                  )}
-                </label>
-              );
-            }
-            if (field.type === 'select' && field.options) {
-              return (
-                <label key={field.code} className="block">
-                  <span className="mb-1 block text-xs font-medium text-ink">
-                    {field.name}
-                    {field.required && <span className="ml-0.5 text-danger">*</span>}
-                  </span>
-                  <select
-                    value={typeof value === 'string' ? value : ''}
-                    onChange={(e) => setValue(field.code, e.target.value)}
-                    className={inputClass}
-                  >
-                    <option value="">请选择</option>
-                    {field.options.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              );
-            }
-            if (field.type === 'multi_select' && field.options) {
-              const selected = Array.isArray(value) ? (value as string[]) : [];
-              return (
-                <fieldset key={field.code}>
-                  <legend className="mb-1 text-xs font-medium text-ink">
-                    {field.name}
-                    {field.required && <span className="ml-0.5 text-danger">*</span>}
-                  </legend>
-                  <div className="flex flex-wrap gap-3">
-                    {field.options.map((option) => (
-                      <label key={option.value} className="flex items-center gap-1.5 text-sm text-ink">
-                        <input
-                          type="checkbox"
-                          checked={selected.includes(option.value)}
-                          onChange={(e) =>
-                            setValue(
-                              field.code,
-                              e.target.checked
-                                ? [...selected, option.value]
-                                : selected.filter((item) => item !== option.value),
-                            )
-                          }
-                        />
-                        {option.label}
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-              );
-            }
-            if (field.type === 'boolean') {
-              return (
-                <label key={field.code} className="flex items-center gap-2 text-sm text-ink">
-                  <input
-                    type="checkbox"
-                    checked={value === true}
-                    onChange={(e) => setValue(field.code, e.target.checked)}
-                  />
-                  {field.name}
-                  {field.required && <span className="text-danger">*</span>}
-                </label>
-              );
-            }
-            if (field.type === 'image' || field.type === 'file' || field.type === 'signature') {
-              return (
-                <div key={field.code} className="rounded-control border border-dashed border-line p-3">
-                  <p className="text-xs font-medium text-ink">{field.name}</p>
-                  <p className="mt-1 text-[11px] text-ink-3">
-                    附件类字段请在桌面端或联系管理员录入，当前公开表单仅支持填写文本与数值。
-                  </p>
-                </div>
-              );
-            }
-            const inputType =
-              field.type === 'number' || field.type === 'money' || field.type === 'percent'
-                ? 'number'
-                : field.type === 'date'
-                  ? 'date'
-                  : field.type === 'datetime'
-                    ? 'datetime-local'
-                    : 'text';
-            return (
-              <label key={field.code} className="block">
-                <span className="mb-1 block text-xs font-medium text-ink">
-                  {field.name}
-                  {field.required && <span className="ml-0.5 text-danger">*</span>}
-                </span>
-                <input
-                  type={inputType}
-                  value={typeof value === 'string' || typeof value === 'number' ? String(value) : ''}
-                  placeholder={field.placeholder}
-                  onChange={(e) =>
-                    setValue(
-                      field.code,
-                      inputType === 'number' && e.target.value !== ''
-                        ? Number(e.target.value)
-                        : e.target.value,
-                    )
-                  }
-                  className={inputClass}
-                />
-                {field.description && (
-                  <span className="mt-1 block text-[11px] text-ink-3">{field.description}</span>
-                )}
-              </label>
-            );
-          })}
-
-          {form.passwordRequired && (
-            <label className="block">
-              <span className="mb-1 flex items-center gap-1 text-xs font-medium text-ink">
-                <Lock className="h-3.5 w-3.5" /> 访问口令
-                <span className="text-danger">*</span>
+    <div className="flex min-h-screen justify-center px-4 py-8 sm:py-12">
+      <Card className="h-fit w-full max-w-xl">
+        <CardContent className="p-6 sm:p-8">
+          <header className="border-b border-line pb-4">
+            <div className="mb-3 flex items-center gap-2">
+              <span className="grid h-7 w-7 place-items-center rounded-full bg-primary text-xs font-bold text-white">
+                A
               </span>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="请输入访问口令"
-                className="w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-3 focus:border-primary"
-              />
-            </label>
-          )}
+              <span className="text-xs font-medium text-ink-3">Atlas 外部填报表单</span>
+            </div>
+            <h1 className="text-[22px] font-bold tracking-tight text-ink">{form.name}</h1>
+            {form.description && (
+              <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-ink-2">{form.description}</p>
+            )}
+            {form.remaining !== null && (
+              <p className="num mt-2 text-xs text-ink-3">剩余可提交次数：{form.remaining}</p>
+            )}
+          </header>
 
-          {(clientError || submit.error) && (
-            <p className="rounded-control border border-warning/40 bg-warning/5 px-3 py-2 text-xs text-ink">
-              {clientError || (submit.error instanceof Error ? submit.error.message : '提交失败，请稍后重试')}
-            </p>
-          )}
+          <form
+            className="mt-5 space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSubmit();
+            }}
+          >
+            {form.fields.map((field) => {
+              const value = values[field.code];
+              if (field.type === 'textarea') {
+                return (
+                  <FormField
+                    key={field.code}
+                    label={field.name}
+                    required={field.required}
+                    hint={field.description}
+                  >
+                    <Textarea
+                      rows={4}
+                      value={typeof value === 'string' ? value : ''}
+                      placeholder={field.placeholder}
+                      onChange={(e) => setValue(field.code, e.target.value)}
+                    />
+                  </FormField>
+                );
+              }
+              if (field.type === 'select' && field.options) {
+                return (
+                  <FormField
+                    key={field.code}
+                    label={field.name}
+                    required={field.required}
+                    hint={field.description}
+                  >
+                    <Select
+                      value={typeof value === 'string' ? value : ''}
+                      onChange={(e) => setValue(field.code, e.target.value)}
+                    >
+                      <option value="">请选择</option>
+                      {field.options.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </FormField>
+                );
+              }
+              if (field.type === 'multi_select' && field.options) {
+                const selected = Array.isArray(value) ? (value as string[]) : [];
+                return (
+                  <FormField
+                    key={field.code}
+                    label={field.name}
+                    required={field.required}
+                    hint={field.description}
+                  >
+                    <div className="flex flex-wrap gap-2">
+                      {field.options.map((option) => {
+                        const checked = selected.includes(option.value);
+                        return (
+                          <button
+                            key={option.value}
+                            type="button"
+                            onClick={() =>
+                              setValue(
+                                field.code,
+                                checked
+                                  ? selected.filter((item) => item !== option.value)
+                                  : [...selected, option.value],
+                              )
+                            }
+                            className={`rounded-control border px-3 py-1.5 text-[13px] transition ${
+                              checked
+                                ? 'border-primary bg-primary/10 font-medium text-primary'
+                                : 'border-line bg-surface text-ink-2 hover:bg-muted'
+                            }`}
+                          >
+                            {option.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </FormField>
+                );
+              }
+              if (field.type === 'boolean') {
+                return (
+                  <div
+                    key={field.code}
+                    className="flex items-center justify-between rounded-xl border border-line bg-muted/40 px-3.5 py-2.5"
+                  >
+                    <span className="text-[13px] font-medium text-ink">
+                      {field.name}
+                      {field.required && <span className="ml-0.5 text-danger">*</span>}
+                    </span>
+                    <Switch checked={value === true} onChange={(checked) => setValue(field.code, checked)} />
+                  </div>
+                );
+              }
+              if (UNSUPPORTED_PUBLIC_TYPES.has(field.type)) {
+                return (
+                  <div key={field.code} className="rounded-xl border border-dashed border-line bg-muted/35 p-3.5">
+                    <p className="text-[13px] font-medium text-ink">{field.name}</p>
+                    <p className="mt-1 text-xs text-ink-3">
+                      公开填报暂不支持上传附件或手写签名，可直接提交其余内容，后续由管理员补充。
+                    </p>
+                  </div>
+                );
+              }
+              const inputType =
+                field.type === 'number' || field.type === 'money' || field.type === 'percent'
+                  ? 'number'
+                  : field.type === 'date'
+                    ? 'date'
+                    : field.type === 'datetime'
+                      ? 'datetime-local'
+                      : 'text';
+              return (
+                <FormField
+                  key={field.code}
+                  label={field.name}
+                  required={field.required}
+                  hint={field.description}
+                >
+                  <Input
+                    type={inputType}
+                    value={typeof value === 'string' || typeof value === 'number' ? String(value) : ''}
+                    placeholder={field.placeholder}
+                    onChange={(e) =>
+                      setValue(
+                        field.code,
+                        inputType === 'number' && e.target.value !== ''
+                          ? Number(e.target.value)
+                          : e.target.value,
+                      )
+                    }
+                  />
+                </FormField>
+              );
+            })}
 
-          <Button className="w-full" disabled={submit.isPending} onClick={handleSubmit}>
-            {submit.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            提交
-          </Button>
-          <p className="text-center text-[10px] text-ink-3">请如实填写，提交后将由企业管理员处理。</p>
-        </div>
-      </div>
+            {form.passwordRequired && (
+              <FormField label="访问口令" required>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
+                  <Input
+                    type="password"
+                    className="pl-9"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="请输入访问口令"
+                  />
+                </div>
+              </FormField>
+            )}
+
+            {(clientError || submit.error) && (
+              <p
+                role="alert"
+                className="rounded-control border border-danger/30 bg-danger/10 px-3.5 py-2 text-xs text-danger"
+              >
+                {clientError || (submit.error instanceof Error ? submit.error.message : '提交失败，请稍后重试')}
+              </p>
+            )}
+
+            <Button type="submit" className="w-full" disabled={submit.isPending}>
+              {submit.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              提交表单
+            </Button>
+            <p className="text-center text-xs text-ink-3">请如实填写，提交后将由企业管理员统一处理。</p>
+          </form>
+        </CardContent>
+      </Card>
     </div>
   );
 }
