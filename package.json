@@ -24,7 +24,8 @@
     "test:e2e:report": "playwright show-report tests/e2e/.report",
     "test:e2e:wp37": "playwright test -c playwright.wp37.config.ts",
     "test:e2e:wp42": "playwright test -c playwright.wp42.config.ts",
-    "test:wp37:offline": "node scripts/wp37-offline-drill.mjs"
+    "test:wp37:offline": "node scripts/wp37-offline-drill.mjs",
+    "audit:ui": "node scripts/ui-typography-audit.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.58.2",

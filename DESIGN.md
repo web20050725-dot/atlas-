@@ -122,10 +122,11 @@ Atlas 面向中国中小企业与制造工厂，管理后台采用双主题体�
 | Role | Size | Weight | Line Height | Usage |
 | :--- | :--- | :--- | :--- | :--- |
 | Page Title (`H1`) | `22px` | `700` (Bold) | `30px` | `PageHeader` 页面主标题，配 `-0.02em` 字距 |
-| Card Title (`H3`) | `14px - 15px` | `600` (Semibold) | `22px` | `CardTitle` 卡片与模块标题 |
-| Body / Control | `13px - 14px` | `400` / `500` | `20px` | 正文、导航项、按钮、输入框与表格单元格 |
-| Caption / Meta | `12px` | `400` (Regular) | `16px` | 副描述、时间、部门与辅助说明 |
-| Group Overline | `11px` | `500` (Medium) | `16px` | 侧栏分组眉标与等宽微标签 |
+| Card Title (`H3`) | `15px` | `600` (Semibold) | `22px` | `CardTitle`、`FormDrawer`、`ConfirmDialog` 统一标题（禁止覆写为 16px/18px） |
+| Body / Input | `14px` | `400` (Regular) | `20px` | 常规正文、详情正文、表单输入框与常规表格单元格 |
+| Label / Control / Dense Cell | `13px` | `500` (Medium) | `20px` | 侧栏导航项、标准按钮、表单字段 `<label>`、分段标签与高密表格单元格 |
+| Caption / Table Header / Tag | `12px` | `400` / `500` | `16px` | 表格表头 `th`、`StatusTag`、时间戳、校验报错、分支条件与副描述（**中文可读文字绝对底线**） |
+| Group Overline | `11px` | `500` (Medium) | `16px` | 仅限侧栏分组眉标与快捷键微标签（`⌘K`/`⌘J`）；**严禁**用于中文说明、报错或交互按钮，**全站禁止 `10px` 与小数像素** |
 
 ## 4. Component Stylings
 
@@ -134,7 +135,7 @@ Atlas 面向中国中小企业与制造工厂，管理后台采用双主题体�
 - **Drawers, Modals & Forms（子模块抽屉、弹窗与表单）**：
   - **层级不透明度**：浮层前景提高白雾不透明度（抽屉 `rgba(255,255,255,0.92)`，弹窗 `rgba(255,255,255,0.95)` + `blur(28px)`）配合轻雾遮罩（`rgba(24,25,28,0.18)`），保证密集表单清晰不透字。
   - **严格嵌套圆角**：抽屉左侧边缘 `16px`（`rounded-l-[16px]`）、居中确认弹窗 `14px`（`rounded-[14px]`）、表单内分组小卡 `12px`（`rounded-[12px]`）、输入框/下拉/日期/文本域/摘要条/按钮/虚线加行按钮统一 **`8px`**（严禁使用发泡胶囊圆角）、快捷标签与分段激活块 **`6px`**（`rounded-[6px]`）。
-  - **StatusTag 状态标签**：全站统一采用「霜银微边框胶囊 + `6px` 语义圆点」，浅色下克制单色文字底，深色下自动适配半透明语义底色。
+  - **StatusTag 状态标签**：全站统一采用「霜银微边框胶囊 + `6px` 语义圆点」，字号统一为 `12px`（`text-xs`），浅色下克制单色文字底，深色下自动适配半透明语义底色。
   - **ConfirmDialog 确认弹窗**：用于驳回、删除、作废与撤回等二次确认场景，内含 `8px` 单据摘要条、必填原因输入框、`6px` 快捷原因芯片与「磨砂取消 + 警示红 `#DC2626` 确认」按钮。
 - **Navigation**：左侧 `228px` 可折叠磨砂导航栏（折叠后 `68px`），品牌标志采用圆形哑光黑 `A` 徽标，激活项采用烟银磨砂胶囊 `.atlas-nav-active`，`我的待办` 支持显示待处理数字徽章；顶部 `56px`（`h-14`）磨砂工具栏，居中为全圆角磨砂搜索胶囊（带 `⌘K` 聚焦快捷键），右侧依次为浅/深主题切换、通知铃铛、「使用帮助」、微分割线与哑光黑胶囊按钮「智能体 ⌘J」。
 - **Quick App Tiles（工作台常用业务应用）**：6 格磨砂子卡片 `.atlas-frosted-subcard`（`rounded-2xl`），图标盒采用克制单色阶微雾底色，悬停时反转为哑光深炭黑底配白图标并轻浮 `1px`。
@@ -145,6 +146,7 @@ Atlas 面向中国中小企业与制造工厂，管理后台采用双主题体�
 
 - **Full-Width Frosted App Shell**：`228px` 可折叠左侧磨砂栏 + `56px` 磨砂顶栏 + 居中最大 `1600px` 的全宽工作区主画布（桌面端左右内边距 `28px` / `lg:px-7`，移动端 `16px` / `px-4`）。
 - **Spacing Grid**：严格基于 `4px` 刻度（`4 / 8 / 12 / 16 / 20 / 24 / 28px`），卡片间统一 `16px`（`gap-4`），区块间 `20px`（`space-y-5`）。
+- **Table-First & Overlay-Create Pattern（列表优先与浮层新建原则）**：结构化业务台账页默认以全宽 `FilterBar` + `DataTable` 呈现（禁止用窄卡片或常驻内联新建表单挤占首屏）；≤ 5 字段的轻量新建与高危二次确认使用居中弹窗（`Modal` / `ConfirmDialog`），复杂新建/编辑/详情预览使用右侧滑出抽屉（`FormDrawer`）；严禁将详情面板追加在长表格底部，严禁要求业务用户手输 UUID 或展示未中文化的内部英文状态。
 - **Dual-Theme Chart Sync**：所有图表与可视化通过 `getDesignTokens(theme)` 或主题 CSS 变量同步深浅配色，切换主题零闪烁。
 
 ## 6. Design System Notes for Stitch Generation
