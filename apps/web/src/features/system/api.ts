@@ -64,8 +64,20 @@ export interface ModelSettingsSaveInput {
 export const systemApi = {
   modelSettings(): Promise<ModelSettingsView> {
     return http
-      .get<{ category: string; values: ModelSettingsView }>('/system/settings/model')
-      .then((result) => result.values);
+      .get<{ category?: string; values?: ModelSettingsView } | ModelSettingsView>(
+        '/system/settings/model',
+      )
+      .then((result) => {
+        if (result && 'values' in result && result.values) {
+          return result.values;
+        }
+        return (result as ModelSettingsView) ?? {
+          baseUrl: '',
+          chatModel: '',
+          timeoutMs: 20000,
+          hasApiKey: false,
+        };
+      });
   },
   updateModelSettings(
     input: ModelSettingsSaveInput,

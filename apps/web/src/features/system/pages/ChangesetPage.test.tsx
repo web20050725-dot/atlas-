@@ -40,7 +40,7 @@ const changesets = [
 ];
 
 describe('配置版本（FE-T04）', () => {
-  it('发布走 apply 接口，一键撤回生成新变更集', async () => {
+  it('发布走 apply 接口并需二次确认，一键撤回生成新变更集', async () => {
     vi.mocked(configApi.changesets).mockResolvedValue(changesets);
     vi.mocked(configApi.applyChangeset).mockResolvedValue({
       changeset: { id: 'c-2', status: 'applied' },
@@ -60,13 +60,21 @@ describe('配置版本（FE-T04）', () => {
     );
 
     expect(await screen.findByText('采购审批流：总经理节点超时提醒')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /发布/ }));
+
+    // 点击列表中的「发布」触发确认弹窗
+    fireEvent.click(screen.getByRole('button', { name: /^发布$/ }));
+    expect(await screen.findByText('确认发布配置变更集？')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
 
     await waitFor(() => {
       expect(configApi.applyChangeset).toHaveBeenCalledWith('c-2');
     });
 
+    // 点击列表中的「一键撤回」触发确认弹窗
     fireEvent.click(screen.getByRole('button', { name: /一键撤回/ }));
+    expect(await screen.findByText('确认生成回滚变更集？')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '确认撤回' }));
+
     await waitFor(() => {
       expect(configApi.rollbackToVersion).toHaveBeenCalledWith(11);
     });
