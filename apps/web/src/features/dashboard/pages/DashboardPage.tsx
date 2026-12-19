@@ -18,6 +18,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { StatusTag } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
@@ -77,6 +78,7 @@ export default function DashboardPage() {
   );
   const [approvalFilter, setApprovalFilter] = useState<ApprovalFilter>('all');
   const [hoveredBarIndex, setHoveredBarIndex] = useState<number | null>(null);
+  const [approvingTaskId, setApprovingTaskId] = useState<string | null>(null);
 
   const dashboard = useQuery({
     queryKey: queryKeys.dashboard,
@@ -102,8 +104,10 @@ export default function DashboardPage() {
   });
 
   const quickApprove = useMutation({
-    mutationFn: (taskId: string) =>
-      workspaceApi.act(taskId, { action: 'approve', comment: '工作台快速通过' }),
+    mutationFn: (taskId: string) => {
+      setApprovingTaskId(taskId);
+      return workspaceApi.act(taskId, { action: 'approve', comment: '工作台快速通过' });
+    },
     onSuccess: () => {
       toast.success('已快速审批通过');
       void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
@@ -111,6 +115,7 @@ export default function DashboardPage() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all });
     },
     onError: (error) => toast.error(error.message),
+    onSettled: () => setApprovingTaskId(null),
   });
 
   const todos = useMemo(() => dashboard.data?.todos ?? [], [dashboard.data?.todos]);
@@ -310,8 +315,8 @@ export default function DashboardPage() {
       <Card>
         <div className="p-5">
           <div className="mb-3.5 flex items-center justify-between gap-2">
-            <h2 className="text-[14px] font-semibold tracking-tight text-ink">常用业务应用</h2>
-            <span className="text-[12px] text-ink-3">点击快速发起对应流程</span>
+            <h2 className="text-[15px] font-semibold tracking-tight text-ink">常用业务应用</h2>
+            <span className="text-xs text-ink-3">点击快速发起对应流程</span>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {(availableApps.data ?? [])
@@ -330,7 +335,7 @@ export default function DashboardPage() {
                     </span>
                     <div className="min-w-0">
                       <p className="truncate text-[13px] font-semibold text-ink">{app.name}</p>
-                      <p className="truncate text-[11.5px] text-ink-3">{app.groupName}</p>
+                      <p className="truncate text-xs text-ink-3">{app.groupName}</p>
                     </div>
                   </Link>
                 );
@@ -344,37 +349,49 @@ export default function DashboardPage() {
               </span>
               <div className="min-w-0">
                 <p className="truncate text-[13px] font-semibold text-ink">全部应用</p>
-                <p className="truncate text-[11.5px] text-ink-3">发起各类申请</p>
+                <p className="truncate text-xs text-ink-3">发起各类申请</p>
               </div>
             </Link>
           </div>
         </div>
       </Card>
 
-      {/* Row 2: 4 Frosted KPI Cards */}
+      {/* Row 2: 4 张极简磨砂 KPI 卡片（支持点击下钻） */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {data.metrics.map((metric, idx) => (
-          <Card key={metric.key} className="flex flex-col justify-between px-5 py-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[12.5px] font-medium text-ink-2">{metric.label}</span>
-              <span
-                className={cn(
-                  'h-2 w-2 shrink-0 rounded-full',
-                  kpiDotClasses[idx % kpiDotClasses.length],
-                )}
-                aria-hidden="true"
-              />
-            </div>
-            <div className="mt-3 flex items-baseline justify-between gap-2">
-              <span className="num text-[28px] font-semibold leading-none tracking-tight text-ink">
-                {metric.value}
-              </span>
-              <span className="num max-w-[65%] truncate rounded-full border border-white/70 bg-primary/[0.06] px-2.5 py-0.5 text-[11.5px] text-ink-2 dark:border-line dark:bg-muted">
-                {metric.hint || `较前期 +${metric.trend}%`}
-              </span>
-            </div>
-          </Card>
-        ))}
+        {data.metrics.map((metric, idx) => {
+          const targetPath = /发起|申请/.test(metric.label)
+            ? '/workspace/applications'
+            : '/flow/tasks';
+          return (
+            <button
+              key={metric.key}
+              type="button"
+              onClick={() => navigate(targetPath)}
+              className="text-left"
+            >
+              <Card className="flex h-full flex-col justify-between px-5 py-4 transition-all hover:border-primary/20 dark:hover:border-primary/40">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[13px] font-medium text-ink-2">{metric.label}</span>
+                  <span
+                    className={cn(
+                      'h-2 w-2 shrink-0 rounded-full',
+                      kpiDotClasses[idx % kpiDotClasses.length],
+                    )}
+                    aria-hidden="true"
+                  />
+                </div>
+                <div className="mt-3 flex items-baseline justify-between gap-2">
+                  <span className="num text-[28px] font-semibold leading-none tracking-tight text-ink">
+                    {metric.value}
+                  </span>
+                  <span className="num max-w-[65%] truncate rounded-full border border-white/70 bg-primary/[0.06] px-2.5 py-0.5 text-xs text-ink-2 dark:border-line dark:bg-muted">
+                    {metric.hint || `较前期 +${metric.trend}%`}
+                  </span>
+                </div>
+              </Card>
+            </button>
+          );
+        })}
       </section>
 
       {/* Row 3: Two-Column Frosted Content Grid (Left 64% + Right 36%) */}
@@ -383,10 +400,10 @@ export default function DashboardPage() {
         <Card className="col-span-12 p-5 lg:col-span-8">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <h2 className="text-[14px] font-semibold tracking-tight text-ink">待我审批</h2>
+              <h2 className="text-[15px] font-semibold tracking-tight text-ink">待我审批</h2>
               <Link
                 to="/flow/tasks"
-                className="text-[12px] text-ink-3 transition-colors hover:text-ink"
+                className="text-xs text-ink-2 transition-colors hover:text-ink"
               >
                 查看全部
               </Link>
@@ -407,7 +424,7 @@ export default function DashboardPage() {
                     aria-selected={active}
                     onClick={() => setApprovalFilter(tab.key)}
                     className={cn(
-                      'rounded-full px-3 py-1 text-[12px] transition-all',
+                      'rounded-full px-3 py-1 text-xs transition-all',
                       active
                         ? 'bg-white/90 font-semibold text-ink shadow-sm dark:bg-surface dark:text-ink'
                         : 'font-medium text-ink-2 hover:text-ink',
@@ -430,7 +447,7 @@ export default function DashboardPage() {
             ) : (
               <table className="w-full border-collapse text-left">
                 <thead>
-                  <tr className="border-b border-primary/[0.08] text-[11.5px] font-medium text-ink-3 dark:border-line">
+                  <tr className="border-b border-primary/[0.08] text-xs font-medium text-ink-2 dark:border-line">
                     <th className="pb-2.5 pr-3 font-medium">申请事项</th>
                     <th className="pb-2.5 pr-3 font-medium">申请人</th>
                     <th className="pb-2.5 pr-3 font-medium">状态</th>
@@ -441,12 +458,13 @@ export default function DashboardPage() {
                 <tbody className="divide-y divide-primary/[0.06] text-[13px] dark:divide-line/70">
                   {filteredTodos.map((task) => {
                     const isUrgent = task.urgency === 'urgent';
-                    const statusLabel =
+                    const statusMeta =
                       task.status === 'PENDING'
                         ? isUrgent
-                          ? '加急待审'
-                          : '待审批'
-                        : getStatusMeta(task.status).label;
+                          ? { label: '加急待审', tone: 'warning' as const }
+                          : { label: '待审批', tone: 'neutral' as const }
+                        : getStatusMeta(task.status);
+                    const isRowApproving = approvingTaskId === task.id;
                     return (
                       <tr
                         key={task.id}
@@ -459,29 +477,13 @@ export default function DashboardPage() {
                           >
                             {task.title}
                           </Link>
-                          <div className="num mt-0.5 text-[11.5px] text-ink-3">{task.code}</div>
+                          <div className="num mt-0.5 text-xs text-ink-3">{task.code}</div>
                         </td>
                         <td className="whitespace-nowrap py-3.5 pr-3 text-ink-2">
                           {task.applicantName} · {task.orgUnitName}
                         </td>
                         <td className="whitespace-nowrap py-3.5 pr-3">
-                          <span
-                            className={cn(
-                              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium',
-                              isUrgent
-                                ? 'border-white/75 bg-primary/[0.06] text-ink dark:border-warning/30 dark:bg-warning/15 dark:text-warning'
-                                : 'border-white/70 bg-primary/[0.04] text-ink-2 dark:border-line dark:bg-muted dark:text-ink-2',
-                            )}
-                          >
-                            <span
-                              className={cn(
-                                'h-1.5 w-1.5 rounded-full',
-                                isUrgent ? 'bg-ink dark:bg-warning' : 'bg-ink-3',
-                              )}
-                              aria-hidden="true"
-                            />
-                            {statusLabel}
-                          </span>
+                          <StatusTag label={statusMeta.label} tone={statusMeta.tone} />
                         </td>
                         <td className="whitespace-nowrap py-3.5 pr-3 text-right">
                           {task.amount !== undefined ? (
@@ -495,15 +497,15 @@ export default function DashboardPage() {
                         <td className="whitespace-nowrap py-3.5 text-right">
                           <button
                             type="button"
-                            disabled={quickApprove.isPending}
+                            disabled={isRowApproving}
                             onClick={() => handleQuickApprove(task)}
-                            className="mr-3 text-[12.5px] font-semibold text-ink hover:underline disabled:opacity-40 dark:text-primary"
+                            className="mr-3 text-[13px] font-semibold text-ink hover:underline disabled:opacity-40 dark:text-primary"
                           >
-                            通过
+                            {isRowApproving ? '处理中…' : '通过'}
                           </button>
                           <Link
                             to={`/flow/tasks/${task.id}`}
-                            className="text-[12.5px] font-medium text-ink-2 transition-colors hover:text-ink"
+                            className="text-[13px] font-medium text-ink-2 transition-colors hover:text-ink"
                           >
                             查看
                           </Link>
@@ -521,23 +523,28 @@ export default function DashboardPage() {
         <div className="col-span-12 space-y-4 lg:col-span-4">
           <Card className="p-5">
             <div className="mb-4 flex items-center justify-between gap-2">
-              <h2 className="text-[14px] font-semibold tracking-tight text-ink">近 7 日审批趋势</h2>
-              <span className="num text-[11.5px] text-ink-3">日均 {weeklyBars.avg} 笔</span>
+              <h2 className="text-[15px] font-semibold tracking-tight text-ink">近 7 日审批趋势</h2>
+              <span className="num text-xs text-ink-2">日均 {weeklyBars.avg} 笔</span>
             </div>
             <div
-              className="flex h-36 items-end justify-between gap-2.5 px-1 pt-4"
-              role="img"
+              className="flex h-36 items-end justify-between gap-2.5 px-1 pt-5"
+              role="group"
               aria-label="近 7 日审批趋势柱状图"
             >
               {weeklyBars.items.map((item, idx) => (
-                <div
+                <button
                   key={`${item.rawLabel}-${idx}`}
-                  className="relative flex h-full flex-1 flex-col items-center justify-end gap-1.5"
+                  type="button"
+                  aria-label={`${item.label}：提交 ${item.submitted} 笔，通过 ${item.approved} 笔`}
+                  className="relative flex h-full flex-1 flex-col items-center justify-end gap-1.5 focus-visible:outline-none"
                   onMouseEnter={() => setHoveredBarIndex(idx)}
                   onMouseLeave={() => setHoveredBarIndex(null)}
+                  onFocus={() => setHoveredBarIndex(idx)}
+                  onBlur={() => setHoveredBarIndex(null)}
+                  onClick={() => setHoveredBarIndex((prev) => (prev === idx ? null : idx))}
                 >
                   {hoveredBarIndex === idx ? (
-                    <div className="pointer-events-none absolute -top-6 z-10 whitespace-nowrap rounded-md border border-line bg-surface/95 px-2 py-0.5 text-[10.5px] font-medium text-ink shadow-sm">
+                    <div className="pointer-events-none absolute -top-6 z-10 whitespace-nowrap rounded-[6px] border border-line bg-surface/95 px-2 py-0.5 text-xs font-medium text-ink shadow-sm">
                       <span className="num">
                         提交 {item.submitted} · 通过 {item.approved}
                       </span>
@@ -545,7 +552,7 @@ export default function DashboardPage() {
                   ) : null}
                   <div
                     className={cn(
-                      'w-full rounded-t-md transition-all duration-200',
+                      'w-full rounded-t-[6px] transition-all duration-200',
                       item.isToday
                         ? 'border-t border-white/30 bg-primary shadow-sm'
                         : cn(
@@ -557,23 +564,23 @@ export default function DashboardPage() {
                   />
                   <span
                     className={cn(
-                      'num text-[10.5px]',
+                      'num text-xs',
                       item.isToday ? 'font-semibold text-ink' : 'text-ink-3',
                     )}
                   >
                     {item.label}
                   </span>
-                </div>
+                </button>
               ))}
             </div>
           </Card>
 
           <Card className="p-5">
             <div className="mb-3.5 flex items-center justify-between gap-2">
-              <h2 className="text-[14px] font-semibold tracking-tight text-ink">最近动态</h2>
+              <h2 className="text-[15px] font-semibold tracking-tight text-ink">最近动态</h2>
               <Link
                 to="/workspace/applications"
-                className="text-[12px] text-ink-2 transition-colors hover:text-ink"
+                className="text-xs text-ink-2 transition-colors hover:text-ink"
               >
                 全部
               </Link>
@@ -596,13 +603,13 @@ export default function DashboardPage() {
                       aria-hidden="true"
                     />
                     <div className="min-w-0">
-                      <p className="text-[12.5px] leading-snug text-ink">
+                      <p className="text-[13px] leading-snug text-ink">
                         <span className="font-medium">{activity.title}</span>
                         {activity.description ? (
                           <span className="text-ink-2"> · {activity.description}</span>
                         ) : null}
                       </p>
-                      <span className="num text-[11px] text-ink-3">
+                      <span className="num text-xs text-ink-3">
                         {activity.actor} · {activity.at}
                       </span>
                     </div>
@@ -618,10 +625,10 @@ export default function DashboardPage() {
                 <Link2 className="h-4 w-4" aria-hidden="true" />
               </span>
               <div className="min-w-0">
-                <p className="truncate text-[12.5px] font-medium text-ink">
+                <p className="truncate text-[13px] font-medium text-ink">
                   微信通道 · {data.channelBinding.bound ? '已绑定' : '未绑定'}
                 </p>
-                <p className="truncate text-[11px] text-ink-3">
+                <p className="truncate text-xs text-ink-3">
                   {data.channelBinding.bound
                     ? data.channelBinding.channel
                     : '扫码绑定后即时接收审批提醒'}

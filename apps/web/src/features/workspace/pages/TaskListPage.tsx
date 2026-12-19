@@ -37,7 +37,7 @@ export default function TaskListPage() {
     {
       accessorKey: 'code',
       header: '单号',
-      cell: ({ row }) => <span className="font-mono text-xs text-ink-2">{row.original.code}</span>,
+      cell: ({ row }) => <span className="num text-[13px] text-ink-2">{row.original.code}</span>,
     },
     {
       accessorKey: 'title',
@@ -71,14 +71,37 @@ export default function TaskListPage() {
       header: '状态',
       cell: ({ row }) => <StatusTag {...getStatusMeta(row.original.status)} />,
     },
+    {
+      id: 'actions',
+      header: '操作',
+      cell: ({ row }) => (
+        <Button
+          size="sm"
+          variant={row.original.status === 'PENDING' ? 'outline' : 'ghost'}
+          onClick={(event) => {
+            event.stopPropagation();
+            navigate(`/flow/tasks/${row.original.id}`);
+          }}
+        >
+          {row.original.status === 'PENDING' ? '去审批' : '查看详情'}
+        </Button>
+      ),
+    },
   ];
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="我的待办"
-        description="费用、采购、生产与设备任务统一进入同一待办池；行点击进入详情处理。"
-        actions={<Button onClick={() => navigate('/dashboard')}>返回工作台</Button>}
+        description="费用、采购、生产与设备任务统一进入同一待办池，点击「去审批」或任意行查看详情。"
+        actions={
+          <>
+            <Button variant="outline" onClick={() => navigate('/dashboard')}>
+              返回工作台
+            </Button>
+            <Button onClick={() => navigate('/workspace/apply')}>发起申请</Button>
+          </>
+        }
       />
 
       <FilterBar
@@ -87,7 +110,18 @@ export default function TaskListPage() {
           { key: 'status', label: '状态', type: 'select', options: statusOptions },
         ]}
         value={filters}
-        onChange={setFilters}
+        onChange={(next) => {
+          setFilters(next);
+          // 切换状态下拉时即时刷新列表
+          if ((next.status ?? '') !== (filters.status ?? '')) {
+            setQuery({
+              page: 1,
+              pageSize: 10,
+              keyword: next.keyword ?? '',
+              status: next.status ?? '',
+            });
+          }
+        }}
         onSearch={() =>
           setQuery({
             page: 1,

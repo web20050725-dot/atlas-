@@ -13,13 +13,14 @@ export default function LoginPage() {
   const status = useSessionStore((state) => state.status);
   const mutation = useLoginMutation();
   const navigate = useNavigate();
+  const isDemoMode = import.meta.env.VITE_USE_MOCK === 'true';
   const {
     register,
     handleSubmit,
     formState: { errors },
   } = useForm<LoginRequest>({
     resolver: zodResolver(loginRequestSchema),
-    defaultValues: { username: 'admin', password: 'atlas123' },
+    defaultValues: isDemoMode ? { username: 'admin', password: 'atlas123' } : { username: '', password: '' },
   });
 
   if (status === 'authenticated') {
@@ -66,6 +67,12 @@ export default function LoginPage() {
       <section className="flex items-center justify-center p-6">
         <Card className="w-full max-w-md">
           <CardHeader>
+            <div className="mb-2 flex items-center gap-2.5 lg:hidden">
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground shadow-sm">
+                A
+              </span>
+              <span className="text-[15px] font-bold tracking-tight text-ink">Atlas</span>
+            </div>
             <CardTitle className="text-xl">登录 Atlas</CardTitle>
             <CardDescription>账号密码登录；首次安装请先完成初始化向导。</CardDescription>
           </CardHeader>
@@ -103,7 +110,10 @@ export default function LoginPage() {
               </div>
 
               {mutation.error ? (
-                <p className="rounded-control bg-muted px-3 py-2 text-sm text-danger">
+                <p
+                  role="alert"
+                  className="rounded-control border border-danger/20 bg-danger/10 px-3 py-2 text-[13px] text-danger"
+                >
                   {mutation.error.message}
                 </p>
               ) : null}

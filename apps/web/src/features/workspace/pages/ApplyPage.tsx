@@ -12,7 +12,7 @@ import {
   Send,
   Wrench,
 } from 'lucide-react';
-import { FormDrawer, FormRenderer } from '@atlas/ui-web';
+import { EmptyState, FormDrawer, FormRenderer } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -79,38 +79,30 @@ export default function ApplyPage() {
   }, [selectedCode]);
 
   const submitMutation = useMutation({
-    mutationFn: (submit: boolean) => {
+    mutationFn: (payload: {
+      submit: boolean;
+      data: Record<string, unknown>;
+      subtables: Record<string, Array<Record<string, unknown>>>;
+    }) => {
       if (!selectedCode) throw new Error('请先选择需要办理的单据');
-      const fields = detailQuery.data?.schema.fields ?? [];
-      if (submit) {
-        const missing = fields
-          .filter((field) => field.required)
-          .filter((field) => {
-            const val = formValue[field.code];
-            return val === undefined || val === null || String(val).trim() === '';
-          });
-        if (missing.length > 0) {
-          throw new Error(`请先填写必填项：${missing.map((f) => f.name).join('、')}`);
-        }
-      }
       return workspaceApi.submitRecord(selectedCode, {
-        data: formValue,
-        subtables,
-        submit,
+        data: payload.data,
+        subtables: payload.subtables,
+        submit: payload.submit,
       });
     },
-    onSuccess: (created, submit) => {
+    onSuccess: (created, payload) => {
       const name = detailQuery.data?.name ?? '申请单';
       const no = created.serialNo ? `（单号 ${created.serialNo}）` : '';
       toast.success(
-        submit
+        payload.submit
           ? `已提交「${name}」${no}，已进入审批流程`
           : `已保存「${name}」草稿${no}`,
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.workspace.records(selectedCode) });
       void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
       closeDrawer();
-      if (submit) {
+      if (payload.submit) {
         navigate(`/workspace/applications?object=${encodeURIComponent(selectedCode)}`);
       }
     },
@@ -151,7 +143,7 @@ export default function ApplyPage() {
               type="button"
               onClick={() => setActiveGroup(group)}
               className={cn(
-                'rounded-[6px] px-3 py-1 text-xs font-medium transition-all',
+                'rounded-[6px] px-3 py-1 text-[13px] font-medium transition-all',
                 activeGroup === group
                   ? 'bg-surface font-semibold text-ink shadow-sm'
                   : 'text-ink-2 hover:text-ink',
@@ -182,14 +174,10 @@ export default function ApplyPage() {
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
-            <p className="text-sm font-medium text-ink">暂时没有可发起的业务单据</p>
-            <p className="text-xs text-ink-3">
-              如果公司刚启用系统，请管理员先在「行业功能包」或「配置对话」中启用报销、请假等常用单据。
-            </p>
-          </CardContent>
-        </Card>
+        <EmptyState
+          title="暂时没有可发起的业务单据"
+          description="如果公司刚启用系统，请管理员先在「模板中心」或「配置对话」中启用报销、请假等常用单据。"
+        />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((item) => {
@@ -219,7 +207,7 @@ export default function ApplyPage() {
                     <ArrowRight className="h-4 w-4 text-ink-3 transition group-hover:translate-x-0.5 group-hover:text-ink dark:group-hover:text-primary" />
                   </CardHeader>
                   <CardContent>
-                    <p className="text-xs leading-5 text-ink-2">
+                    <p className="text-[13px] leading-5 text-ink-2">
                       {item.description ?? `填写并提交${item.name}，提交后自动流转给对应审批人。`}
                     </p>
                   </CardContent>
@@ -251,13 +239,16 @@ export default function ApplyPage() {
               <Button
                 variant="outline"
                 disabled={!detailQuery.data || submitMutation.isPending}
-                onClick={() => submitMutation.mutate(false)}
+                onClick={() =>
+                  submitMutation.mutate({ submit: false, data: formValue, subtables })
+                }
               >
                 保存草稿
               </Button>
               <Button
+                type="submit"
+                form="workspace-apply-form"
                 disabled={!detailQuery.data || submitMutation.isPending}
-                onClick={() => submitMutation.mutate(true)}
               >
                 {submitMutation.isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -275,11 +266,13 @@ export default function ApplyPage() {
             <Loader2 className="h-4 w-4 animate-spin" /> 正在加载表单…
           </div>
         ) : detailQuery.isError || !detailQuery.data ? (
-          <div className="rounded-[8px] border border-line px-4 py-3 text-sm text-danger">
+          <div className="rounded-[8px] border border-danger/25 bg-danger/10 px-4 py-3 text-sm text-danger">
             表单加载失败，请稍后重试或联系管理员。
           </div>
         ) : (
           <FormRenderer
+            key={selectedCode}
+            formId="workspace-apply-form"
             schema={detailQuery.data.schema}
             value={formValue}
             subtableValue={subtables}
@@ -287,6 +280,13 @@ export default function ApplyPage() {
             onChange={(nextData, nextSubtables) => {
               setFormValue(nextData);
               setSubtables(nextSubtables);
+            }}
+            onSubmit={(validData, validSubtables) => {
+              submitMutation.mutate({
+                submit: true,
+                data: validData,
+                subtables: validSubtables,
+              });
             }}
           />
         )}

@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArrowLeft, Check, Circle, X } from 'lucide-react';
-import { ConfirmDialog, StatusTag } from '@atlas/ui-web';
+import { ConfirmDialog, FormField, Input, StatusTag, Textarea } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
@@ -23,6 +23,7 @@ export default function TaskDetailPage() {
   const [patch, setPatch] = useState<Record<string, string>>({});
   const [rejectModalOpen, setRejectModalOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  const actionCardRef = useRef<HTMLDivElement>(null);
 
   const task = useQuery({
     queryKey: queryKeys.task(id),
@@ -73,21 +74,39 @@ export default function TaskDetailPage() {
     setRejectModalOpen(true);
   };
 
+  const missingRequiredFields = (data.requiredFields ?? []).filter(
+    (field) => !patch[field.code]?.trim(),
+  );
+
+  const handleApproveClick = () => {
+    if (missingRequiredFields.length > 0) {
+      toast.info(`请先在右侧填写必填项：${missingRequiredFields.map((f) => f.label).join('、')}`);
+      actionCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const firstCode = missingRequiredFields[0]?.code;
+      if (firstCode) {
+        document.getElementById(`task-required-${firstCode}`)?.focus();
+      }
+      return;
+    }
+    action.mutate({ action: 'approve', comment, formPatch: patch });
+  };
+
   return (
     <div className="space-y-5">
-      <div className="flex items-center gap-2 text-xs text-ink-3">
-        <Link to="/dashboard" className="transition-colors hover:text-ink">
-          工作台
-        </Link>
-        <span>/</span>
-        <Link to="/flow/tasks" className="transition-colors hover:text-ink">
-          我的待办
-        </Link>
-        <span>/</span>
-        <span className="num text-ink">{data.code}</span>
-      </div>
-
       <PageHeader
+        breadcrumb={
+          <div className="flex items-center gap-2 text-xs text-ink-3">
+            <Link to="/dashboard" className="transition-colors hover:text-ink">
+              工作台
+            </Link>
+            <span>/</span>
+            <Link to="/flow/tasks" className="transition-colors hover:text-ink">
+              我的待办
+            </Link>
+            <span>/</span>
+            <span className="num text-ink">{data.code}</span>
+          </div>
+        }
         title={data.title}
         description={`${data.code} · ${data.applicantName} · ${data.orgUnitName} · ${data.createdAt}`}
         actions={
@@ -100,13 +119,7 @@ export default function TaskDetailPage() {
                 <Button variant="outline" disabled={action.isPending} onClick={openRejectModal}>
                   <X className="h-4 w-4" /> 驳回
                 </Button>
-                <Button
-                  disabled={
-                    action.isPending ||
-                    (data.requiredFields ?? []).some((field) => !patch[field.code])
-                  }
-                  onClick={() => action.mutate({ action: 'approve', comment, formPatch: patch })}
-                >
+                <Button disabled={action.isPending} onClick={handleApproveClick}>
                   <Check className="h-4 w-4" /> {action.isPending ? '处理中…' : '通过'}
                 </Button>
               </>
@@ -119,23 +132,23 @@ export default function TaskDetailPage() {
         <div className="col-span-12 space-y-4 lg:col-span-8">
           <Card className="grid grid-cols-2 gap-4 p-5 sm:grid-cols-4">
             <div>
-              <p className="text-[11.5px] text-ink-3">申请金额</p>
+              <p className="text-xs text-ink-3">申请金额</p>
               <p className="num mt-1 text-lg font-semibold text-ink">
                 {data.amount !== undefined ? formatCurrency(data.amount) : '—'}
               </p>
             </div>
             <div>
-              <p className="text-[11.5px] text-ink-3">申请人</p>
+              <p className="text-xs text-ink-3">申请人</p>
               <p className="mt-1 text-sm font-medium text-ink">
                 {data.applicantName} · {data.orgUnitName}
               </p>
             </div>
             <div>
-              <p className="text-[11.5px] text-ink-3">当前节点</p>
+              <p className="text-xs text-ink-3">当前节点</p>
               <p className="mt-1 text-sm font-medium text-ink">{data.currentNode}</p>
             </div>
             <div>
-              <p className="text-[11.5px] text-ink-3">提交时间</p>
+              <p className="text-xs text-ink-3">提交时间</p>
               <p className="num mt-1 text-sm text-ink-2">{data.createdAt}</p>
             </div>
           </Card>
@@ -154,7 +167,7 @@ export default function TaskDetailPage() {
                   key={field.label}
                   className="rounded-[8px] border border-line/80 bg-white/65 px-3.5 py-2.5 dark:bg-canvas/50"
                 >
-                  <p className="text-[11.5px] text-ink-3">{field.label}</p>
+                  <p className="text-xs text-ink-3">{field.label}</p>
                   <p className="mt-1 text-sm text-ink">{field.value}</p>
                 </div>
               ))}
@@ -194,7 +207,7 @@ export default function TaskDetailPage() {
                   </div>
                   <div className="pb-4">
                     <p className="text-[13px] font-medium text-ink">{item.title}</p>
-                    <p className="num mt-0.5 text-[11.5px] text-ink-3">
+                    <p className="num mt-0.5 text-xs text-ink-3">
                       {item.operator} · {item.at}
                     </p>
                   </div>
@@ -204,54 +217,54 @@ export default function TaskDetailPage() {
           </Card>
 
           {canAct ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>处理任务</CardTitle>
-                <CardDescription>审批意见会写入流程日志与审计日志。</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {(data.requiredFields ?? []).map((field) => (
-                  <label key={field.code} className="block space-y-1.5">
-                    <span className="text-xs font-medium text-ink-2">
-                      {field.label} <span className="text-danger">*</span>
-                    </span>
-                    <input
-                      aria-label={field.label}
-                      value={patch[field.code] ?? ''}
-                      onChange={(event) =>
-                        setPatch((prev) => ({ ...prev, [field.code]: event.target.value }))
-                      }
-                      className="h-9 w-full rounded-[8px] border border-line bg-white/80 px-3 text-sm text-ink outline-none transition-all focus:border-primary/40 focus:bg-white focus:ring-2 focus:ring-primary/10 dark:bg-surface dark:focus:border-primary"
+            <div ref={actionCardRef}>
+              <Card>
+                <CardHeader>
+                  <CardTitle>处理任务</CardTitle>
+                  <CardDescription>审批意见会写入流程日志与审计日志。</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-3.5">
+                  {(data.requiredFields ?? []).map((field) => (
+                    <FormField
+                      key={field.code}
+                      label={field.label}
+                      required
+                      htmlFor={`task-required-${field.code}`}
+                    >
+                      <Input
+                        id={`task-required-${field.code}`}
+                        aria-label={field.label}
+                        value={patch[field.code] ?? ''}
+                        onChange={(event) =>
+                          setPatch((prev) => ({ ...prev, [field.code]: event.target.value }))
+                        }
+                      />
+                    </FormField>
+                  ))}
+                  <FormField label="审批意见" htmlFor="task-comment">
+                    <Textarea
+                      id="task-comment"
+                      aria-label="审批意见"
+                      value={comment}
+                      onChange={(event) => setComment(event.target.value)}
+                      rows={3}
+                      placeholder="通过可不填；驳回时将在确认弹窗中填写原因"
                     />
-                  </label>
-                ))}
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-medium text-ink-2">审批意见</span>
-                  <textarea
-                    aria-label="审批意见"
-                    value={comment}
-                    onChange={(event) => setComment(event.target.value)}
-                    rows={3}
-                    placeholder="通过可不填；驳回时将在确认弹窗中填写原因"
-                    className="w-full rounded-[8px] border border-line bg-white/80 px-3 py-2 text-sm text-ink outline-none transition-all focus:border-primary/40 focus:bg-white focus:ring-2 focus:ring-primary/10 dark:bg-surface dark:focus:border-primary"
-                  />
-                </label>
-                <div className="flex flex-wrap justify-end gap-2 pt-1">
-                  <Button variant="outline" disabled={action.isPending} onClick={openRejectModal}>
-                    <X className="h-4 w-4" /> 驳回
-                  </Button>
-                  <Button
-                    disabled={
-                      action.isPending ||
-                      (data.requiredFields ?? []).some((field) => !patch[field.code])
-                    }
-                    onClick={() => action.mutate({ action: 'approve', comment, formPatch: patch })}
-                  >
-                    <Check className="h-4 w-4" /> {action.isPending ? '处理中…' : '通过'}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+                  </FormField>
+                  <div className="flex flex-wrap justify-end gap-2 pt-1">
+                    <Button variant="outline" disabled={action.isPending} onClick={openRejectModal}>
+                      <X className="h-4 w-4" /> 驳回
+                    </Button>
+                    <Button
+                      disabled={action.isPending || missingRequiredFields.length > 0}
+                      onClick={handleApproveClick}
+                    >
+                      <Check className="h-4 w-4" /> {action.isPending ? '处理中…' : '通过'}
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
           ) : (
             <Card>
               <CardContent className="py-5 text-sm text-ink-2">
@@ -277,26 +290,30 @@ export default function TaskDetailPage() {
         onClose={() => setRejectModalOpen(false)}
         onConfirm={() => action.mutate({ action: 'reject', comment: rejectReason.trim() })}
       >
-        <label className="block space-y-1.5">
-          <span className="text-xs font-medium text-ink-2">
-            驳回原因 <span className="text-danger">*</span>
-          </span>
-          <textarea
+        <FormField label="驳回原因" required htmlFor="reject-reason-input">
+          <Textarea
+            id="reject-reason-input"
             aria-label="驳回原因"
             rows={3}
             value={rejectReason}
             onChange={(event) => setRejectReason(event.target.value)}
             placeholder="请说明退回修改的具体原因…"
-            className="w-full rounded-[8px] border border-line bg-white/85 px-3 py-2 text-[13.5px] leading-relaxed text-ink outline-none transition-all placeholder:text-ink-3 focus:border-primary/40 focus:bg-white focus:ring-2 focus:ring-primary/10 dark:bg-surface dark:focus:border-primary"
           />
-        </label>
+        </FormField>
         <div className="flex flex-wrap gap-1.5">
           {QUICK_REJECT_REASONS.map((reason) => (
             <button
               key={reason}
               type="button"
-              onClick={() => setRejectReason(reason)}
-              className="rounded-[6px] border border-line bg-muted/60 px-2.5 py-1 text-[11.5px] text-ink-2 transition-colors hover:border-primary/30 hover:bg-muted hover:text-ink"
+              onClick={() =>
+                setRejectReason((prev) => {
+                  const trimmed = prev.trim();
+                  if (!trimmed) return reason;
+                  if (trimmed.includes(reason)) return prev;
+                  return `${trimmed}；${reason}`;
+                })
+              }
+              className="rounded-[6px] border border-line bg-muted/60 px-2.5 py-1 text-xs text-ink-2 transition-colors hover:border-primary/30 hover:bg-muted hover:text-ink"
             >
               {reason}
             </button>

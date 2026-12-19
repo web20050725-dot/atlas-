@@ -155,6 +155,7 @@ describe('WP-39 员工日常工作台与首登引导（UX-T03 / UX-T07）', () =
 
     expect(await screen.findByText(/1\. 已提交申请/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /撤回申请/ }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认撤回' }));
 
     await waitFor(() => {
       expect(workspaceApi.withdrawFlow).toHaveBeenCalledWith('inst-1');

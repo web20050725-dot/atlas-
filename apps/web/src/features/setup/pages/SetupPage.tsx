@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { FormField, Input } from '@/components/ui/input';
 import { authApi } from '@/features/auth/api';
 import { systemApi, type BootstrapInput } from '@/features/system/api';
 import { queryKeys } from '@/lib/query';
@@ -76,9 +77,18 @@ export default function SetupPage() {
     setStep((prev) => Math.min(prev + 1, steps.length - 1));
   }
 
+  function handleFormSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (step < steps.length - 1) {
+      next();
+    } else if (!bootstrap.isPending) {
+      bootstrap.mutate();
+    }
+  }
+
   if (status.isLoading) {
     return (
-      <main className="grid min-h-screen place-items-center bg-canvas">
+      <main className="grid min-h-screen place-items-center">
         <div className="flex items-center gap-2 text-sm text-ink-2">
           <Loader2 className="h-4 w-4 animate-spin" /> 正在检查初始化状态…
         </div>
@@ -88,7 +98,7 @@ export default function SetupPage() {
 
   if (status.data?.initialized) {
     return (
-      <main className="grid min-h-screen place-items-center bg-canvas px-4">
+      <main className="grid min-h-screen place-items-center px-4">
         <Card className="w-full max-w-md text-center">
           <CardHeader>
             <CheckCircle2 className="mx-auto h-10 w-10 text-success" />
@@ -108,23 +118,23 @@ export default function SetupPage() {
   }
 
   return (
-    <main className="min-h-screen bg-canvas px-4 py-10">
+    <main className="min-h-screen px-4 py-10">
       <div className="mx-auto max-w-2xl space-y-5">
         <header className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-control bg-primary font-semibold text-primary-foreground">
+            <span className="grid h-10 w-10 place-items-center rounded-full border border-white/15 bg-primary font-bold text-primary-foreground shadow-sm">
               A
             </span>
             <div>
-              <p className="text-lg font-semibold text-ink">Atlas 首次安装</p>
-              <p className="text-xs text-ink-3">
+              <p className="text-lg font-bold tracking-tight text-ink">Atlas 首次安装</p>
+              <p className="text-xs text-ink-2">
                 初始化完成后，账号、权限、配置版本与审计从第一天开始生效。
               </p>
             </div>
           </div>
           <Link
             to="/login"
-            className="inline-flex items-center gap-1 text-xs text-ink-2 hover:text-primary"
+            className="inline-flex items-center gap-1 text-[13px] font-medium text-ink-2 hover:text-ink"
           >
             <ArrowLeft className="h-3.5 w-3.5" /> 返回登录
           </Link>
@@ -132,12 +142,12 @@ export default function SetupPage() {
 
         <div className="grid grid-cols-4 gap-2">
           {steps.map((label, index) => (
-            <div key={label} className="space-y-1">
+            <div key={label} className="space-y-1.5">
               <div className={cn('h-1.5 rounded-full', index <= step ? 'bg-primary' : 'bg-line')} />
               <p
                 className={cn(
-                  'text-[11px]',
-                  index === step ? 'font-medium text-primary' : 'text-ink-3',
+                  'text-xs',
+                  index === step ? 'font-semibold text-ink dark:text-primary' : 'text-ink-3',
                 )}
               >
                 {label}
@@ -159,119 +169,134 @@ export default function SetupPage() {
                     : '确认信息后写入数据库并锁定安装入口。'}
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            {step === 0 ? (
-              <label className="block space-y-1 text-xs text-ink-2">
-                企业 / 租户名称
-                <input
-                  autoFocus
-                  value={form.tenantName}
-                  onChange={(event) =>
-                    setForm((prev) => ({ ...prev, tenantName: event.target.value }))
-                  }
-                  placeholder="例如：深圳阿特拉斯科技有限公司"
-                  className="h-10 w-full rounded-control border border-line px-3 text-sm outline-none focus:border-primary"
-                />
-              </label>
-            ) : null}
-
-            {step === 1 ? (
-              <>
-                <label className="block space-y-1 text-xs text-ink-2">
-                  管理员姓名
-                  <input
+          <CardContent>
+            <form className="space-y-4" onSubmit={handleFormSubmit} noValidate>
+              {step === 0 ? (
+                <FormField label="企业 / 租户名称" required htmlFor="setup-tenant-name">
+                  <Input
+                    id="setup-tenant-name"
                     autoFocus
-                    value={form.adminName}
+                    value={form.tenantName}
                     onChange={(event) =>
-                      setForm((prev) => ({ ...prev, adminName: event.target.value }))
+                      setForm((prev) => ({ ...prev, tenantName: event.target.value }))
                     }
-                    className="h-10 w-full rounded-control border border-line px-3 text-sm outline-none focus:border-primary"
+                    placeholder="例如：深圳阿特拉斯科技有限公司"
                   />
-                </label>
-                <label className="block space-y-1 text-xs text-ink-2">
-                  管理员账号
-                  <input
-                    value={form.adminUsername}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, adminUsername: event.target.value }))
-                    }
-                    className="h-10 w-full rounded-control border border-line px-3 font-mono text-sm outline-none focus:border-primary"
-                  />
-                </label>
-              </>
-            ) : null}
+                </FormField>
+              ) : null}
 
-            {step === 2 ? (
-              <>
-                <label className="block space-y-1 text-xs text-ink-2">
-                  初始密码
-                  <input
-                    autoFocus
-                    type="password"
-                    value={form.adminPassword}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, adminPassword: event.target.value }))
-                    }
-                    placeholder="至少 12 位，含大小写、数字与符号"
-                    className="h-10 w-full rounded-control border border-line px-3 text-sm outline-none focus:border-primary"
-                  />
-                </label>
-                <label className="block space-y-1 text-xs text-ink-2">
-                  确认密码
-                  <input
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(event) => setConfirmPassword(event.target.value)}
-                    className="h-10 w-full rounded-control border border-line px-3 text-sm outline-none focus:border-primary"
-                  />
-                </label>
-                <div className="flex items-start gap-2 rounded-control bg-muted px-3 py-2 text-xs leading-6 text-ink-2">
-                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-                  首次登录后强制修改密码；安装完成后该入口自动关闭。
-                </div>
-              </>
-            ) : null}
-
-            {step === 3 ? (
-              <dl className="space-y-3 text-sm">
-                {[
-                  ['企业名称', form.tenantName],
-                  ['管理员', `${form.adminName}（${form.adminUsername}）`],
-                  ['初始密码', '已设置 · 首次登录后修改'],
-                ].map(([label, value]) => (
-                  <div
-                    key={label}
-                    className="flex items-center justify-between border-b border-line pb-2"
+              {step === 1 ? (
+                <>
+                  <FormField label="管理员姓名" required htmlFor="setup-admin-name">
+                    <Input
+                      id="setup-admin-name"
+                      autoFocus
+                      value={form.adminName}
+                      onChange={(event) =>
+                        setForm((prev) => ({ ...prev, adminName: event.target.value }))
+                      }
+                      placeholder="请输入姓名"
+                    />
+                  </FormField>
+                  <FormField
+                    label="管理员账号"
+                    required
+                    htmlFor="setup-admin-username"
+                    hint="需以字母开头，3–32 位字母、数字或下划线"
                   >
-                    <dt className="text-ink-3">{label}</dt>
-                    <dd className="text-ink">{value}</dd>
+                    <Input
+                      id="setup-admin-username"
+                      value={form.adminUsername}
+                      onChange={(event) =>
+                        setForm((prev) => ({ ...prev, adminUsername: event.target.value }))
+                      }
+                      className="font-mono"
+                    />
+                  </FormField>
+                </>
+              ) : null}
+
+              {step === 2 ? (
+                <>
+                  <FormField
+                    label="初始密码"
+                    required
+                    htmlFor="setup-admin-password"
+                    hint="至少 12 位，含大小写、数字与符号"
+                  >
+                    <Input
+                      id="setup-admin-password"
+                      autoFocus
+                      type="password"
+                      value={form.adminPassword}
+                      onChange={(event) =>
+                        setForm((prev) => ({ ...prev, adminPassword: event.target.value }))
+                      }
+                      placeholder="请输入初始密码"
+                    />
+                  </FormField>
+                  <FormField label="确认密码" required htmlFor="setup-confirm-password">
+                    <Input
+                      id="setup-confirm-password"
+                      type="password"
+                      value={confirmPassword}
+                      onChange={(event) => setConfirmPassword(event.target.value)}
+                      placeholder="请再次输入初始密码"
+                    />
+                  </FormField>
+                  <div className="flex items-start gap-2 rounded-control bg-muted px-3 py-2 text-xs leading-5 text-ink-2">
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+                    首次登录后强制修改密码；安装完成后该入口自动关闭。
                   </div>
-                ))}
-              </dl>
-            ) : null}
+                </>
+              ) : null}
 
-            {error ? (
-              <p className="rounded-control bg-danger/10 px-3 py-2 text-xs text-danger">{error}</p>
-            ) : null}
+              {step === 3 ? (
+                <dl className="space-y-3 text-sm">
+                  {[
+                    ['企业名称', form.tenantName],
+                    ['管理员', `${form.adminName}（${form.adminUsername}）`],
+                    ['初始密码', '已设置 · 首次登录后修改'],
+                  ].map(([label, value]) => (
+                    <div
+                      key={label}
+                      className="flex items-center justify-between border-b border-line pb-2"
+                    >
+                      <dt className="text-ink-2">{label}</dt>
+                      <dd className="font-medium text-ink">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ) : null}
 
-            <div className="flex justify-between gap-2 pt-2">
-              <Button
-                variant="outline"
-                disabled={step === 0 || bootstrap.isPending}
-                onClick={() => setStep((prev) => Math.max(prev - 1, 0))}
-              >
-                上一步
-              </Button>
-              {step < steps.length - 1 ? (
-                <Button onClick={next}>
-                  下一步 <ArrowRight className="h-4 w-4" />
+              {error ? (
+                <p
+                  role="alert"
+                  className="rounded-control border border-danger/20 bg-danger/10 px-3 py-2 text-xs text-danger"
+                >
+                  {error}
+                </p>
+              ) : null}
+
+              <div className="flex justify-between gap-2 pt-2">
+                <Button
+                  variant="outline"
+                  disabled={step === 0 || bootstrap.isPending}
+                  onClick={() => setStep((prev) => Math.max(prev - 1, 0))}
+                >
+                  上一步
                 </Button>
-              ) : (
-                <Button disabled={bootstrap.isPending} onClick={() => bootstrap.mutate()}>
-                  {bootstrap.isPending ? '正在安装…' : '开始安装'}
-                </Button>
-              )}
-            </div>
+                {step < steps.length - 1 ? (
+                  <Button type="submit">
+                    下一步 <ArrowRight className="h-4 w-4" />
+                  </Button>
+                ) : (
+                  <Button type="submit" disabled={bootstrap.isPending}>
+                    {bootstrap.isPending ? '正在安装…' : '开始安装'}
+                  </Button>
+                )}
+              </div>
+            </form>
           </CardContent>
         </Card>
       </div>

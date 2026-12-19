@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { CheckCircle2, Clock3, Loader2, Plus, RotateCcw, Search, XCircle } from 'lucide-react';
-import { DataTable, FormDrawer, StatusTag, type DataTableColumn } from '@atlas/ui-web';
+import { ConfirmDialog, DataTable, FormDrawer, StatusTag, type DataTableColumn } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
@@ -34,7 +34,19 @@ function recordStatusKey(row: WorkspaceRecordView): string {
 function formatCellValue(value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'boolean') return value ? '是' : '否';
-  if (typeof value === 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '—';
+    if (value.every((item) => typeof item !== 'object' || item === null)) {
+      return value.map((item) => String(item)).join('、');
+    }
+    return `共 ${value.length} 条明细`;
+  }
+  if (typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== null && v !== undefined && v !== '')
+      .map(([k, v]) => `${k}: ${String(v)}`);
+    return entries.length > 0 ? entries.join('；') : '—';
+  }
   return String(value);
 }
 
@@ -43,7 +55,10 @@ export default function MyApplicationsPage() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const [keyword, setKeyword] = useState('');
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
+  const [withdrawConfirmOpen, setWithdrawConfirmOpen] = useState(false);
 
   const objectsQuery = useQuery({
     queryKey: queryKeys.workspace.objects,
@@ -66,8 +81,8 @@ export default function MyApplicationsPage() {
   }, [objects, searchParams, setSearchParams]);
 
   const recordsQuery = useQuery({
-    queryKey: queryKeys.workspace.records(activeCode, { q: keyword }),
-    queryFn: () => workspaceApi.listRecords(activeCode, { q: keyword, page: 1, pageSize: 30 }),
+    queryKey: queryKeys.workspace.records(activeCode, { q: keyword, page, pageSize }),
+    queryFn: () => workspaceApi.listRecords(activeCode, { q: keyword, page, pageSize }),
     enabled: Boolean(activeCode),
   });
 
@@ -86,6 +101,7 @@ export default function MyApplicationsPage() {
   const withdrawMutation = useMutation({
     mutationFn: (instanceId: string) => workspaceApi.withdrawFlow(instanceId),
     onSuccess: () => {
+      setWithdrawConfirmOpen(false);
       toast.success('已撤回该申请');
       void queryClient.invalidateQueries({ queryKey: queryKeys.workspace.records(activeCode) });
       if (selectedRecordId) {
@@ -111,7 +127,7 @@ export default function MyApplicationsPage() {
     {
       id: 'serialNo',
       header: '单号',
-      cell: ({ row }) => <span className="num text-xs text-ink-2">{row.original.serialNo ?? '—'}</span>,
+      cell: ({ row }) => <span className="num text-[13px] text-ink-2">{row.original.serialNo ?? '—'}</span>,
     },
     {
       id: 'title',
@@ -143,7 +159,7 @@ export default function MyApplicationsPage() {
         const item = row.original;
         const statusKey = recordStatusKey(item);
         return (
-          <span className="text-xs text-ink-2">
+          <span className="text-[13px] text-ink-2">
             {item.flowSummary?.currentNodeName ??
               (statusKey === 'approved'
                 ? '审批已完成'
@@ -169,7 +185,14 @@ export default function MyApplicationsPage() {
       id: 'action',
       header: '操作',
       cell: ({ row }) => (
-        <Button variant="ghost" size="sm" onClick={() => setSelectedRecordId(row.original.id)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={(event) => {
+            event.stopPropagation();
+            setSelectedRecordId(row.original.id);
+          }}
+        >
           查看进度
         </Button>
       ),
@@ -203,22 +226,23 @@ export default function MyApplicationsPage() {
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
+        <div className="inline-flex flex-wrap gap-1 rounded-[8px] border border-line/80 bg-white/55 p-1 dark:bg-muted">
           {objects.map((obj) => (
             <button
               key={obj.code}
               type="button"
               onClick={() => {
                 setSelectedRecordId(null);
+                setPage(1);
                 const next = new URLSearchParams(searchParams);
                 next.set('object', obj.code);
                 setSearchParams(next, { replace: true });
               }}
               className={cn(
-                'rounded-full border px-3 py-1 text-xs font-medium transition',
+                'rounded-[6px] px-3 py-1 text-[13px] font-medium transition-all',
                 activeCode === obj.code
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-line bg-surface text-ink-2 hover:border-primary/40 hover:text-ink',
+                  ? 'bg-surface font-semibold text-ink shadow-sm'
+                  : 'text-ink-2 hover:text-ink',
               )}
             >
               {obj.name}
@@ -229,7 +253,10 @@ export default function MyApplicationsPage() {
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
           <Input
             value={keyword}
-            onChange={(event) => setKeyword(event.target.value)}
+            onChange={(event) => {
+              setKeyword(event.target.value);
+              setPage(1);
+            }}
             placeholder="按单号或事由搜索…"
             className="pl-9"
           />
@@ -241,6 +268,17 @@ export default function MyApplicationsPage() {
         data={recordsQuery.data?.items ?? []}
         rowKey={(row) => row.id}
         loading={objectsQuery.isLoading || recordsQuery.isLoading}
+        onRowClick={(row) => setSelectedRecordId(row.id)}
+        pagination={
+          recordsQuery.data
+            ? {
+                page: recordsQuery.data.page ?? page,
+                pageSize: recordsQuery.data.pageSize ?? pageSize,
+                total: recordsQuery.data.total ?? recordsQuery.data.items.length,
+                onPageChange: (nextPage) => setPage(nextPage),
+              }
+            : undefined
+        }
         emptyTitle="还没有提交过此类申请"
         emptyDescription="点击右上角「发起新申请」或打开右上角智能体助手，即可快速提交。"
       />
@@ -258,7 +296,7 @@ export default function MyApplicationsPage() {
                 <Button
                   variant="outline"
                   disabled={withdrawMutation.isPending}
-                  onClick={() => withdrawMutation.mutate(withdrawInstanceId)}
+                  onClick={() => setWithdrawConfirmOpen(true)}
                 >
                   <RotateCcw className="h-4 w-4" />
                   {withdrawMutation.isPending ? '正在撤回…' : '撤回申请'}
@@ -279,9 +317,9 @@ export default function MyApplicationsPage() {
           <p className="text-sm text-ink-3">未找到该申请记录。</p>
         ) : (
           <div className="space-y-5">
-            <div className="rounded-control border border-line bg-muted/30 p-4">
+            <div className="rounded-[12px] border border-line bg-white/75 p-4 dark:bg-surface">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-ink-2">审批进度</span>
+                <span className="text-[13px] font-semibold text-ink">审批进度</span>
                 <StatusTag label={detailStatusMeta.label} tone={detailStatusMeta.tone} />
               </div>
               <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
@@ -326,11 +364,11 @@ export default function MyApplicationsPage() {
 
             <div className="space-y-2">
               <h3 className="text-sm font-semibold text-ink">填写内容</h3>
-              <dl className="divide-y divide-line rounded-control border border-line bg-surface">
+              <dl className="divide-y divide-line rounded-[12px] border border-line bg-white/80 dark:bg-surface">
                 {Object.entries(detail.data ?? {}).map(([key, val]) => (
-                  <div key={key} className="grid grid-cols-[120px_1fr] gap-3 px-3 py-2 text-sm">
-                    <dt className="text-ink-3">{fieldLabelMap.get(key) ?? key}</dt>
-                    <dd className="text-ink">{formatCellValue(val)}</dd>
+                  <div key={key} className="grid grid-cols-[120px_1fr] gap-3 px-4 py-2.5 text-sm">
+                    <dt className="text-ink-2">{fieldLabelMap.get(key) ?? key}</dt>
+                    <dd className="break-words text-ink">{formatCellValue(val)}</dd>
                   </div>
                 ))}
               </dl>
@@ -338,6 +376,27 @@ export default function MyApplicationsPage() {
           </div>
         )}
       </FormDrawer>
+
+      <ConfirmDialog
+        open={withdrawConfirmOpen}
+        title="确认撤回该申请？"
+        description="撤回后当前审批流程将立即终止，你可以重新修改并再次发起申请。"
+        summary={
+          detail
+            ? {
+                label: detail.title || '当前申请',
+                value: detail.serialNo ?? undefined,
+              }
+            : undefined
+        }
+        confirmLabel="确认撤回"
+        tone="danger"
+        loading={withdrawMutation.isPending}
+        onClose={() => setWithdrawConfirmOpen(false)}
+        onConfirm={() => {
+          if (withdrawInstanceId) withdrawMutation.mutate(withdrawInstanceId);
+        }}
+      />
     </div>
   );
 }
