@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '../lib/cn';
 
@@ -48,13 +49,13 @@ export function ConfirmDialog({
 
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="presentation">
+  const content = (
+    <div className="fixed inset-0 z-50 !mt-0 flex items-center justify-center p-4" role="presentation">
       <button
         type="button"
         aria-label="关闭弹窗"
         disabled={loading}
-        className="absolute inset-0 cursor-default bg-[#18191C]/22 backdrop-blur-[3px] transition-opacity dark:bg-black/60 dark:backdrop-blur-[2px]"
+        className="absolute inset-0 cursor-default bg-[#18191C]/[0.22] backdrop-blur-[2px] transition-opacity dark:bg-black/60 dark:backdrop-blur-[2px]"
         onClick={onClose}
       />
       <section
@@ -122,4 +123,6 @@ export function ConfirmDialog({
       </section>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 }

@@ -36,7 +36,7 @@ export const darkDesignTokens = {
     surface: '#1F2125',
     ink: '#EBECEF',
     ink2: '#9CA3AF',
-    ink3: '#6E7480',
+    ink3: '#858C99',
     line: '#2E3138',
     muted: '#282B30',
     success: '#22C55E',

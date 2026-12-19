@@ -651,7 +651,7 @@ function CardView({
                   key={String(option.value ?? '')}
                   type="button"
                   onClick={() => onChooseText(`${String(option.value ?? '')} ${String(option.label ?? '')}`.trim())}
-                  className="rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-2 hover:border-primary hover:text-primary"
+                  className="rounded-[6px] border border-line px-2.5 py-1 text-[11px] text-ink-2 hover:border-primary hover:text-primary"
                 >
                   {String(option.value ?? '')} · {String(option.label ?? '')}
                 </button>
@@ -934,7 +934,7 @@ function CardView({
                 key={opt.label}
                 type="button"
                 onClick={() => onChooseText(typeof opt.prompt === 'string' ? opt.prompt : opt.label)}
-                className="rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] text-ink-2 hover:border-primary hover:text-primary"
+                className="rounded-[6px] border border-line bg-surface px-2.5 py-1 text-[11px] text-ink-2 hover:border-primary hover:text-primary"
               >
                 {opt.label}
               </button>
@@ -1129,7 +1129,7 @@ export function AgentChatPanel({
 
   return (
     <section
-      className={cn('flex min-h-0 flex-col rounded-card border border-line bg-surface', className)}
+      className={cn('flex min-h-0 flex-col rounded-[12px] border border-line bg-surface', className)}
     >
       <header className="border-b border-line px-4 py-3">
         <div className="flex items-center justify-between gap-2">
@@ -1172,7 +1172,7 @@ export function AgentChatPanel({
                   key={prompt}
                   type="button"
                   onClick={() => submit(prompt)}
-                  className="rounded-full border border-line px-2.5 py-1 text-left text-[11px] text-ink-2 hover:border-primary hover:text-primary"
+                  className="rounded-[6px] border border-line px-2.5 py-1 text-left text-[11px] text-ink-2 transition-colors hover:border-primary/40 hover:bg-muted/60 hover:text-ink dark:hover:border-primary dark:hover:text-primary"
                 >
                   {prompt}
                 </button>
@@ -1187,10 +1187,10 @@ export function AgentChatPanel({
           >
             <div
               className={cn(
-                'max-w-[92%] rounded-card px-3 py-2 text-sm leading-6',
+                'max-w-[92%] rounded-[12px] px-3.5 py-2 text-sm leading-6',
                 message.role === 'user'
-                  ? 'bg-primary text-primary-foreground'
-                  : 'border border-line bg-muted/50 text-ink',
+                  ? 'rounded-tr-[4px] bg-primary text-primary-foreground'
+                  : 'rounded-tl-[4px] border border-line bg-muted/50 text-ink',
               )}
             >
               <p className="whitespace-pre-wrap break-words">{message.content}</p>
@@ -1299,12 +1299,12 @@ export function AgentChatPanel({
           </Button>
         </div>
         <div className="mt-1.5 flex items-center justify-between gap-2">
-          <p className="text-[10px] text-ink-3">
+          <p className="truncate text-[11px] text-ink-3">
             {mode === 'config'
-              ? '所有配置修改均需你预览确认后才生效，改错随时可撤回。'
+              ? '配置修改均需确认生效，随时可撤回。'
               : mode === 'qa'
-                ? '回答来自公司制度文档并附带出处，未命中会自动提醒管理员补充。'
-                : '所有提交和审批都会先弹出确认卡片，支持直接修改与补传附件。'}
+                ? '回答附带制度出处，未命中自动提醒补充。'
+                : '提交与审批均先出确认卡，支持修改与传附件。'}
           </p>
           {mode === 'action' && (
             <button

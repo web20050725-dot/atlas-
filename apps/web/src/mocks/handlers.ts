@@ -2254,7 +2254,8 @@ export const handlers = [
     await delay(60);
     if (!loggedIn) return HttpResponse.json(unauthorized, { status: 401 });
     const unread = mockNotifications.filter((item) => !item.isRead).length;
-    return ok({ unreadCount: unread, unread });
+    const todo = todos.filter((item) => item.status === 'PENDING').length;
+    return ok({ unreadCount: unread, unread, todo });
   }),
 
   http.post('/api/v1/notifications/:id/read', async ({ params }) => {

@@ -91,7 +91,7 @@ export function NotificationBell() {
       {open ? (
         <div
           data-testid="notification-panel"
-          className="absolute right-0 top-10 z-40 w-[340px] overflow-hidden rounded-card border border-line bg-white/92 shadow-xl backdrop-blur-2xl dark:bg-surface dark:backdrop-blur-none"
+          className="absolute right-0 top-10 z-40 w-[340px] overflow-hidden rounded-card border border-line bg-white/[0.92] shadow-xl backdrop-blur-2xl dark:bg-surface dark:backdrop-blur-none"
         >
           <div className="flex items-center justify-between border-b border-line px-3 py-2">
             <div>

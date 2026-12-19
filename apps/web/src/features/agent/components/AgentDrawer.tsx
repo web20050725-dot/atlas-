@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Sparkles, X } from 'lucide-react';
@@ -60,10 +61,13 @@ export function AgentDrawer({
     [location.pathname, modeOverride, isConfigAdmin],
   );
   const [manualMode, setManualMode] = useState<AgentMode | null>(null);
+  const [hasOpened, setHasOpened] = useState(open);
 
   useEffect(() => {
+    if (open) {
+      setHasOpened(true);
+    }
     if (!open) {
-      setManualMode(null);
       return;
     }
     if (modeOverride !== 'auto') {
@@ -91,14 +95,22 @@ export function AgentDrawer({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open && !hasOpened) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true">
+  const content = (
+    <div
+      className={cn(
+        'fixed inset-0 z-50 !mt-0 flex justify-end',
+        !open && 'pointer-events-none hidden',
+      )}
+      role="dialog"
+      aria-modal={open ? 'true' : undefined}
+      aria-hidden={!open}
+    >
       <button
         type="button"
         aria-label="关闭智能体"
-        className="absolute inset-0 bg-[#18191C]/18 backdrop-blur-[3px] transition-opacity dark:bg-black/60 dark:backdrop-blur-[2px]"
+        className="absolute inset-0 bg-[#18191C]/[0.14] backdrop-blur-[1.5px] transition-opacity dark:bg-black/50 dark:backdrop-blur-[1.5px]"
         onClick={onClose}
       />
       <aside
@@ -115,7 +127,7 @@ export function AgentDrawer({
               <div>
                 <h2 className="text-sm font-semibold text-ink">Atlas 智能体</h2>
                 <p className="text-[11px] text-ink-3">
-                  支持对话办事、查制度{isConfigAdmin ? '与改配置' : ''} · ⌘K 开关
+                  支持对话办事、查制度{isConfigAdmin ? '与改配置' : ''} · ⌘J 开关
                 </p>
               </div>
             </div>
@@ -151,7 +163,7 @@ export function AgentDrawer({
         </header>
         <div className="min-h-0 flex-1 p-3">
           <AgentChatPanel
-            key={`${mode}:${location.pathname}:${JSON.stringify(focus)}`}
+            key={mode}
             mode={mode}
             focus={focus}
             allowPublish={mode === 'config' && isConfigAdmin}
@@ -166,4 +178,6 @@ export function AgentDrawer({
       </aside>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 }

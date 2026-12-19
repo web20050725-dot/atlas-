@@ -46,7 +46,7 @@ html.dark {
   --atlas-surface-rgb: 31 33 37;
   --atlas-ink-rgb: 235 236 239;
   --atlas-ink-2-rgb: 156 163 175;
-  --atlas-ink-3-rgb: 110 116 128;
+  --atlas-ink-3-rgb: 133 140 153;
   --atlas-line-rgb: 46 49 56;
   --atlas-muted-rgb: 40 43 48;
   --atlas-success-rgb: 34 197 94;
@@ -59,7 +59,7 @@ html.dark {
   --atlas-surface: #1f2125;
   --atlas-ink: #ebecef;
   --atlas-ink-2: #9ca3af;
-  --atlas-ink-3: #6e7480;
+  --atlas-ink-3: #858c99;
   --atlas-line: #2e3138;
   --atlas-muted: #282b30;
   --atlas-success: #22c55e;

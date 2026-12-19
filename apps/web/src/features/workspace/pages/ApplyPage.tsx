@@ -240,7 +240,12 @@ export default function ApplyPage() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs text-ink-3">带 * 为必填项，提交后自动流转</span>
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="ghost" onClick={closeDrawer} disabled={submitMutation.isPending}>
+              <Button
+                variant="outline"
+                className="bg-transparent shadow-none hover:bg-muted/80"
+                onClick={closeDrawer}
+                disabled={submitMutation.isPending}
+              >
                 取消
               </Button>
               <Button

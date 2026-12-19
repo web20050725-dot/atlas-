@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '../lib/cn';
 
@@ -41,12 +42,12 @@ export function FormDrawer({
 
   if (!open) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="presentation">
+  const content = (
+    <div className="fixed inset-0 z-50 !mt-0 flex justify-end" role="presentation">
       <button
         type="button"
         aria-label="关闭抽屉"
-        className="absolute inset-0 cursor-default bg-[#18191C]/18 backdrop-blur-[3px] transition-opacity dark:bg-black/60 dark:backdrop-blur-[2px]"
+        className="absolute inset-0 cursor-default bg-[#18191C]/[0.18] backdrop-blur-[2px] transition-opacity dark:bg-black/60 dark:backdrop-blur-[2px]"
         onClick={onClose}
       />
       <section
@@ -54,7 +55,7 @@ export function FormDrawer({
         aria-modal="true"
         aria-label={title}
         className={cn(
-          'relative flex h-full w-full flex-col overflow-hidden rounded-l-[16px] border-l border-line bg-white/92 shadow-[-12px_0_40px_-12px_rgba(24,25,28,0.14)] backdrop-blur-2xl dark:bg-surface dark:shadow-2xl dark:backdrop-blur-none',
+          'relative flex h-full w-full flex-col overflow-hidden rounded-l-[16px] border-l border-line bg-white/[0.92] shadow-[-12px_0_40px_-12px_rgba(24,25,28,0.14)] backdrop-blur-2xl dark:bg-surface dark:shadow-2xl dark:backdrop-blur-none',
           widthClass[width],
           className,
         )}
@@ -86,4 +87,6 @@ export function FormDrawer({
       </section>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 }

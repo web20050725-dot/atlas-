@@ -10,7 +10,7 @@ export const reimbursementFormSchema: FormSchema = {
       required: true,
       placeholder: '例如：12 月客户拜访差旅',
     },
-    { code: 'amount', name: '报销金额', type: 'number', required: true, placeholder: '0.00' },
+    { code: 'amount', name: '报销金额', type: 'money', required: true, placeholder: '0.00' },
     {
       code: 'category',
       name: '费用类型',
@@ -42,7 +42,7 @@ export const reimbursementFormSchema: FormSchema = {
       minRows: 1,
       fields: [
         { code: 'itemName', name: '费用项目', type: 'text', required: true },
-        { code: 'itemAmount', name: '金额', type: 'number', required: true },
+        { code: 'itemAmount', name: '金额', type: 'money', required: true },
       ],
     },
   ],

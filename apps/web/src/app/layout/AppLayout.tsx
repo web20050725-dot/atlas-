@@ -45,7 +45,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Watermark } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
 import { MODULES } from '@/config/modules';
@@ -125,6 +125,7 @@ export function AppLayout({ children }: AppLayoutProps) {
   const [agentModeOverride, setAgentModeOverride] = useState<'auto' | AgentMode>('auto');
   const [quickQuery, setQuickQuery] = useState('');
   const [quickSearchFocused, setQuickSearchFocused] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const mustChangePassword = Boolean(user?.mustChangePassword);
   useRealtimeEvents(Boolean(user) && !mustChangePassword);
   const floatingBall = useQuery({
@@ -144,7 +145,14 @@ export function AppLayout({ children }: AppLayoutProps) {
   useEffect(() => {
     if (mustChangePassword) return;
     const onKey = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      if (!(event.metaKey || event.ctrlKey)) return;
+      const key = event.key.toLowerCase();
+      if (key === 'k') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        setQuickSearchFocused(true);
+      } else if (key === 'j') {
         event.preventDefault();
         setAgentOpen((open) => !open);
       }
@@ -414,6 +422,7 @@ export function AppLayout({ children }: AppLayoutProps) {
             <div className="flex h-9 items-center gap-2 rounded-full border border-primary/10 bg-white/55 px-3.5 text-[13px] text-ink-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] transition-all focus-within:border-primary/20 focus-within:bg-white/85 dark:border-line dark:bg-muted/80 dark:shadow-none dark:focus-within:border-primary dark:focus-within:bg-surface">
               <Search className="h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" />
               <input
+                ref={searchInputRef}
                 type="text"
                 value={quickQuery}
                 onFocus={() => setQuickSearchFocused(true)}
@@ -435,7 +444,7 @@ export function AppLayout({ children }: AppLayoutProps) {
               </kbd>
             </div>
             {quickSearchFocused && quickQuery.trim() ? (
-              <div className="absolute left-0 right-0 top-11 z-50 rounded-2xl border border-line bg-white/92 p-1.5 shadow-xl backdrop-blur-2xl dark:bg-surface dark:backdrop-blur-none">
+              <div className="absolute left-0 right-0 top-11 z-50 rounded-2xl border border-line bg-white/[0.92] p-1.5 shadow-xl backdrop-blur-2xl dark:bg-surface dark:backdrop-blur-none">
                 {filteredNavItems.length > 0 ? (
                   filteredNavItems.map((item) => (
                     <button
@@ -508,7 +517,7 @@ export function AppLayout({ children }: AppLayoutProps) {
             >
               <Bot className="h-4 w-4" aria-hidden="true" />
               <span className="hidden sm:inline">智能体</span>
-              <span className="hidden font-mono text-[11px] opacity-80 lg:inline">⌘K</span>
+              <span className="hidden font-mono text-[11px] opacity-80 lg:inline">⌘J</span>
             </button>
           </div>
         </header>
@@ -539,6 +548,7 @@ export function AppLayout({ children }: AppLayoutProps) {
       <Watermark
         text={`${user?.name ?? '未登录'} / ${user?.employeeNo ?? '无工号'}`}
         subtext="Atlas 内部资料 请勿外传"
+        theme={theme}
       />
     </div>
   );

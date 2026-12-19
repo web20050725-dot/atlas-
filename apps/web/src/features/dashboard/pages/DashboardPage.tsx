@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
 import { agentApi } from '@/features/agent/api';
 import { workspaceApi } from '@/features/workspace/api';
@@ -257,57 +257,52 @@ export default function DashboardPage() {
       />
 
       {showAdminWizard ? (
-        <Card>
-          <CardHeader className="flex-row items-start justify-between space-y-0 pb-3">
-            <div className="flex items-start gap-3">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-                <Rocket className="h-4 w-4" />
+        <Card className="px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] bg-primary text-primary-foreground shadow-sm">
+                <Rocket className="h-3.5 w-3.5" aria-hidden="true" />
               </span>
-              <div>
-                <CardTitle>首次使用？3 步快速把公司用起来</CardTitle>
-                <CardDescription className="mt-0.5 text-xs">
-                  不用挨个研究复杂菜单，按顺序完成下面 3 步，10 分钟内即可发出第一张业务单据。
-                </CardDescription>
-              </div>
+              <span className="text-[13px] font-semibold tracking-tight text-ink">
+                首次使用？3 步快速启用
+              </span>
+              <span className="hidden text-xs text-ink-3 xl:inline">
+                10 分钟内发出第一张业务单据
+              </span>
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="收起新手向导"
-              onClick={dismissWizard}
-              className="h-7 w-7 rounded-full px-0 text-ink-3 hover:text-ink"
-            >
-              <X className="h-4 w-4" />
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <div className="grid gap-3 md:grid-cols-3">
-              <Link to="/studio/chat" className="atlas-frosted-subcard group rounded-2xl p-3.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-ink dark:text-primary">
-                  <Sparkles className="h-3.5 w-3.5" /> 第 1 步 · 3 问搭好公司框架
-                </div>
-                <p className="mt-1.5 text-xs leading-5 text-ink-2">
-                  在配置对话里说出行业、部门/车间和想管好的事，系统自动生成组织与审批流。
-                </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                to="/studio/chat"
+                className="inline-flex items-center gap-1.5 rounded-[8px] border border-line/80 bg-white/70 px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:border-primary/30 hover:bg-white dark:bg-muted/80 dark:hover:border-primary/50 dark:hover:bg-muted"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-ink-2 dark:text-primary" aria-hidden="true" />
+                1. 搭公司框架
               </Link>
-              <Link to="/templates" className="atlas-frosted-subcard group rounded-2xl p-3.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-ink dark:text-primary">
-                  <Package className="h-3.5 w-3.5" /> 第 2 步 · 开启常用功能包
-                </div>
-                <p className="mt-1.5 text-xs leading-5 text-ink-2">
-                  按需开启财务报销、生产报工、库存、CRM 或考勤模块，所有改动随时可撤回。
-                </p>
+              <Link
+                to="/templates"
+                className="inline-flex items-center gap-1.5 rounded-[8px] border border-line/80 bg-white/70 px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:border-primary/30 hover:bg-white dark:bg-muted/80 dark:hover:border-primary/50 dark:hover:bg-muted"
+              >
+                <Package className="h-3.5 w-3.5 text-ink-2 dark:text-primary" aria-hidden="true" />
+                2. 开行业功能包
               </Link>
-              <Link to="/workspace/apply" className="atlas-frosted-subcard group rounded-2xl p-3.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-ink dark:text-primary">
-                  <Plus className="h-3.5 w-3.5" /> 第 3 步 · 试着发第一张单
-                </div>
-                <p className="mt-1.5 text-xs leading-5 text-ink-2">
-                  直接进入「发起申请」提交一张报销或请假单，体验完整的审批流转与进度查看。
-                </p>
+              <Link
+                to="/workspace/apply"
+                className="inline-flex items-center gap-1.5 rounded-[8px] border border-line/80 bg-white/70 px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:border-primary/30 hover:bg-white dark:bg-muted/80 dark:hover:border-primary/50 dark:hover:bg-muted"
+              >
+                <Plus className="h-3.5 w-3.5 text-ink-2 dark:text-primary" aria-hidden="true" />
+                3. 发第一张单
               </Link>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="收起新手向导"
+                onClick={dismissWizard}
+                className="h-7 w-7 rounded-[6px] px-0 text-ink-3 hover:text-ink"
+              >
+                <X className="h-3.5 w-3.5" />
+              </Button>
             </div>
-          </CardContent>
+          </div>
         </Card>
       ) : null}
 

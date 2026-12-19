@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { BookOpen, MessageSquareText, Rocket, User, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -35,12 +36,12 @@ export function QuickHelpDrawer({
 
   const activeTab: HelpTab = tab === 'admin' && !isConfigAdmin ? 'employee' : tab;
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="快速上手帮助">
+  const content = (
+    <div className="fixed inset-0 z-50 !mt-0 flex justify-end" role="dialog" aria-modal="true" aria-label="快速上手帮助">
       <button
         type="button"
         aria-label="关闭帮助"
-        className="absolute inset-0 bg-[#18191C]/18 backdrop-blur-[3px] dark:bg-black/60 dark:backdrop-blur-[2px]"
+        className="absolute inset-0 bg-[#18191C]/[0.18] backdrop-blur-[2px] dark:bg-black/60 dark:backdrop-blur-[2px]"
         onClick={onClose}
       />
       <aside className="atlas-frosted-drawer relative flex h-full w-full max-w-[440px] flex-col overflow-hidden rounded-l-[16px]">
@@ -135,7 +136,7 @@ export function QuickHelpDrawer({
               <div className="rounded-[12px] border border-line/80 bg-white/80 p-4 dark:bg-surface">
                 <p className="font-semibold text-ink">1. 怎么提交报销、请假或采购？</p>
                 <p className="mt-1 text-xs">
-                  点击左侧「发起申请」，选好单据类型填完点「提交审批」即可；也可以点右上角「智能体 ⌘K」，直接说「打车钱 86 帮我报了」生成草稿后确认提交。
+                  点击左侧「发起申请」，选好单据类型填完点「提交审批」即可；也可以点右上角「智能体 ⌘J」，直接说「打车钱 86 帮我报了」生成草稿后确认提交。
                 </p>
                 <Button size="sm" className="mt-3" onClick={() => go('/workspace/apply')}>
                   去发起申请
@@ -244,4 +245,6 @@ export function QuickHelpDrawer({
       </aside>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 }

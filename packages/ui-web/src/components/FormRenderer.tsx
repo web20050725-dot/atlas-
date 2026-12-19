@@ -115,6 +115,7 @@ function FieldControl({
   const common = {
     id,
     disabled: readOnly,
+    'aria-label': compact ? field.name : undefined,
     'aria-invalid': invalid,
     className: base,
   };
@@ -131,13 +132,16 @@ function FieldControl({
           onChange={(event) => onChange(event.target.value)}
         />
       );
-    case 'number':
     case 'money':
-    case 'percent':
-      return (
+    case 'number':
+    case 'percent': {
+      const isMoney =
+        field.type === 'money' ||
+        (field.type === 'number' && /金额|单价|费用|预算|总价/.test(field.name));
+      const inputEl = (
         <input
           {...common}
-          className={cn(base, 'num')}
+          className={cn(base, 'num', isMoney && (compact ? 'pl-6' : 'pl-7'))}
           type="number"
           value={displayValue(value)}
           placeholder={field.placeholder}
@@ -147,6 +151,22 @@ function FieldControl({
           }}
         />
       );
+      if (!isMoney) return inputEl;
+      return (
+        <div className="relative">
+          <span
+            aria-hidden="true"
+            className={cn(
+              'num pointer-events-none absolute top-1/2 -translate-y-1/2 font-medium text-ink-3',
+              compact ? 'left-2 text-xs' : 'left-3 text-[13px]',
+            )}
+          >
+            ¥
+          </span>
+          {inputEl}
+        </div>
+      );
+    }
     case 'date':
       return (
         <input
@@ -484,7 +504,7 @@ export function FormRenderer({
             {rows.length === 0 ? (
               <EmptyState
                 title="暂无明细"
-                description="点击下方「添加一行明细」录入子表数据。"
+                description="点击下方「添加行」录入子表数据。"
                 className="min-h-28 rounded-[8px] py-6"
               />
             ) : (
