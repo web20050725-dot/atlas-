@@ -1,36 +1,33 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Award, CalendarDays, RefreshCw, Wallet } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { PageHeader } from '@/components/ui/page-header';
-import { hrApi, type HrRecordView } from '@/features/hr/api';
+import { CalendarDays, Clock, MapPin, Plus, Wallet } from 'lucide-react';
+import {
+  Button,
+  DataTable,
+  FilterBar,
+  FormDrawer,
+  FormField,
+  Input,
+  Modal,
+  PageHeader,
+  Select,
+  StatusTag,
+  type DataTableColumn,
+  type FilterField,
+  type FilterValues,
+  type StatusTone,
+} from '@atlas/ui-web';
+import { Card, CardContent } from '@/components/ui/card';
+import {
+  hrApi,
+  type HrLeaveBalanceItem,
+  type HrLeaveLedgerItem,
+  type HrMonthlyItem,
+} from '@/features/hr/api';
+import { orgApi } from '@/features/org/api';
 import { queryKeys } from '@/lib/query';
 
-const inputClass =
-  'w-full rounded-md border border-line bg-surface px-3 py-1.5 text-sm outline-none focus:border-slate-400';
-
-function text(data: Record<string, unknown>, key: string): string {
-  const value = data[key];
-  if (value === null || value === undefined) return '';
-  return typeof value === 'object' ? JSON.stringify(value) : String(value);
-}
-
-function formatTime(value: string | null | undefined): string {
-  if (!value) return '—';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false });
-}
-
-const GRADE_LABEL: Record<string, string> = { A: 'A（优秀）', B: 'B（良好）', C: 'C（合格）', D: 'D（待改进）' };
-const EVAL_STATUS_LABEL: Record<string, string> = {
-  pending: '待自评',
-  self_submitted: '待主管终评',
-  manager_reviewed: '已终评',
-  appealed: '申诉中',
-  archived: '已归档',
-};
 const PUNCH_RESULT_LABEL: Record<string, string> = {
   normal: '正常',
   late: '迟到',
@@ -38,6 +35,30 @@ const PUNCH_RESULT_LABEL: Record<string, string> = {
   exception: '异常',
   field: '外勤',
 };
+
+const LEDGER_TYPE_MAP: Record<string, { label: string; tone: StatusTone }> = {
+  grant: { label: '额度发放', tone: 'success' },
+  deduct: { label: '请假扣减', tone: 'warning' },
+  adjust: { label: '人工调整', tone: 'info' },
+  revert: { label: '撤回退还', tone: 'info' },
+  expire: { label: '到期清零', tone: 'neutral' },
+};
+
+const WEEKDAYS: Array<{ value: number; label: string }> = [
+  { value: 1, label: '周一' },
+  { value: 2, label: '周二' },
+  { value: 3, label: '周三' },
+  { value: 4, label: '周四' },
+  { value: 5, label: '周五' },
+  { value: 6, label: '周六' },
+  { value: 7, label: '周日' },
+];
+
+function formatTime(value: string | null | undefined): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false });
+}
 
 function currentMonth(): string {
   return new Date().toISOString().slice(0, 7);
@@ -47,60 +68,27 @@ function currentYear(): number {
   return new Date().getFullYear();
 }
 
-export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'attendance' | 'performance' }) {
+export default function HrPage() {
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<'attendance' | 'performance'>(initialTab);
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.hr.all });
-    void queryClient.invalidateQueries({ queryKey: queryKeys.config.all });
-  };
+  const [activeTab, setActiveTab] = useState<'monthly' | 'balances'>('monthly');
 
-  const summaryQuery = useQuery({ queryKey: queryKeys.hr.summary, queryFn: hrApi.summary, retry: false });
-  const groupsQuery = useQuery({
-    queryKey: queryKeys.hr.records('hr_attendance_group'),
-    queryFn: () => hrApi.queryRecords('hr_attendance_group'),
-    retry: false,
-    enabled: tab === 'attendance',
-  });
-  const shiftsQuery = useQuery({
-    queryKey: queryKeys.hr.records('hr_shift'),
-    queryFn: () => hrApi.queryRecords('hr_shift'),
-    retry: false,
-    enabled: tab === 'attendance',
-  });
-  const leaveTypesQuery = useQuery({
-    queryKey: queryKeys.hr.records('hr_leave_type'),
-    queryFn: () => hrApi.queryRecords('hr_leave_type'),
-    retry: false,
-    enabled: tab === 'attendance',
-  });
-  const plansQuery = useQuery({
-    queryKey: queryKeys.hr.records('hr_perf_plan'),
-    queryFn: () => hrApi.queryRecords('hr_perf_plan'),
-    retry: false,
-    enabled: tab === 'performance',
-  });
-  const evaluationsQuery = useQuery({
-    queryKey: queryKeys.hr.records('hr_perf_evaluation'),
-    queryFn: () => hrApi.queryRecords('hr_perf_evaluation'),
-    retry: false,
-    enabled: tab === 'performance',
-  });
-  const metricsQuery = useQuery({
-    queryKey: queryKeys.hr.records('hr_perf_metric'),
-    queryFn: () => hrApi.queryRecords('hr_perf_metric'),
-    retry: false,
-    enabled: tab === 'performance',
+  /* 筛选态 */
+  const [month, setMonth] = useState(currentMonth());
+  const [monthlyFilters, setMonthlyFilters] = useState<FilterValues>({ keyword: '', deptId: '' });
+  const [balanceFilters, setBalanceFilters] = useState<FilterValues>({
+    employeeId: '',
+    leaveTypeId: '',
+    year: String(currentYear()),
   });
 
-  const groups = groupsQuery.data?.items ?? [];
-  const shifts = shiftsQuery.data?.items ?? [];
-  const leaveTypes = leaveTypesQuery.data?.items ?? [];
-  const plans = plansQuery.data?.items ?? [];
-  const evaluations = evaluationsQuery.data?.items ?? [];
-  const metrics = metricsQuery.data?.items ?? [];
+  /* 弹窗与抽屉开关 */
+  const [punchModalOpen, setPunchModalOpen] = useState(false);
+  const [showAdvancedPunch, setShowAdvancedPunch] = useState(false);
+  const [scheduleDrawerOpen, setScheduleDrawerOpen] = useState(false);
+  const [grantDrawerOpen, setGrantDrawerOpen] = useState(false);
+  const [activeBalance, setActiveBalance] = useState<HrLeaveBalanceItem | null>(null);
 
-  /* ------------------------------------------------ 考勤打卡 */
+  /* 打卡表单 */
   const [punchForm, setPunchForm] = useState({
     groupId: '',
     workDate: '',
@@ -109,10 +97,88 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
     longitude: '',
     wifiSsid: '',
   });
+
+  /* 批量排班表单 */
+  const [scheduleForm, setScheduleForm] = useState({
+    employeeId: '',
+    attendanceGroupId: '',
+    shiftId: '',
+    startDate: '',
+    endDate: '',
+    weekdays: [1, 2, 3, 4, 5],
+    cycleCode: '',
+  });
+
+  /* 假期发放表单 */
+  const [grantForm, setGrantForm] = useState({
+    employeeId: '',
+    leaveTypeId: '',
+    year: String(currentYear()),
+    days: '5',
+    reason: '年度带薪假期发放',
+  });
+
+  /* 数据查询 */
+  const peopleQuery = useQuery({
+    queryKey: queryKeys.org.people({ status: 'active' }),
+    queryFn: () => orgApi.people(),
+  });
+  const unitsQuery = useQuery({ queryKey: queryKeys.org.units, queryFn: orgApi.units });
+  const groupsQuery = useQuery({
+    queryKey: queryKeys.hr.records('hr_attendance_group'),
+    queryFn: () => hrApi.queryRecords('hr_attendance_group'),
+    retry: false,
+  });
+  const shiftsQuery = useQuery({
+    queryKey: queryKeys.hr.records('hr_shift'),
+    queryFn: () => hrApi.queryRecords('hr_shift'),
+    retry: false,
+  });
+  const leaveTypesQuery = useQuery({
+    queryKey: queryKeys.hr.records('hr_leave_type'),
+    queryFn: () => hrApi.queryRecords('hr_leave_type'),
+    retry: false,
+  });
+  const monthlyQuery = useQuery({
+    queryKey: queryKeys.hr.monthly({ month }),
+    queryFn: () => hrApi.monthly({ month }),
+    retry: false,
+    enabled: /^\d{4}-\d{2}$/.test(month),
+  });
+  const balanceQuery = useQuery({
+    queryKey: queryKeys.hr.balances({
+      employeeId: balanceFilters.employeeId || undefined,
+      year: balanceFilters.year ? Number(balanceFilters.year) : undefined,
+    }),
+    queryFn: () =>
+      hrApi.balances({
+        ...(balanceFilters.employeeId ? { employeeId: balanceFilters.employeeId } : {}),
+        ...(balanceFilters.year ? { year: Number(balanceFilters.year) } : {}),
+      }),
+    retry: false,
+  });
+  const ledgerQuery = useQuery({
+    queryKey: queryKeys.hr.ledger({ balanceId: activeBalance?.id }),
+    queryFn: () => hrApi.ledger({ balanceId: activeBalance?.id, limit: 50 }),
+    retry: false,
+    enabled: Boolean(activeBalance?.id),
+  });
+
+  const groups = groupsQuery.data?.items ?? [];
+  const shifts = shiftsQuery.data?.items ?? [];
+  const leaveTypes = useMemo(() => leaveTypesQuery.data?.items ?? [], [leaveTypesQuery.data?.items]);
+  const people = useMemo(() => peopleQuery.data ?? [], [peopleQuery.data]);
+  const totals = monthlyQuery.data?.totals;
+
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.hr.all });
+  };
+
+  /* 变更动作 */
   const punchMutation = useMutation({
     mutationFn: () =>
       hrApi.punch({
-        ...(punchForm.groupId.trim() ? { groupId: punchForm.groupId.trim() } : {}),
+        ...(punchForm.groupId ? { groupId: punchForm.groupId } : {}),
         ...(punchForm.workDate ? { workDate: punchForm.workDate } : {}),
         punchType: punchForm.punchType,
         ...(punchForm.latitude.trim() ? { latitude: Number(punchForm.latitude) } : {}),
@@ -122,916 +188,710 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
     onSuccess: (result) => {
       const label = PUNCH_RESULT_LABEL[result.result] ?? result.result;
       toast.success(`打卡成功：${label}${result.isField ? '（外勤）' : ''}`);
+      setPunchModalOpen(false);
       refresh();
     },
     onError: (error: Error) => toast.error(error.message),
   });
 
-  /* ------------------------------------------------ 排班批量 */
-  const [scheduleForm, setScheduleForm] = useState({
-    employeeId: '',
-    attendanceGroupId: '',
-    shiftId: '',
-    startDate: '',
-    endDate: '',
-    weekdays: '1,2,3,4,5',
-    cycleCode: '',
-  });
   const scheduleMutation = useMutation({
     mutationFn: () =>
       hrApi.batchSchedules({
-        employeeId: scheduleForm.employeeId.trim(),
-        attendanceGroupId: scheduleForm.attendanceGroupId.trim(),
-        shiftId: scheduleForm.shiftId.trim(),
+        employeeId: scheduleForm.employeeId,
+        attendanceGroupId: scheduleForm.attendanceGroupId,
+        shiftId: scheduleForm.shiftId,
         startDate: scheduleForm.startDate,
         endDate: scheduleForm.endDate,
-        weekdays: scheduleForm.weekdays
-          .split(',')
-          .map((item) => Number(item.trim()))
-          .filter((item) => Number.isInteger(item) && item >= 1 && item <= 7),
+        weekdays: scheduleForm.weekdays,
         ...(scheduleForm.cycleCode.trim() ? { cycleCode: scheduleForm.cycleCode.trim() } : {}),
       }),
     onSuccess: (result) => {
       toast.success(`排班已生成 ${result.created} 条，跳过重复 ${result.skipped} 条`);
+      setScheduleDrawerOpen(false);
       refresh();
     },
     onError: (error: Error) => toast.error(error.message),
   });
 
-  /* ------------------------------------------------ 月度考勤 */
-  const [month, setMonth] = useState(currentMonth());
-  const monthlyQuery = useQuery({
-    queryKey: queryKeys.hr.monthly({ month }),
-    queryFn: () => hrApi.monthly({ month }),
-    retry: false,
-    enabled: tab === 'attendance' && /^\d{4}-\d{2}$/.test(month),
-  });
-
-  /* ------------------------------------------------ 假期余额与流水 */
-  const [balanceEmployeeId, setBalanceEmployeeId] = useState('');
-  const balanceQuery = useQuery({
-    queryKey: queryKeys.hr.balances({ employeeId: balanceEmployeeId.trim() || undefined }),
-    queryFn: () =>
-      hrApi.balances(balanceEmployeeId.trim() ? { employeeId: balanceEmployeeId.trim() } : {}),
-    retry: false,
-    enabled: tab === 'attendance',
-  });
-  const [grantForm, setGrantForm] = useState({
-    employeeId: '',
-    leaveTypeId: '',
-    year: String(currentYear()),
-    days: '5',
-    reason: '年度年假发放',
-  });
   const grantMutation = useMutation({
     mutationFn: () =>
       hrApi.grantLeave({
-        employeeId: grantForm.employeeId.trim(),
-        leaveTypeId: grantForm.leaveTypeId.trim(),
+        employeeId: grantForm.employeeId,
+        leaveTypeId: grantForm.leaveTypeId,
         year: Number(grantForm.year) || currentYear(),
         days: Number(grantForm.days),
         ...(grantForm.reason.trim() ? { reason: grantForm.reason.trim() } : {}),
       }),
     onSuccess: (result) => {
-      toast.success(`发放成功：${result.balance.leaveTypeName} 剩余 ${result.balance.remainingDays} 天`);
-      refresh();
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
-  const [ledgerBalanceId, setLedgerBalanceId] = useState('');
-  const ledgerQuery = useQuery({
-    queryKey: queryKeys.hr.ledger({ balanceId: ledgerBalanceId.trim() || undefined }),
-    queryFn: () =>
-      hrApi.ledger(ledgerBalanceId.trim() ? { balanceId: ledgerBalanceId.trim() } : { limit: 50 }),
-    retry: false,
-    enabled: tab === 'attendance',
-  });
-
-  /* ------------------------------------------------ 绩效计划与考核单 */
-  const [planPeriod, setPlanPeriod] = useState(currentMonth());
-  const publishMutation = useMutation({
-    mutationFn: (id: string) => hrApi.publishPlan(id),
-    onSuccess: (result) => {
-      toast.success(`考核计划已发布，生成 ${result.createdCount} 张考核单`);
+      toast.success(`发放成功：${result.balance.leaveTypeName} 当前剩余 ${result.balance.remainingDays} 天`);
+      setGrantDrawerOpen(false);
       refresh();
     },
     onError: (error: Error) => toast.error(error.message),
   });
 
-  const [evalAction, setEvalAction] = useState<{ id: string; type: 'self' | 'manager' | 'appeal' | 'resolve' } | null>(null);
-  const [evalForm, setEvalForm] = useState({
-    score: '85',
-    comment: '',
-    reason: '',
-    resolution: '',
-    finalScore: '',
-  });
-  const evalMutation = useMutation({
-    mutationFn: async () => {
-      if (!evalAction) throw new Error('请选择操作');
-      const score = Number(evalForm.score);
-      if (evalAction.type === 'self') {
-        return hrApi.selfReview(evalAction.id, {
-          selfScore: score,
-          ...(evalForm.comment.trim() ? { selfComment: evalForm.comment.trim() } : {}),
-        });
+  const locateCurrentPosition = () => {
+    if (!navigator.geolocation) {
+      toast.error('当前浏览器不支持地理定位');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setPunchForm((prev) => ({
+          ...prev,
+          latitude: pos.coords.latitude.toFixed(6),
+          longitude: pos.coords.longitude.toFixed(6),
+        }));
+        toast.success('已获取当前位置坐标');
+      },
+      () => toast.error('定位获取失败，请检查浏览器定位权限'),
+    );
+  };
+
+  const toggleWeekday = (day: number) => {
+    setScheduleForm((prev) => ({
+      ...prev,
+      weekdays: prev.weekdays.includes(day)
+        ? prev.weekdays.filter((d) => d !== day)
+        : [...prev.weekdays, day].sort((a, b) => a - b),
+    }));
+  };
+
+  /* 过滤数据 */
+  const filteredMonthly = useMemo(() => {
+    const kw = (monthlyFilters.keyword ?? '').trim().toLowerCase();
+    return (monthlyQuery.data?.items ?? []).filter((item) => {
+      if (monthlyFilters.deptId && item.deptId !== monthlyFilters.deptId) return false;
+      if (kw && !item.employeeName.toLowerCase().includes(kw) && !(item.deptName ?? '').toLowerCase().includes(kw)) {
+        return false;
       }
-      if (evalAction.type === 'manager') {
-        return hrApi.managerReview(evalAction.id, {
-          managerScore: score,
-          ...(evalForm.comment.trim() ? { managerComment: evalForm.comment.trim() } : {}),
-        });
-      }
-      if (evalAction.type === 'appeal') {
-        return hrApi.appeal(evalAction.id, { reason: evalForm.reason.trim() });
-      }
-      return hrApi.resolveAppeal(evalAction.id, {
-        resolution: evalForm.resolution.trim(),
-        ...(evalForm.finalScore.trim() ? { finalScore: Number(evalForm.finalScore) } : {}),
-      });
-    },
-    onSuccess: () => {
-      toast.success('考核单已更新');
-      setEvalAction(null);
-      refresh();
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
-  const archiveMutation = useMutation({
-    mutationFn: (id: string) => hrApi.archive(id),
-    onSuccess: () => {
-      toast.success('考核单已归档');
-      refresh();
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
+      return true;
+    });
+  }, [monthlyQuery.data, monthlyFilters]);
 
-  const [distPlanId, setDistPlanId] = useState('');
-  const distributionQuery = useQuery({
-    queryKey: queryKeys.hr.distribution({ planId: distPlanId || undefined }),
-    queryFn: () => hrApi.distribution(distPlanId ? { planId: distPlanId } : {}),
-    retry: false,
-    enabled: tab === 'performance',
-  });
+  const filteredBalances = useMemo(() => {
+    return (balanceQuery.data?.items ?? []).filter((item) => {
+      if (balanceFilters.leaveTypeId && item.leaveTypeId !== balanceFilters.leaveTypeId) return false;
+      return true;
+    });
+  }, [balanceQuery.data, balanceFilters.leaveTypeId]);
 
-  const monthlyItems = monthlyQuery.data?.items ?? [];
-  const balanceItems = balanceQuery.data?.items ?? [];
-  const ledgerItems = ledgerQuery.data?.items ?? [];
-  const totals = monthlyQuery.data?.totals;
-  const distribution = distributionQuery.data;
+  /* 筛选栏字段 */
+  const monthlyFilterFields: FilterField[] = useMemo(
+    () => [
+      { key: 'keyword', label: '员工搜索', placeholder: '搜索员工姓名或部门…' },
+      {
+        key: 'deptId',
+        label: '部门',
+        type: 'select',
+        options: (unitsQuery.data ?? []).map((u) => ({ value: u.id, label: u.name })),
+      },
+    ],
+    [unitsQuery.data],
+  );
 
-  const counts = useMemo(() => summaryQuery.data?.counts ?? {}, [summaryQuery.data]);
-  const enabled = summaryQuery.data?.enabled ?? false;
+  const balanceFilterFields: FilterField[] = useMemo(
+    () => [
+      {
+        key: 'employeeId',
+        label: '员工',
+        type: 'select',
+        options: people.map((p) => ({ value: p.id, label: `${p.name}（${p.employeeNo}）` })),
+      },
+      {
+        key: 'leaveTypeId',
+        label: '假期类型',
+        type: 'select',
+        options: leaveTypes.map((lt) => ({ value: lt.id, label: lt.title })),
+      },
+      {
+        key: 'year',
+        label: '年度',
+        type: 'select',
+        options: [currentYear() - 1, currentYear(), currentYear() + 1].map((y) => ({
+          value: String(y),
+          label: `${y} 年`,
+        })),
+      },
+    ],
+    [people, leaveTypes],
+  );
+
+  /* 列定义 */
+  const monthlyColumns: Array<DataTableColumn<HrMonthlyItem>> = [
+    { id: 'employee', header: '员工', cell: ({ row }) => <span className="font-medium text-ink">{row.original.employeeName}</span> },
+    { id: 'dept', header: '部门', cell: ({ row }) => <span className="text-ink-2">{row.original.deptName ?? '—'}</span> },
+    { id: 'planned', header: '应出勤(天)', cell: ({ row }) => <span className="num text-ink-2">{row.original.plannedDays}</span> },
+    { id: 'attended', header: '实出勤(天)', cell: ({ row }) => <span className="num font-medium text-ink">{row.original.attendedDays}</span> },
+    {
+      id: 'late',
+      header: '迟到',
+      cell: ({ row }) => (
+        <span className={`num ${row.original.lateCount > 0 ? 'font-medium text-warning' : 'text-ink-3'}`}>
+          {row.original.lateCount}
+        </span>
+      ),
+    },
+    {
+      id: 'early',
+      header: '早退',
+      cell: ({ row }) => (
+        <span className={`num ${row.original.earlyCount > 0 ? 'font-medium text-warning' : 'text-ink-3'}`}>
+          {row.original.earlyCount}
+        </span>
+      ),
+    },
+    {
+      id: 'exception',
+      header: '异常',
+      cell: ({ row }) => (
+        <span className={`num ${row.original.exceptionCount > 0 ? 'font-medium text-danger' : 'text-ink-3'}`}>
+          {row.original.exceptionCount}
+        </span>
+      ),
+    },
+    { id: 'field', header: '外勤', cell: ({ row }) => <span className="num text-ink-2">{row.original.fieldCount}</span> },
+    { id: 'leave', header: '请假(天)', cell: ({ row }) => <span className="num text-ink-2">{row.original.leaveDays}</span> },
+    { id: 'overtime', header: '加班(h)', cell: ({ row }) => <span className="num text-ink-2">{row.original.overtimeHours}</span> },
+  ];
+
+  const balanceColumns: Array<DataTableColumn<HrLeaveBalanceItem>> = [
+    { id: 'employee', header: '员工', cell: ({ row }) => <span className="font-medium text-ink">{row.original.employeeName}</span> },
+    { id: 'type', header: '假期类型', cell: ({ row }) => <StatusTag tone="info" label={row.original.leaveTypeName} /> },
+    { id: 'year', header: '年度', cell: ({ row }) => <span className="num text-ink-2">{row.original.year}</span> },
+    { id: 'total', header: '总额(天)', cell: ({ row }) => <span className="num text-ink-2">{row.original.totalDays}</span> },
+    { id: 'used', header: '已用(天)', cell: ({ row }) => <span className="num text-ink-2">{row.original.usedDays}</span> },
+    {
+      id: 'remaining',
+      header: '剩余可用(天)',
+      cell: ({ row }) => <span className="num font-semibold text-primary">{row.original.remainingDays}</span>,
+    },
+    {
+      id: 'actions',
+      header: '操作',
+      cell: ({ row }) => (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={(e) => {
+            e.stopPropagation();
+            setActiveBalance(row.original);
+          }}
+        >
+          查看流水
+        </Button>
+      ),
+    },
+  ];
+
+  const ledgerColumns: Array<DataTableColumn<HrLeaveLedgerItem>> = [
+    { id: 'time', header: '时间', cell: ({ row }) => <span className="num text-xs text-ink-3">{formatTime(row.original.createdAt)}</span> },
+    {
+      id: 'type',
+      header: '类型',
+      cell: ({ row }) => {
+        const meta = LEDGER_TYPE_MAP[row.original.entryType] ?? {
+          label: row.original.entryType,
+          tone: 'neutral' as StatusTone,
+        };
+        return <StatusTag tone={meta.tone} label={meta.label} />;
+      },
+    },
+    {
+      id: 'change',
+      header: '变动(天)',
+      cell: ({ row }) => (
+        <span className={`num font-medium ${row.original.changeDays >= 0 ? 'text-success' : 'text-warning'}`}>
+          {row.original.changeDays > 0 ? `+${row.original.changeDays}` : row.original.changeDays}
+        </span>
+      ),
+    },
+    { id: 'after', header: '结余(天)', cell: ({ row }) => <span className="num font-medium text-ink">{row.original.balanceAfter}</span> },
+    { id: 'reason', header: '说明', cell: ({ row }) => <span className="text-ink-2">{row.original.reason}</span> },
+    { id: 'actor', header: '操作人', cell: ({ row }) => <span className="text-ink-3">{row.original.actorName ?? '系统'}</span> },
+  ];
 
   return (
-    <div className="space-y-5 p-4 md:p-6">
+    <div className="space-y-5">
       <PageHeader
-        title="HR 考勤绩效"
-        description="考勤排班、定位/WiFi 打卡、假期余额只追加账本、月度考勤统计与绩效考核闭环。"
+        title="考勤与假期"
+        description="统一查看月度出勤统计与假期余额，支持快捷打卡、按周批量排班与假期发放追溯。"
         actions={
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant={tab === 'attendance' ? 'primary' : 'outline'}
-              onClick={() => setTab('attendance')}
-            >
-              考勤与假期
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => setScheduleDrawerOpen(true)}>
+              <CalendarDays className="h-4 w-4" /> 批量排班
             </Button>
-            <Button
-              size="sm"
-              variant={tab === 'performance' ? 'primary' : 'outline'}
-              onClick={() => setTab('performance')}
-            >
-              绩效考核
+            <Button variant="outline" onClick={() => setGrantDrawerOpen(true)}>
+              <Wallet className="h-4 w-4" /> 发放假期
             </Button>
-            <Button size="sm" variant="outline" onClick={refresh}>
-              <RefreshCw className="mr-1 h-4 w-4" />
-              刷新
+            <Button onClick={() => setPunchModalOpen(true)}>
+              <Clock className="h-4 w-4" /> 快捷打卡
             </Button>
           </div>
         }
       />
 
-      <Card>
-        <CardContent className="flex flex-wrap items-center gap-4 p-4 text-sm text-ink-2">
-          <span>
-            插件状态：<strong className={enabled ? 'text-emerald-600' : 'text-amber-600'}>{enabled ? '已启用' : '未安装或未启用'}</strong>
-          </span>
-          <span>月度考勤记录：{counts.hr_monthly_attendance ?? 0}</span>
-          <span>假期余额账户：{counts.hr_leave_balance ?? 0}</span>
-          <span>假期流水：{summaryQuery.data?.ledgerEntries ?? 0} 条（只追加）</span>
-          <span>考核单：{counts.hr_perf_evaluation ?? 0}</span>
-          <span>围栏默认半径：{summaryQuery.data?.settings.defaultGeofenceRadiusM ?? '—'} 米</span>
-        </CardContent>
-      </Card>
+      {/* 4 张业务 KPI 摘要卡 */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card>
+          <CardContent className="py-4">
+            <p className="text-xs text-ink-3">本月应出勤 / 实出勤（人天）</p>
+            <p className="num mt-1.5 text-2xl font-bold text-ink">
+              {totals?.attendedDays ?? 0}
+              <span className="ml-1 text-sm font-normal text-ink-3">/ {totals?.plannedDays ?? 0}</span>
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="py-4">
+            <p className="text-xs text-ink-3">迟到 / 早退 / 异常（次）</p>
+            <p className="num mt-1.5 text-2xl font-bold text-warning">
+              {(totals?.lateCount ?? 0) + (totals?.earlyCount ?? 0) + (totals?.exceptionCount ?? 0)}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="py-4">
+            <p className="text-xs text-ink-3">外勤打卡（次）</p>
+            <p className="num mt-1.5 text-2xl font-bold text-primary">{totals?.fieldCount ?? 0}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="py-4">
+            <p className="text-xs text-ink-3">请假（天）/ 加班（小时）</p>
+            <p className="num mt-1.5 text-2xl font-bold text-ink">
+              {totals?.leaveDays ?? 0}
+              <span className="ml-1.5 text-sm font-normal text-ink-3">天 · {totals?.overtimeHours ?? 0}h</span>
+            </p>
+          </CardContent>
+        </Card>
+      </div>
 
-      {tab === 'attendance' ? (
-        <div className="space-y-5">
-          <div className="grid gap-5 lg:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <CalendarDays className="h-4 w-4" /> 定位 / WiFi 打卡
-                </CardTitle>
-                <CardDescription>围栏外可标记外勤或拒绝；异常自动进入月度统计。</CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-3 md:grid-cols-2">
-                <select
-                  className={inputClass}
-                  value={punchForm.groupId}
-                  onChange={(event) => setPunchForm({ ...punchForm, groupId: event.target.value })}
-                >
-                  <option value="">按排班自动匹配考勤组</option>
-                  {groups.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.title}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className={inputClass}
-                  value={punchForm.punchType}
-                  onChange={(event) =>
-                    setPunchForm({ ...punchForm, punchType: event.target.value as 'clock_in' | 'clock_out' })
-                  }
-                >
-                  <option value="clock_in">上班打卡</option>
-                  <option value="clock_out">下班打卡</option>
-                </select>
-                <input
-                  type="date"
-                  className={inputClass}
-                  value={punchForm.workDate}
-                  onChange={(event) => setPunchForm({ ...punchForm, workDate: event.target.value })}
-                />
-                <input
-                  className={inputClass}
-                  placeholder="WiFi SSID（可选）"
-                  value={punchForm.wifiSsid}
-                  onChange={(event) => setPunchForm({ ...punchForm, wifiSsid: event.target.value })}
-                />
-                <input
-                  className={inputClass}
-                  placeholder="纬度，例如 22.5431"
-                  value={punchForm.latitude}
-                  onChange={(event) => setPunchForm({ ...punchForm, latitude: event.target.value })}
-                />
-                <input
-                  className={inputClass}
-                  placeholder="经度，例如 114.0579"
-                  value={punchForm.longitude}
-                  onChange={(event) => setPunchForm({ ...punchForm, longitude: event.target.value })}
-                />
-                <div className="md:col-span-2">
-                  <Button
-                    className="w-full"
-                    disabled={punchMutation.isPending}
-                    onClick={() => punchMutation.mutate()}
-                  >
-                    立即打卡
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+      {/* 二级分段页签 */}
+      <div className="inline-flex rounded-control border border-line bg-muted/60 p-1">
+        <button
+          type="button"
+          onClick={() => setActiveTab('monthly')}
+          className={`rounded-md px-3.5 py-1.5 text-[13px] font-medium transition ${
+            activeTab === 'monthly' ? 'bg-surface text-ink shadow-xs' : 'text-ink-2 hover:text-ink'
+          }`}
+        >
+          月度考勤统计
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('balances')}
+          className={`rounded-md px-3.5 py-1.5 text-[13px] font-medium transition ${
+            activeTab === 'balances' ? 'bg-surface text-ink shadow-xs' : 'text-ink-2 hover:text-ink'
+          }`}
+        >
+          假期余额台账
+        </button>
+      </div>
 
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">排班批量生成</CardTitle>
-                <CardDescription>按日期区间与星期生成排班，重复日期自动跳过。</CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-3 md:grid-cols-2">
-                <input
-                  className={inputClass}
-                  placeholder="员工用户 ID"
-                  value={scheduleForm.employeeId}
-                  onChange={(event) => setScheduleForm({ ...scheduleForm, employeeId: event.target.value })}
-                />
-                <select
-                  className={inputClass}
-                  value={scheduleForm.attendanceGroupId}
-                  onChange={(event) => setScheduleForm({ ...scheduleForm, attendanceGroupId: event.target.value })}
-                >
-                  <option value="">选择考勤组</option>
-                  {groups.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.title}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className={inputClass}
-                  value={scheduleForm.shiftId}
-                  onChange={(event) => setScheduleForm({ ...scheduleForm, shiftId: event.target.value })}
-                >
-                  <option value="">选择班次</option>
-                  {shifts.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.title}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  className={inputClass}
-                  placeholder="周期编码（可选）"
-                  value={scheduleForm.cycleCode}
-                  onChange={(event) => setScheduleForm({ ...scheduleForm, cycleCode: event.target.value })}
-                />
-                <input
-                  type="date"
-                  className={inputClass}
-                  value={scheduleForm.startDate}
-                  onChange={(event) => setScheduleForm({ ...scheduleForm, startDate: event.target.value })}
-                />
-                <input
-                  type="date"
-                  className={inputClass}
-                  value={scheduleForm.endDate}
-                  onChange={(event) => setScheduleForm({ ...scheduleForm, endDate: event.target.value })}
-                />
-                <input
-                  className={inputClass}
-                  placeholder="星期（1-7，逗号分隔）"
-                  value={scheduleForm.weekdays}
-                  onChange={(event) => setScheduleForm({ ...scheduleForm, weekdays: event.target.value })}
-                />
-                <div className="md:col-span-2">
-                  <Button
-                    className="w-full"
-                    variant="outline"
-                    disabled={
-                      scheduleMutation.isPending ||
-                      !scheduleForm.employeeId.trim() ||
-                      !scheduleForm.attendanceGroupId ||
-                      !scheduleForm.shiftId ||
-                      !scheduleForm.startDate ||
-                      !scheduleForm.endDate
-                    }
-                    onClick={() => scheduleMutation.mutate()}
-                  >
-                    生成排班
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <div>
-                <CardTitle className="text-base">月度考勤统计看板</CardTitle>
-                <CardDescription>排班应出勤、出勤、迟到/早退、异常、外勤、请假与加班汇总。</CardDescription>
-              </div>
-              <div className="flex items-center gap-2">
-                <input
+      {activeTab === 'monthly' ? (
+        <div className="space-y-4">
+          <FilterBar
+            fields={monthlyFilterFields}
+            value={monthlyFilters}
+            onChange={setMonthlyFilters}
+            onReset={() => setMonthlyFilters({ keyword: '', deptId: '' })}
+            extra={
+              <label className="flex items-center gap-2 text-[13px] font-medium text-ink-2">
+                <span>统计月份</span>
+                <Input
                   type="month"
-                  className={inputClass}
+                  className="w-40"
                   value={month}
-                  onChange={(event) => setMonth(event.target.value || currentMonth())}
+                  onChange={(e) => setMonth(e.target.value || currentMonth())}
                 />
-              </div>
-            </CardHeader>
-            <CardContent className="overflow-x-auto">
-              {monthlyQuery.error ? (
-                <p className="text-sm text-amber-600">{(monthlyQuery.error as Error).message}</p>
-              ) : (
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b text-xs text-ink-3">
-                      <th className="py-2 pr-3">员工</th>
-                      <th className="py-2 pr-3">部门</th>
-                      <th className="py-2 pr-3">应出勤</th>
-                      <th className="py-2 pr-3">出勤</th>
-                      <th className="py-2 pr-3">迟到</th>
-                      <th className="py-2 pr-3">早退</th>
-                      <th className="py-2 pr-3">异常</th>
-                      <th className="py-2 pr-3">外勤</th>
-                      <th className="py-2 pr-3">请假</th>
-                      <th className="py-2 pr-3">加班(h)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {monthlyItems.length === 0 ? (
-                      <tr>
-                        <td colSpan={10} className="py-6 text-center text-ink-3">
-                          当前月份暂无考勤统计
-                        </td>
-                      </tr>
-                    ) : (
-                      monthlyItems.map((item) => (
-                        <tr key={item.id} className="border-b last:border-0">
-                          <td className="py-2 pr-3">{item.employeeName}</td>
-                          <td className="py-2 pr-3">{item.deptName ?? '—'}</td>
-                          <td className="py-2 pr-3">{item.plannedDays}</td>
-                          <td className="py-2 pr-3">{item.attendedDays}</td>
-                          <td className="py-2 pr-3">{item.lateCount}</td>
-                          <td className="py-2 pr-3">{item.earlyCount}</td>
-                          <td className="py-2 pr-3">{item.exceptionCount}</td>
-                          <td className="py-2 pr-3">{item.fieldCount}</td>
-                          <td className="py-2 pr-3">{item.leaveDays}</td>
-                          <td className="py-2 pr-3">{item.overtimeHours}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                  {totals ? (
-                    <tfoot>
-                      <tr className="border-t bg-canvas font-medium">
-                        <td className="py-2 pr-3" colSpan={2}>
-                          合计
-                        </td>
-                        <td className="py-2 pr-3">{totals.plannedDays}</td>
-                        <td className="py-2 pr-3">{totals.attendedDays}</td>
-                        <td className="py-2 pr-3">{totals.lateCount}</td>
-                        <td className="py-2 pr-3">{totals.earlyCount}</td>
-                        <td className="py-2 pr-3">{totals.exceptionCount}</td>
-                        <td className="py-2 pr-3">{totals.fieldCount}</td>
-                        <td className="py-2 pr-3">{totals.leaveDays}</td>
-                        <td className="py-2 pr-3">{totals.overtimeHours}</td>
-                      </tr>
-                    </tfoot>
-                  ) : null}
-                </table>
-              )}
-            </CardContent>
-          </Card>
+              </label>
+            }
+          />
 
-          <div className="grid gap-5 lg:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Wallet className="h-4 w-4" /> 假期余额发放
-                </CardTitle>
-                <CardDescription>发放会追加一条只追加账本流水，余额与流水同步更新。</CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-3 md:grid-cols-2">
-                <input
-                  className={inputClass}
-                  placeholder="员工用户 ID"
-                  value={grantForm.employeeId}
-                  onChange={(event) => setGrantForm({ ...grantForm, employeeId: event.target.value })}
-                />
-                <select
-                  className={inputClass}
-                  value={grantForm.leaveTypeId}
-                  onChange={(event) => setGrantForm({ ...grantForm, leaveTypeId: event.target.value })}
-                >
-                  <option value="">选择假期类型</option>
-                  {leaveTypes.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.title}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  className={inputClass}
-                  placeholder="年度"
-                  value={grantForm.year}
-                  onChange={(event) => setGrantForm({ ...grantForm, year: event.target.value })}
-                />
-                <input
-                  className={inputClass}
-                  placeholder="发放天数"
-                  value={grantForm.days}
-                  onChange={(event) => setGrantForm({ ...grantForm, days: event.target.value })}
-                />
-                <input
-                  className={inputClass + ' md:col-span-2'}
-                  placeholder="发放原因"
-                  value={grantForm.reason}
-                  onChange={(event) => setGrantForm({ ...grantForm, reason: event.target.value })}
-                />
-                <div className="md:col-span-2">
-                  <Button
-                    className="w-full"
-                    disabled={
-                      grantMutation.isPending ||
-                      !grantForm.employeeId.trim() ||
-                      !grantForm.leaveTypeId ||
-                      !Number(grantForm.days)
-                    }
-                    onClick={() => grantMutation.mutate()}
-                  >
-                    发放假期余额
-                  </Button>
+          <DataTable
+            columns={monthlyColumns}
+            data={filteredMonthly}
+            rowKey={(row) => row.id}
+            loading={monthlyQuery.isLoading}
+            error={monthlyQuery.error ? (monthlyQuery.error as Error).message : null}
+            emptyTitle="当前月份暂无考勤统计"
+            emptyDescription="请切换统计月份，或先完成排班与打卡记录。"
+            footer={
+              totals ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-ink-2">
+                  <span className="font-medium text-ink">本月合计（{filteredMonthly.length} 人）</span>
+                  <div className="num flex flex-wrap items-center gap-4">
+                    <span>应出勤 {totals.plannedDays} 天</span>
+                    <span>实出勤 {totals.attendedDays} 天</span>
+                    <span>迟到 {totals.lateCount}</span>
+                    <span>早退 {totals.earlyCount}</span>
+                    <span>异常 {totals.exceptionCount}</span>
+                    <span>外勤 {totals.fieldCount}</span>
+                    <span>请假 {totals.leaveDays} 天</span>
+                    <span>加班 {totals.overtimeHours} h</span>
+                  </div>
                 </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">假期余额台账</CardTitle>
-                <CardDescription>受数据范围控制，普通员工仅见本人余额。</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex gap-2">
-                  <input
-                    className={inputClass}
-                    placeholder="按员工用户 ID 筛选"
-                    value={balanceEmployeeId}
-                    onChange={(event) => setBalanceEmployeeId(event.target.value)}
-                  />
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead>
-                      <tr className="border-b text-xs text-ink-3">
-                        <th className="py-2 pr-3">员工</th>
-                        <th className="py-2 pr-3">假期类型</th>
-                        <th className="py-2 pr-3">年度</th>
-                        <th className="py-2 pr-3">总额</th>
-                        <th className="py-2 pr-3">已用</th>
-                        <th className="py-2 pr-3">剩余</th>
-                        <th className="py-2 pr-3">操作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {balanceItems.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="py-5 text-center text-ink-3">
-                            暂无假期余额
-                          </td>
-                        </tr>
-                      ) : (
-                        balanceItems.map((item) => (
-                          <tr key={item.id} className="border-b last:border-0">
-                            <td className="py-2 pr-3">{item.employeeName}</td>
-                            <td className="py-2 pr-3">{item.leaveTypeName}</td>
-                            <td className="py-2 pr-3">{item.year}</td>
-                            <td className="py-2 pr-3">{item.totalDays}</td>
-                            <td className="py-2 pr-3">{item.usedDays}</td>
-                            <td className="py-2 pr-3 font-medium">{item.remainingDays}</td>
-                            <td className="py-2 pr-3">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => setLedgerBalanceId(item.id)}
-                              >
-                                查看流水
-                              </Button>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <div>
-                <CardTitle className="text-base">假期流水账本（只追加）</CardTitle>
-                <CardDescription>
-                  {ledgerBalanceId ? `当前筛选余额账户：${ledgerBalanceId}` : '最近 50 条假期发放/扣减流水'}
-                </CardDescription>
-              </div>
-              {ledgerBalanceId ? (
-                <Button size="sm" variant="outline" onClick={() => setLedgerBalanceId('')}>
-                  清除筛选
-                </Button>
-              ) : null}
-            </CardHeader>
-            <CardContent className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b text-xs text-ink-3">
-                    <th className="py-2 pr-3">时间</th>
-                    <th className="py-2 pr-3">员工</th>
-                    <th className="py-2 pr-3">类型</th>
-                    <th className="py-2 pr-3">变动天数</th>
-                    <th className="py-2 pr-3">变动后余额</th>
-                    <th className="py-2 pr-3">原因</th>
-                    <th className="py-2 pr-3">操作人</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ledgerItems.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-5 text-center text-ink-3">
-                        暂无假期流水
-                      </td>
-                    </tr>
-                  ) : (
-                    ledgerItems.map((item) => (
-                      <tr key={item.id} className="border-b last:border-0">
-                        <td className="py-2 pr-3">{formatTime(item.createdAt)}</td>
-                        <td className="py-2 pr-3">{item.employeeName}</td>
-                        <td className="py-2 pr-3">{item.entryType}</td>
-                        <td className="py-2 pr-3">{item.changeDays}</td>
-                        <td className="py-2 pr-3">{item.balanceAfter}</td>
-                        <td className="py-2 pr-3">{item.reason}</td>
-                        <td className="py-2 pr-3">{item.actorName ?? '—'}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </CardContent>
-          </Card>
+              ) : undefined
+            }
+          />
         </div>
       ) : (
-        <div className="space-y-5">
-          <div className="grid gap-5 lg:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Award className="h-4 w-4" /> 绩效考核计划
-                </CardTitle>
-                <CardDescription>
-                  绩效指标 {metrics.length} 个；发布计划会为适用范围部门及下级部门员工生成考核单。
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex gap-2">
-                  <input
-                    type="month"
-                    className={inputClass}
-                    value={planPeriod}
-                    onChange={(event) => setPlanPeriod(event.target.value || currentMonth())}
-                  />
-                </div>
-                <table className="w-full text-left text-sm">
-                  <thead>
-                    <tr className="border-b text-xs text-ink-3">
-                      <th className="py-2 pr-3">计划</th>
-                      <th className="py-2 pr-3">周期</th>
-                      <th className="py-2 pr-3">状态</th>
-                      <th className="py-2 pr-3">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {plans.length === 0 ? (
-                      <tr>
-                        <td colSpan={4} className="py-5 text-center text-ink-3">
-                          暂无考核计划，可在通用记录页创建
-                        </td>
-                      </tr>
-                    ) : (
-                      plans.map((plan) => (
-                        <tr key={plan.id} className="border-b last:border-0">
-                          <td className="py-2 pr-3">{plan.title}</td>
-                          <td className="py-2 pr-3">{text(plan.data, 'period')}</td>
-                          <td className="py-2 pr-3">{text(plan.data, 'status')}</td>
-                          <td className="py-2 pr-3">
-                            <Button
-                              size="sm"
-                              disabled={publishMutation.isPending || text(plan.data, 'status') === 'published'}
-                              onClick={() => publishMutation.mutate(plan.id)}
-                            >
-                              {text(plan.data, 'status') === 'published' ? '已发布' : '发布计划'}
-                            </Button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </CardContent>
-            </Card>
+        <div className="space-y-4">
+          <FilterBar
+            fields={balanceFilterFields}
+            value={balanceFilters}
+            onChange={setBalanceFilters}
+            onReset={() =>
+              setBalanceFilters({ employeeId: '', leaveTypeId: '', year: String(currentYear()) })
+            }
+          />
 
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">部门绩效分布统计</CardTitle>
-                <CardDescription>仅统计已归档考核单；主管/人事可见，受数据范围约束。</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <select
-                  className={inputClass}
-                  value={distPlanId}
-                  onChange={(event) => setDistPlanId(event.target.value)}
-                >
-                  <option value="">全部考核计划</option>
-                  {plans.map((plan) => (
-                    <option key={plan.id} value={plan.id}>
-                      {plan.title}
-                    </option>
-                  ))}
-                </select>
-                {distributionQuery.error ? (
-                  <p className="text-sm text-amber-600">{(distributionQuery.error as Error).message}</p>
-                ) : distribution ? (
-                  <>
-                    <div className="grid grid-cols-3 gap-2 text-sm">
-                      <div className="rounded-md bg-canvas p-3">
-                        <div className="text-xs text-ink-3">归档考核单</div>
-                        <div className="text-lg font-semibold">{distribution.total}</div>
-                      </div>
-                      <div className="rounded-md bg-canvas p-3">
-                        <div className="text-xs text-ink-3">平均分</div>
-                        <div className="text-lg font-semibold">{distribution.averageScore}</div>
-                      </div>
-                      <div className="rounded-md bg-canvas p-3">
-                        <div className="text-xs text-ink-3">等级分布</div>
-                        <div className="text-sm font-medium">
-                          {['A', 'B', 'C', 'D'].map((g) => `${g}:${distribution.grades[g] ?? 0}`).join(' / ')}
-                        </div>
-                      </div>
-                    </div>
-                    <table className="w-full text-left text-sm">
-                      <thead>
-                        <tr className="border-b text-xs text-ink-3">
-                          <th className="py-2 pr-3">部门</th>
-                          <th className="py-2 pr-3">人数</th>
-                          <th className="py-2 pr-3">平均分</th>
-                          <th className="py-2 pr-3">等级分布</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {distribution.departments.length === 0 ? (
-                          <tr>
-                            <td colSpan={4} className="py-4 text-center text-ink-3">
-                              暂无已归档考核单
-                            </td>
-                          </tr>
-                        ) : (
-                          distribution.departments.map((dept) => (
-                            <tr key={dept.deptId} className="border-b last:border-0">
-                              <td className="py-2 pr-3">{dept.deptName}</td>
-                              <td className="py-2 pr-3">{dept.total}</td>
-                              <td className="py-2 pr-3">{dept.averageScore}</td>
-                              <td className="py-2 pr-3">
-                                {['A', 'B', 'C', 'D']
-                                  .map((g) => `${GRADE_LABEL[g]?.split('（')[0] ?? g}:${dept.grades[g] ?? 0}`)
-                                  .join(' / ')}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </>
-                ) : (
-                  <p className="text-sm text-ink-3">加载中…</p>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">员工考核单（自评 → 主管终评 → 申诉/归档）</CardTitle>
-              <CardDescription>
-                仅本人与考评人可见考核单；敏感薪资字段对普通员工与主管按字段权限脱敏展示。
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3 overflow-x-auto">
-              {evalAction ? (
-                <div className="rounded-md border border-line bg-canvas p-3">
-                  <div className="mb-2 text-sm font-medium">
-                    {evalAction.type === 'self' && '提交员工自评'}
-                    {evalAction.type === 'manager' && '提交主管终评'}
-                    {evalAction.type === 'appeal' && '发起绩效申诉'}
-                    {evalAction.type === 'resolve' && '处理绩效申诉'}
-                  </div>
-                  <div className="grid gap-2 md:grid-cols-3">
-                    {(evalAction.type === 'self' || evalAction.type === 'manager') && (
-                      <input
-                        className={inputClass}
-                        placeholder="评分（0-100）"
-                        value={evalForm.score}
-                        onChange={(event) => setEvalForm({ ...evalForm, score: event.target.value })}
-                      />
-                    )}
-                    {(evalAction.type === 'self' || evalAction.type === 'manager') && (
-                      <input
-                        className={inputClass}
-                        placeholder="评语（可选）"
-                        value={evalForm.comment}
-                        onChange={(event) => setEvalForm({ ...evalForm, comment: event.target.value })}
-                      />
-                    )}
-                    {evalAction.type === 'appeal' && (
-                      <input
-                        className={inputClass + ' md:col-span-2'}
-                        placeholder="申诉理由"
-                        value={evalForm.reason}
-                        onChange={(event) => setEvalForm({ ...evalForm, reason: event.target.value })}
-                      />
-                    )}
-                    {evalAction.type === 'resolve' && (
-                      <>
-                        <input
-                          className={inputClass}
-                          placeholder="处理结果说明"
-                          value={evalForm.resolution}
-                          onChange={(event) => setEvalForm({ ...evalForm, resolution: event.target.value })}
-                        />
-                        <input
-                          className={inputClass}
-                          placeholder="调整后最终分数（可选）"
-                          value={evalForm.finalScore}
-                          onChange={(event) => setEvalForm({ ...evalForm, finalScore: event.target.value })}
-                        />
-                      </>
-                    )}
-                    <Button
-                      size="sm"
-                      disabled={evalMutation.isPending}
-                      onClick={() => evalMutation.mutate()}
-                    >
-                      确认提交
-                    </Button>
-                    <Button size="sm" variant="outline" onClick={() => setEvalAction(null)}>
-                      取消
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b text-xs text-ink-3">
-                    <th className="py-2 pr-3">考核单</th>
-                    <th className="py-2 pr-3">周期</th>
-                    <th className="py-2 pr-3">状态</th>
-                    <th className="py-2 pr-3">自评</th>
-                    <th className="py-2 pr-3">终评</th>
-                    <th className="py-2 pr-3">最终等级</th>
-                    <th className="py-2 pr-3">基本工资</th>
-                    <th className="py-2 pr-3">奖金</th>
-                    <th className="py-2 pr-3">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {evaluations.length === 0 ? (
-                    <tr>
-                      <td colSpan={9} className="py-5 text-center text-ink-3">
-                        暂无考核单
-                      </td>
-                    </tr>
-                  ) : (
-                    evaluations.map((item: HrRecordView) => {
-                      const status = text(item.data, 'status');
-                      return (
-                        <tr key={item.id} className="border-b last:border-0">
-                          <td className="py-2 pr-3">{item.title}</td>
-                          <td className="py-2 pr-3">{text(item.data, 'period')}</td>
-                          <td className="py-2 pr-3">{EVAL_STATUS_LABEL[status] ?? status}</td>
-                          <td className="py-2 pr-3">{text(item.data, 'self_score') || '—'}</td>
-                          <td className="py-2 pr-3">{text(item.data, 'manager_score') || '—'}</td>
-                          <td className="py-2 pr-3">{text(item.data, 'final_grade') || '—'}</td>
-                          <td className="py-2 pr-3">{text(item.data, 'base_salary') || '—'}</td>
-                          <td className="py-2 pr-3">{text(item.data, 'bonus_amount') || '—'}</td>
-                          <td className="py-2 pr-3">
-                            <div className="flex flex-wrap gap-1">
-                              {status === 'pending' ? (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => setEvalAction({ id: item.id, type: 'self' })}
-                                >
-                                  自评
-                                </Button>
-                              ) : null}
-                              {status === 'self_submitted' ? (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => setEvalAction({ id: item.id, type: 'manager' })}
-                                >
-                                  主管终评
-                                </Button>
-                              ) : null}
-                              {status === 'manager_reviewed' ? (
-                                <>
-                                  <Button
-                                    size="sm"
-                                    disabled={archiveMutation.isPending}
-                                    onClick={() => archiveMutation.mutate(item.id)}
-                                  >
-                                    归档
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => setEvalAction({ id: item.id, type: 'appeal' })}
-                                  >
-                                    申诉
-                                  </Button>
-                                </>
-                              ) : null}
-                              {status === 'appealed' ? (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => setEvalAction({ id: item.id, type: 'resolve' })}
-                                >
-                                  处理申诉
-                                </Button>
-                              ) : null}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </CardContent>
-          </Card>
+          <DataTable
+            columns={balanceColumns}
+            data={filteredBalances}
+            rowKey={(row) => row.id}
+            loading={balanceQuery.isLoading}
+            onRowClick={(row) => setActiveBalance(row)}
+            emptyTitle="暂无假期余额账户"
+            emptyDescription="点击右上角「发放假期」为员工发放年度假期额度。"
+          />
         </div>
       )}
+
+      {/* 居中弹窗：快捷打卡 */}
+      <Modal
+        open={punchModalOpen}
+        title="快捷打卡"
+        description="默认按当前排班自动匹配考勤组，围栏外打卡将自动标记外勤。"
+        onClose={() => setPunchModalOpen(false)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setPunchModalOpen(false)}>
+              取消
+            </Button>
+            <Button disabled={punchMutation.isPending} onClick={() => punchMutation.mutate()}>
+              {punchMutation.isPending ? '打卡中…' : '立即打卡'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            {(
+              [
+                { value: 'clock_in', label: '上班打卡', desc: '记录当日开始工作时间' },
+                { value: 'clock_out', label: '下班打卡', desc: '记录当日结束工作时间' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setPunchForm({ ...punchForm, punchType: opt.value })}
+                className={`rounded-xl border p-3.5 text-left transition ${
+                  punchForm.punchType === opt.value
+                    ? 'border-primary bg-primary/8 text-ink'
+                    : 'border-line bg-surface text-ink-2 hover:bg-muted/60'
+                }`}
+              >
+                <p className="text-sm font-semibold">{opt.label}</p>
+                <p className="mt-0.5 text-xs text-ink-3">{opt.desc}</p>
+              </button>
+            ))}
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="考勤组">
+              <Select
+                value={punchForm.groupId}
+                onChange={(e) => setPunchForm({ ...punchForm, groupId: e.target.value })}
+              >
+                <option value="">按排班自动匹配</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.title}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="归属日期" hint="留空默认今天">
+              <Input
+                type="date"
+                value={punchForm.workDate}
+                onChange={(e) => setPunchForm({ ...punchForm, workDate: e.target.value })}
+              />
+            </FormField>
+          </div>
+
+          <div className="rounded-xl border border-line bg-muted/45 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAdvancedPunch((v) => !v)}
+                className="text-[13px] font-medium text-ink-2 hover:text-ink"
+              >
+                {showAdvancedPunch ? '收起定位与 WiFi 信息' : '展开定位与 WiFi 信息（可选）'}
+              </button>
+              <Button size="sm" variant="ghost" onClick={locateCurrentPosition}>
+                <MapPin className="h-3.5 w-3.5" /> 获取当前定位
+              </Button>
+            </div>
+            {showAdvancedPunch && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <FormField label="WiFi 名称">
+                  <Input
+                    placeholder="如：Atlas-Office"
+                    value={punchForm.wifiSsid}
+                    onChange={(e) => setPunchForm({ ...punchForm, wifiSsid: e.target.value })}
+                  />
+                </FormField>
+                <FormField label="纬度">
+                  <Input
+                    className="num"
+                    placeholder="22.5431"
+                    value={punchForm.latitude}
+                    onChange={(e) => setPunchForm({ ...punchForm, latitude: e.target.value })}
+                  />
+                </FormField>
+                <FormField label="经度">
+                  <Input
+                    className="num"
+                    placeholder="114.0579"
+                    value={punchForm.longitude}
+                    onChange={(e) => setPunchForm({ ...punchForm, longitude: e.target.value })}
+                  />
+                </FormField>
+              </div>
+            )}
+          </div>
+        </div>
+      </Modal>
+
+      {/* 右侧抽屉：批量排班 */}
+      <FormDrawer
+        open={scheduleDrawerOpen}
+        title="批量生成排班"
+        description="按日期范围与工作日星期批量排班，已存在日期自动跳过。"
+        width="lg"
+        onClose={() => setScheduleDrawerOpen(false)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setScheduleDrawerOpen(false)}>
+              取消
+            </Button>
+            <Button
+              disabled={
+                scheduleMutation.isPending ||
+                !scheduleForm.employeeId ||
+                !scheduleForm.attendanceGroupId ||
+                !scheduleForm.shiftId ||
+                !scheduleForm.startDate ||
+                !scheduleForm.endDate ||
+                scheduleForm.weekdays.length === 0
+              }
+              onClick={() => scheduleMutation.mutate()}
+            >
+              {scheduleMutation.isPending ? '生成中…' : '确认生成排班'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <FormField label="排班员工" required>
+            <Select
+              value={scheduleForm.employeeId}
+              onChange={(e) => setScheduleForm({ ...scheduleForm, employeeId: e.target.value })}
+            >
+              <option value="">请选择员工</option>
+              {people.map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.name}（{person.employeeNo} · {person.orgUnitName}）
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="考勤组" required>
+              <Select
+                value={scheduleForm.attendanceGroupId}
+                onChange={(e) => setScheduleForm({ ...scheduleForm, attendanceGroupId: e.target.value })}
+              >
+                <option value="">请选择考勤组</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.title}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="班次" required>
+              <Select
+                value={scheduleForm.shiftId}
+                onChange={(e) => setScheduleForm({ ...scheduleForm, shiftId: e.target.value })}
+              >
+                <option value="">请选择班次</option>
+                {shifts.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.title}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="开始日期" required>
+              <Input
+                type="date"
+                value={scheduleForm.startDate}
+                onChange={(e) => setScheduleForm({ ...scheduleForm, startDate: e.target.value })}
+              />
+            </FormField>
+            <FormField label="结束日期" required>
+              <Input
+                type="date"
+                value={scheduleForm.endDate}
+                onChange={(e) => setScheduleForm({ ...scheduleForm, endDate: e.target.value })}
+              />
+            </FormField>
+          </div>
+          <FormField label="生效星期" required hint="点击切换排班覆盖的工作日">
+            <div className="flex flex-wrap gap-2">
+              {WEEKDAYS.map((item) => {
+                const checked = scheduleForm.weekdays.includes(item.value);
+                return (
+                  <button
+                    key={item.value}
+                    type="button"
+                    onClick={() => toggleWeekday(item.value)}
+                    className={`rounded-control border px-3.5 py-1.5 text-[13px] font-medium transition ${
+                      checked
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-line bg-surface text-ink-2 hover:bg-muted'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+          </FormField>
+          <FormField label="排班周期备注" hint="可选，便于区分轮班批次">
+            <Input
+              placeholder="例如：2026-12-A组"
+              value={scheduleForm.cycleCode}
+              onChange={(e) => setScheduleForm({ ...scheduleForm, cycleCode: e.target.value })}
+            />
+          </FormField>
+        </div>
+      </FormDrawer>
+
+      {/* 右侧抽屉：发放假期 */}
+      <FormDrawer
+        open={grantDrawerOpen}
+        title="发放假期额度"
+        description="发放后立即更新员工可用余额并记录不可篡改明细流水。"
+        width="md"
+        onClose={() => setGrantDrawerOpen(false)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setGrantDrawerOpen(false)}>
+              取消
+            </Button>
+            <Button
+              disabled={
+                grantMutation.isPending ||
+                !grantForm.employeeId ||
+                !grantForm.leaveTypeId ||
+                !Number(grantForm.days)
+              }
+              onClick={() => grantMutation.mutate()}
+            >
+              <Plus className="h-4 w-4" /> {grantMutation.isPending ? '发放中…' : '确认发放'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <FormField label="员工" required>
+            <Select
+              value={grantForm.employeeId}
+              onChange={(e) => setGrantForm({ ...grantForm, employeeId: e.target.value })}
+            >
+              <option value="">请选择员工</option>
+              {people.map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.name}（{person.employeeNo} · {person.orgUnitName}）
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField label="假期类型" required>
+            <Select
+              value={grantForm.leaveTypeId}
+              onChange={(e) => setGrantForm({ ...grantForm, leaveTypeId: e.target.value })}
+            >
+              <option value="">请选择假期类型</option>
+              {leaveTypes.map((lt) => (
+                <option key={lt.id} value={lt.id}>
+                  {lt.title}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="归属年度" required>
+              <Input
+                type="number"
+                className="num"
+                value={grantForm.year}
+                onChange={(e) => setGrantForm({ ...grantForm, year: e.target.value })}
+              />
+            </FormField>
+            <FormField label="发放天数" required>
+              <Input
+                type="number"
+                step="0.5"
+                className="num"
+                value={grantForm.days}
+                onChange={(e) => setGrantForm({ ...grantForm, days: e.target.value })}
+              />
+            </FormField>
+          </div>
+          <FormField label="发放原因">
+            <Input
+              placeholder="例如：年度带薪年假发放"
+              value={grantForm.reason}
+              onChange={(e) => setGrantForm({ ...grantForm, reason: e.target.value })}
+            />
+          </FormField>
+        </div>
+      </FormDrawer>
+
+      {/* 右侧抽屉：员工假期流水 */}
+      <FormDrawer
+        open={Boolean(activeBalance)}
+        title={
+          activeBalance
+            ? `${activeBalance.employeeName} · ${activeBalance.leaveTypeName}（${activeBalance.year} 年）`
+            : '假期变动流水'
+        }
+        description={
+          activeBalance
+            ? `总额 ${activeBalance.totalDays} 天 · 已用 ${activeBalance.usedDays} 天 · 当前剩余 ${activeBalance.remainingDays} 天`
+            : undefined
+        }
+        width="lg"
+        onClose={() => setActiveBalance(null)}
+      >
+        <DataTable
+          columns={ledgerColumns}
+          data={ledgerQuery.data?.items ?? []}
+          rowKey={(row) => row.id}
+          loading={ledgerQuery.isLoading}
+          emptyTitle="暂无假期变动流水"
+          emptyDescription="发放或请假审批扣减后会自动生成对应明细。"
+        />
+      </FormDrawer>
     </div>
   );
 }

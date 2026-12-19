@@ -3,6 +3,7 @@ import type { LoginRequest } from '@atlas/shared-types';
 import type { FormSchema } from '@atlas/form-core';
 import type { FlowDefinition } from '@atlas/flow-core';
 import { collabHandlers } from './collabHandlers';
+import { hrHandlers } from './hrHandlers';
 import {
   agents,
   automations,
@@ -471,6 +472,7 @@ function flowFor(code: string): FlowDefinition {
 }
 
 export const handlers = [
+  ...hrHandlers,
   http.post('/api/v1/auth/login', async ({ request }) => {
     const body = (await request.json()) as LoginRequest;
     await delay(180);
