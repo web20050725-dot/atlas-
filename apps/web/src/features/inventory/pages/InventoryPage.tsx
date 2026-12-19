@@ -12,7 +12,7 @@ import {
 } from '@/features/inventory/api';
 
 const inputClass =
-  'w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400';
+  'w-full rounded-md border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-slate-400';
 
 const QUALITY_LABEL: Record<string, string> = { good: '良品', defect: '不良品' };
 const DIRECTION_LABEL: Record<string, string> = {
@@ -217,7 +217,7 @@ export default function InventoryPage() {
             {alerts.map((alert) => (
               <div
                 key={`${alert.limitId}:${alert.alertType}`}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-white px-3 py-2 text-sm"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-surface px-3 py-2 text-sm"
               >
                 <span>
                   <span className={alert.alertType === 'low' ? 'font-medium text-red-600' : 'font-medium text-orange-600'}>
@@ -228,7 +228,7 @@ export default function InventoryPage() {
                   {' · '}当前 {alert.currentQty}
                   {alert.alertType === 'low' ? ` < 下限 ${alert.minQty ?? '—'}` : ` > 上限 ${alert.maxQty ?? '—'}`}
                 </span>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-ink-3">
                   {alert.notified ? '已发送预警通知' : '等待通知'} · {formatTime(alert.lastAlertAt)}
                 </span>
               </div>
@@ -244,7 +244,7 @@ export default function InventoryPage() {
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-sm">
-            <thead className="border-b text-xs text-slate-500">
+            <thead className="border-b text-xs text-ink-3">
               <tr>
                 <th className="py-2 pr-3">仓库</th>
                 <th className="py-2 pr-3">物料</th>
@@ -262,12 +262,12 @@ export default function InventoryPage() {
                   <td className="py-2 pr-3" title={row.skuId ?? undefined}>{row.skuId ? compactId(row.skuId) : '—'}</td>
                   <td className="py-2 pr-3">{QUALITY_LABEL[row.quality] ?? row.quality}</td>
                   <td className="py-2 pr-3 text-right font-medium">{row.qty}</td>
-                  <td className="py-2 pr-3 text-slate-500">{formatTime(row.updatedAt)}</td>
+                  <td className="py-2 pr-3 text-ink-3">{formatTime(row.updatedAt)}</td>
                 </tr>
               ))}
               {balances.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-6 text-center text-slate-400">
+                  <td colSpan={6} className="py-6 text-center text-ink-3">
                     暂无库存余额
                   </td>
                 </tr>
@@ -546,7 +546,7 @@ export default function InventoryPage() {
                 onChange={(event) => setLimitForm((prev) => ({ ...prev, maxQty: event.target.value }))}
               />
             </div>
-            <label className="flex items-center gap-2 text-sm text-slate-600">
+            <label className="flex items-center gap-2 text-sm text-ink-2">
               <input
                 type="checkbox"
                 checked={limitForm.enabled}
@@ -563,7 +563,7 @@ export default function InventoryPage() {
             </Button>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-left text-sm">
-                <thead className="border-b text-xs text-slate-500">
+                <thead className="border-b text-xs text-ink-3">
                   <tr>
                     <th className="py-2 pr-3">范围</th>
                     <th className="py-2 pr-3 text-right">当前</th>
@@ -577,7 +577,7 @@ export default function InventoryPage() {
                     <tr key={limit.id} className="border-b border-slate-100">
                       <td className="py-2 pr-3 text-xs">
                         <div title={limit.materialId}>物料 {compactId(limit.materialId)}</div>
-                        <div className="text-slate-400">
+                        <div className="text-ink-3">
                           {limit.warehouseId ? `仓 ${compactId(limit.warehouseId)} · ` : '全部仓库 · '}
                           {limit.skuId ? `SKU ${compactId(limit.skuId)} · ` : '全部 SKU · '}
                           {QUALITY_LABEL[limit.quality]}
@@ -614,7 +614,7 @@ export default function InventoryPage() {
                   ))}
                   {limits.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-6 text-center text-slate-400">
+                      <td colSpan={5} className="py-6 text-center text-ink-3">
                         尚未配置安全库存
                       </td>
                     </tr>
@@ -632,7 +632,7 @@ export default function InventoryPage() {
           </CardHeader>
           <CardContent className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-left text-sm">
-              <thead className="border-b text-xs text-slate-500">
+              <thead className="border-b text-xs text-ink-3">
                 <tr>
                   <th className="py-2 pr-3">类型</th>
                   <th className="py-2 pr-3">仓库/物料</th>
@@ -651,12 +651,12 @@ export default function InventoryPage() {
                     </td>
                     <td className="py-2 pr-3 text-right">{row.qty}</td>
                     <td className="py-2 pr-3 text-right">{row.balanceAfter}</td>
-                    <td className="py-2 pr-3 text-xs text-slate-500">{formatTime(row.createdAt)}</td>
+                    <td className="py-2 pr-3 text-xs text-ink-3">{formatTime(row.createdAt)}</td>
                   </tr>
                 ))}
                 {ledgerRows.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-6 text-center text-slate-400">
+                    <td colSpan={5} className="py-6 text-center text-ink-3">
                       暂无库存流水
                     </td>
                   </tr>

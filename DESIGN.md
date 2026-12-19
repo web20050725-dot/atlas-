@@ -1,71 +1,71 @@
 ---
 name: Atlas Enterprise Platform
 colors:
-  background: '#f5f7fb'
-  on-background: '#111827'
+  background: '#f5f6f8'
+  on-background: '#1f2329'
   surface: '#ffffff'
   surface-container-lowest: '#ffffff'
-  surface-container-low: '#f5f7fb'
-  surface-container: '#f3f4f6'
-  surface-container-high: '#e5e7eb'
-  on-surface: '#111827'
-  on-surface-variant: '#4b5563'
-  outline: '#9ca3af'
-  outline-variant: '#e5e7eb'
-  primary: '#2f6bff'
+  surface-container-low: '#f5f6f8'
+  surface-container: '#f2f3f5'
+  surface-container-high: '#e5e6eb'
+  on-surface: '#1f2329'
+  on-surface-variant: '#646a73'
+  outline: '#8f959e'
+  outline-variant: '#e5e6eb'
+  primary: '#3370ff'
   on-primary: '#ffffff'
-  primary-container: '#e8efff'
-  on-primary-container: '#1d4ed8'
-  secondary: '#4b5563'
+  primary-container: '#ebf1ff'
+  on-primary-container: '#245bdb'
+  secondary: '#646a73'
   on-secondary: '#ffffff'
-  secondary-container: '#f3f4f6'
-  on-secondary-container: '#111827'
-  error: '#dc2626'
+  secondary-container: '#f2f3f5'
+  on-secondary-container: '#1f2329'
+  error: '#f54a45'
   on-error: '#ffffff'
-  error-container: '#fee2e2'
-  on-error-container: '#991b1b'
+  error-container: '#feecec'
+  on-error-container: '#b91c1c'
 typography:
   headline-lg:
-    fontFamily: Inter
-    fontSize: 24px
+    fontFamily: Plus Jakarta Sans
+    fontSize: 22px
     fontWeight: '600'
-    lineHeight: 32px
-    letterSpacing: -0.025em
+    lineHeight: 30px
+    letterSpacing: -0.02em
   title-md:
-    fontFamily: Inter
-    fontSize: 16px
+    fontFamily: Plus Jakarta Sans
+    fontSize: 15px
     fontWeight: '600'
-    lineHeight: 24px
+    lineHeight: 22px
     letterSpacing: 0em
   body-base:
-    fontFamily: Inter
+    fontFamily: Plus Jakarta Sans
     fontSize: 14px
     fontWeight: '400'
     lineHeight: 20px
     letterSpacing: 0em
   body-medium:
-    fontFamily: Inter
+    fontFamily: Plus Jakarta Sans
     fontSize: 14px
     fontWeight: '500'
     lineHeight: 20px
     letterSpacing: 0em
   caption-sm:
-    fontFamily: Inter
+    fontFamily: Plus Jakarta Sans
     fontSize: 12px
     fontWeight: '400'
     lineHeight: 16px
     letterSpacing: 0em
   label-overline:
-    fontFamily: Inter
+    fontFamily: JetBrains Mono
     fontSize: 11px
     fontWeight: '500'
     lineHeight: 16px
-    letterSpacing: 0.05em
+    letterSpacing: 0.04em
 rounded:
   sm: 6px
-  DEFAULT: 10px
-  md: 10px
-  lg: 14px
+  DEFAULT: 8px
+  md: 8px
+  lg: 12px
   full: 9999px
 spacing:
   unit: 4px
@@ -81,115 +81,66 @@ spacing:
 
 # Design System: Atlas Enterprise Platform
 
-> 本规范提取自 `apps/web`（`tailwind.config.ts`、`src/design/tokens.ts`、`src/styles/globals.css`、`src/components/ui/*`、`src/app/layout/AppLayout.tsx`）。其中 `primary-container`、`on-primary-container`、`error-container`、`on-error-container` 为适配 `DESIGN.md` 规范补充的语义派生色，其余均为代码库实测参数。
+> 本规范为 Atlas 管理后台「飞书 × 简道云现代协作风」双主题（浅色默认 + 深色一键切换）设计单一权威，对应代码实现位于 `apps/web/src/styles/globals.css`、`apps/web/tailwind.config.ts`、`apps/web/src/design/tokens.ts`、`apps/web/src/app/layout/AppLayout.tsx` 与 `packages/ui-web`。
 
 ## 1. Visual Theme & Atmosphere
 
-Atlas 是一套面向企业一体化管理与智能体协同的桌面优先工作台，整体视觉气质强调**冷静、清晰、高信息密度但克制留白**。页面以微凉的浅灰蓝画布（`#F5F7FB`）作为底层承载，将纯白（`#FFFFFF`）卡片与工作区稳妥地托举出来，形成低疲劳度、适合长时间办公的专业 SaaS 质感。
+Atlas 面向中国中小企业与制造工厂，采用**飞书 × 简道云现代协作风**——亲和、轻盈、清晰、高效率且支持全站**浅色默认 / 深色一键切换**。
 
-交互与层级表达克制而精准：主品牌色电光钴蓝（`#2F6BFF`）仅用于核心行动按钮、当前激活导航与聚焦环，其余视觉结构完全依赖 `1px` 细冷灰描边（`#E5E7EB`）与极轻的环境弥散阴影（`0 8px 24px rgba(17, 24, 39, 0.06)`），避免重渐变或过度装饰。
+- **浅色默认态（Light Mode）**：以极轻的柔和冷白画布（`#F5F6F8`）托起纯白卡片（`#FFFFFF`），侧边栏激活态采用柔和冰蓝胶囊底色（`#EBF1FF` + `#245BDB` 文字）替代厚重实心蓝块，工作台通过彩色圆角方形「常用业务应用」图标磁贴让小白员工一秒识别报销、请假、采购、报工入口。
+- **深色模式态（Dark Mode，`html.dark`）**：采用低疲劳深灰炭板体系（`#141517` 画布 + `#1F2125` 抬升卡片 + `#2E3138` 极细分割线），搭配柔和化品牌蓝（`#4E83FD`）与半透明蓝底高亮（`rgba(78, 131, 253, 0.16)`），全站所有输入框、表格、抽屉与图表均原生暗色化，绝不出现刺眼纯白框或廉价霓虹外发光。
 
 ## 2. Color Palette & Roles
 
-### Primary Foundation
-- **Cool Mist Canvas** (`#F5F7FB`, `--atlas-canvas`) — 全局应用底层画布背景，降低纯白大面积眩光。
-- **Pure Paper White** (`#FFFFFF`, `--atlas-surface`) — 侧边栏、顶栏、业务卡片、表单输入框与抽屉表面色。
-- **Soft Cool Cloud** (`#F3F4F6`, `--atlas-muted`) — 次要按钮填充、悬停底色、头像占位与键盘快捷键标签底色。
-- **Hairline Cool Border** (`#E5E7EB`, `--atlas-line`) — 全局默认边框、分割线与卡片描边。
+### Light Mode Foundation（默认）
+- **Airy Mist Canvas** (`#F5F6F8`, `--atlas-canvas`) — 全局应用底层画布背景，清透不刺眼。
+- **Pure Surface** (`#FFFFFF`, `--atlas-surface`) — 侧边栏、顶栏、业务卡片、表单与抽屉表面。
+- **Soft Neutral Fill** (`#F2F3F5`, `--atlas-muted`) — 次要按钮、悬停态、搜索条与分段控件轨道底色。
+- **Hairline Border** (`#E5E6EB`, `--atlas-line`) — 全局 1px 结构描边与分割线。
+- **Lark Business Blue** (`#3370FF`, `--atlas-primary`) — 主 CTA 按钮、聚焦环与关键高亮。
+- **Soft Ice Tint** (`#EBF1FF` / `#245BDB`) — 侧边栏激活态胶囊底色与文字色。
+- **Ink Hierarchy** — 一级正文 `#1F2329`（`--atlas-ink`）、二级说明 `#646A73`（`--atlas-ink-2`）、元信息 `#8F959E`（`--atlas-ink-3`）。
 
-### Accent & Interactive
-- **Electric Cobalt Blue** (`#2F6BFF`, `--atlas-primary`) — 品牌主色、主要 CTA 按钮、侧边栏激活项背景、智能体悬浮球及键盘聚焦环（Focus Ring）。
-- **Pure White on Primary** (`#FFFFFF`, `--atlas-primary-foreground`) — 主色背景上的文字与图标色。
-- **Soft Cobalt Tint** (`#E8EFFF`, 派生语义色) — 主色浅底容器，适合选中态轻高亮或信息提示底色。
+### Dark Mode Foundation（`html.dark` 一键切换）
+- **Obsidian Charcoal Canvas** (`#141517`, `--atlas-canvas`) — 深色主画布，避免纯黑 `#000000` 眩光。
+- **Elevated Slate Surface** (`#1F2125`, `--atlas-surface`) — 深色侧边栏、顶栏、卡片与右侧智能体抽屉。
+- **Muted Dark Fill** (`#282B30`, `--atlas-muted`) — 深色输入框、悬停底色、分段标签底轨。
+- **Subtle Dark Hairline** (`#2E3138`, `--atlas-line`) — 深色 1px 细腻边框。
+- **Softened Lark Blue** (`#4E83FD`, `--atlas-primary`) — 深色可读主操作色与聚焦环。
+- **Dark Ink Hierarchy** — 一级正文 `#EBECEF`、二级说明 `#9CA3AF`、元信息 `#6E7480`。
 
-### Typography & Text Hierarchy
-- **Deep Charcoal Ink** (`#111827`, `--atlas-ink`) — 一级正文、页面主标题、卡片标题与核心指标数值。
-- **Slate Secondary Ink** (`#4B5563`, `--atlas-ink-2`) — 副标题、描述文案、非激活导航项与次级标签。
-- **Muted Pewter Ink** (`#9CA3AF`, `--atlas-ink-3`) — 占位符（Placeholder）、元信息、时间戳与导航分组眉标。
-
-### Functional States
-- **Emerald Signal Green** (`#16A34A`, `--atlas-success`) — 成功状态、在线指标与正向校验。
-- **Amber Caution** (`#D97706`, `--atlas-warning`) — 告警状态、待处理提醒与风险提示。
-- **Crimson Alert Red** (`#DC2626`, `--atlas-danger`) — 危险操作按钮、错误反馈与阻断校验。
+### Functional States（双主题语义色）
+- **Success Emerald** — 浅色 `#00B42A` / 深色 `#22C55E`（通过、在线、正常）。
+- **Warning Amber** — 浅色 `#FF7D00` / 深色 `#F59E0B`（待处理、加急、预警）。
+- **Danger Crimson** — 浅色 `#F54A45` / 深色 `#F87171`（驳回、删除、阻断校验）。
 
 ## 3. Typography Rules
 
-### Hierarchy & Weights
-字体栈统一为 `Inter, 'PingFang SC', 'Microsoft YaHei', sans-serif`，并启用抗锯齿（`antialiased`）；所有报表、金额、统计数字均附加 `.num`（`font-variant-numeric: tabular-nums`）确保纵向对齐。
+字体栈为 `'Plus Jakarta Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif`，数字与单号统一使用 `'JetBrains Mono', ui-monospace, monospace` 并启用 `.num`（`font-variant-numeric: tabular-nums`）。
 
 | Role | Size | Weight | Line Height | Usage |
 | :--- | :--- | :--- | :--- | :--- |
-| Page Title (`H1`) | `24px` (`1.5rem`) | `600` (Semibold) | `32px` | `PageHeader` 页面主标题，配紧凑字距 `tracking-tight` |
-| Card Title (`H3`) | `16px` (`1rem`) | `600` (Semibold) | `24px` | `CardTitle` 模块卡片与弹窗标题 |
-| Body / Control | `14px` (`0.875rem`) | `400` / `500` | `20px` | 正文、导航项、按钮、输入框与表格单元格 |
-| Caption / Meta | `12px` (`0.75rem`) | `400` (Regular) | `16px` | 辅助说明、顶栏版本元信息、用户工号 |
-| Group Overline | `11px` | `500` (Medium) | `16px` | 侧边栏模块分组标题，大写并配 `tracking-wider` |
-
-### Spacing Principles
-- 标题与副描述之间采用 `4px`（`space-y-1` / `gap-1`）的紧凑纵向配对；
-- 卡片内部区块采用 `20px`（`p-5`）统一内边距，标题与内容间距通过 `CardContent` 的 `pt-0` 保持自然衔接。
+| Page Title (`H1`) | `22px` | `600` (Semibold) | `30px` | `PageHeader` 页面主标题，配 `-0.02em` 字距 |
+| Card Title (`H3`) | `15px` | `600` (Semibold) | `22px` | `CardTitle` 卡片与抽屉标题 |
+| Body / Control | `14px` | `400` / `500` | `20px` | 正文、导航项、按钮、输入框与表格单元格 |
+| Caption / Meta | `12px` | `400` (Regular) | `16px` | 副描述、时间、部门与辅助说明 |
+| Group Overline | `11px` | `500` (Medium) | `16px` | 侧栏分组眉标与等宽标签 |
 
 ## 4. Component Stylings
 
-### Buttons
-- **Shape**：统一使用 `10px` 控件圆角（`rounded-control`），传达现代、克制的工具感。
-- **Variants**：
-  - `primary`：`#2F6BFF` 实心底 + 白字，悬停 `opacity-90`。
-  - `secondary`：`#F3F4F6` 浅灰底 + `#111827` 深字，悬停 `opacity-80`。
-  - `outline`：`1px` `#E5E7EB` 描边 + 纯白底 + `#111827` 深字，悬停切换 `#F3F4F6`。
-  - `ghost`：透明底 + `#4B5563` 文字，悬停切换 `#F3F4F6` 与 `#111827`。
-  - `danger`：`#DC2626` 实心底 + 白字，悬停 `opacity-90`。
-- **Sizes & States**：`sm` (`32px`) / `md` (`40px`, 默认) / `lg` (`44px`)；键盘聚焦统一显示 `2px` 主色外环（`ring-2 ring-primary ring-offset-2`），禁用态 `opacity-50`。
-
-### Cards & Containers
-- **Shape & Surface**：纯白底（`#FFFFFF`）、`14px` 卡片圆角（`rounded-card`）、`1px` 冷灰描边（`#E5E7EB`）配合柔和卡片阴影 `0 8px 24px rgba(17, 24, 39, 0.06)`。
-- **Padding**：`CardHeader` 使用 `p-5`，`CardContent` 使用 `p-5 pt-0`，确保数据表格与统计图表呼吸感一致。
-
-### Navigation
-- **Sidebar**：左侧固定可折叠导航栏，展开宽 `240px`，折叠宽 `76px`；顶部 `64px` 品牌区展示 `36×36px` 主色圆角徽标与平台名，底部展示当前用户头像、姓名/工号与退出按钮。
-- **Active State**：激活菜单项采用整块主色填充（`#2F6BFF`）配白字；非激活项为 `#4B5563`，悬停切换 `#F3F4F6`。
-- **Top Header**：高 `64px`（`h-16`），纯白底加底部分割线，左侧放侧栏折叠按钮与当前模块标题，右侧放通知铃铛、环境元信息与 `⌘K` 智能体入口按钮。
-
-### Inputs & Forms
-- **Control**：高度 `40px`（`h-10`）、`10px` 圆角（`rounded-control`）、`1px` `#E5E7EB` 边框、纯白底、`12px` 水平内边距，占位符使用 `#9CA3AF`。
-- **Focus & Disabled**：聚焦显示 `2px` 主色环（`ring-2 ring-primary`）；禁用态 `opacity-50` 且禁用指针事件。
-
-### Domain-Specific Components
-- **PageHeader**：左上标题 + 描述、右上操作按钮组，支持小屏自动换行（`flex-wrap justify-between gap-4`）。
-- **AI Agent Floating Ball & Drawer**：右下角固定悬浮胶囊按钮（`bottom-6 right-6`, `h-12`, `rounded-full`, `bg-primary`, `shadow-xl`），点击或按 `⌘K` / `Ctrl+K` 唤起右侧智能体协同抽屉。
+- **Buttons**：统一 `8px` 控件圆角（`rounded-control`）；主按钮 `#3370FF`（深色 `#4E83FD`）实心底配白字，次按钮 `bg-muted`，描边按钮 `border-line bg-surface`，均带轻快悬停与焦点环（`ring-offset-canvas` 适配双主题）。
+- **Cards**：`12px` 卡片圆角（`rounded-card`）、`1px` 极细描边（`border-line`）与轻盈环境阴影（浅色 `0 1px 3px rgba(31,35,41,0.04), 0 4px 16px rgba(31,35,41,0.04)`；深色 `0 2px 10px rgba(0,0,0,0.32)`）。
+- **Navigation**：左侧 `228px` 可折叠导航栏（折叠后 `68px`），激活项使用柔和半透明主色胶囊（`bg-primary/12 text-primary font-medium`）；顶部 `56px`（`h-14`）精简顶栏，居中放 `⌘K` 全局快捷跳转/搜索条，右侧放浅/深主题一键切换、通知铃铛、「使用帮助」与「Atlas 智能体 ⌘K」。
+- **Quick App Tiles（工作台常用业务应用）**：6 格圆角方形彩标磁贴（蓝/绿/天蓝/琥珀/青绿/中性），支持一秒直达「发起申请」对应单据。
+- **AI Agent Slide-Over Drawer**：默认收起让主画布占满 100% 宽度，按需从右侧滑出（`440px`），自带 `办事助手 / 制度问答 / 配置助手` 分段胶囊、结构化草稿卡片与深浅双主题输入区。
 
 ## 5. Layout Principles
 
-### Grid & Structure
-- **App Shell**：经典企业 SaaS 左右分栏（`flex min-h-screen bg-canvas`），左侧可折叠导航栏（`240px` / `76px`）+ 右侧纵向弹性主区域（`64px` 顶栏 + 自适应内容区）。
-- **Data Visualization**：图表与 Canvas 组件通过 `src/design/tokens.ts` 共享与 CSS 变量完全一致的色值、圆角与阴影，保证业务卡片与 ECharts 视觉统一。
-
-### Whitespace Strategy
-- 基于 `4px` 基础网格（`4 / 8 / 12 / 16 / 20 / 24px`）。
-- 主内容区外边距在中小屏为 `16px`（`p-4`），桌面宽屏（`lg` 及以上）为 `24px`（`p-6`）；侧栏导航分组间距 `20px`（`space-y-5`）。
-
-### Alignment & Visual Balance
-- 全局采用左对齐阅读流，标题区与操作区左右两端对齐；表格与 KPI 数字统一使用等宽数字（`.num`）以维持列间视觉平衡。
-
-### Responsive Behavior & Touch
-- 以桌面工作台为主，兼顾平板与窄屏适配：顶栏次要元信息按 `sm` / `md` / `lg` 渐进显示，侧边栏支持一键折叠释放横向空间；常规控件高度 `40px` 兼顾键鼠精准操作与触控容错。
+- **Classic Full-Width App Shell**：`228px` 可折叠左侧栏 + `56px` 顶栏 + 100% 全宽主画布（智能体以右侧滑出抽屉按需唤起，不常驻挤占主业务视图）。
+- **Spacing Grid**：严格基于 `4px` 刻度（`4 / 8 / 12 / 16 / 20 / 24px`），主画布外边距桌面端 `24px`（`lg:p-6`）、小屏 `16px`（`p-4`）。
+- **ECharts Dual-Theme Sync**：所有图表通过 `getDesignTokens(theme)` 动态绑定坐标轴、网格线、图例与悬浮提示配色，切换主题零闪烁。
 
 ## 6. Design System Notes for Stitch Generation
 
-### Language to Use
-生成 Atlas 新页面时，描述风格为：**"Clean, calm enterprise SaaS workspace with a cool mist gray canvas, crisp white elevated cards, hairline cool-gray borders, and electric cobalt blue strictly reserved for primary actions and active navigation."**
-
-### Color References
-- Canvas background: Cool Mist Canvas (`#F5F7FB`)
-- Card & shell surface: Pure Paper White (`#FFFFFF`) with Hairline Cool Border (`#E5E7EB`)
-- Primary action & active state: Electric Cobalt Blue (`#2F6BFF`) with white text (`#FFFFFF`)
-- Text hierarchy: Deep Charcoal Ink (`#111827`), Slate Secondary Ink (`#4B5563`), Muted Pewter Ink (`#9CA3AF`)
-- Semantic status: Emerald (`#16A34A`), Amber (`#D97706`), Crimson (`#DC2626`)
-
-### Component Prompts
-- **Dashboard Overview Screen**: "Enterprise operations dashboard inside a 240px white left sidebar and 64px top header shell on a `#F5F7FB` cool mist canvas. Top page header with semibold 24px title and `#2F6BFF` primary CTA button (10px radius). Below, a 4-column KPI card row and data table card with `#FFFFFF` surfaces, 14px corners, 1px `#E5E7EB` borders, subtle soft shadow, and tabular numerals."
-- **Form / Detail Drawer**: "Right-side white slide-over panel with 1px `#E5E7EB` left border, 40px height inputs with 10px rounded corners, `#9CA3AF` placeholders, and sticky footer containing ghost cancel button and `#2F6BFF` primary submit button."
-
-### Incremental Iteration
-- 每次迭代新页面或新模块时，保持 `AppLayout` 壳层（`240px` 侧栏 + `64px` 顶栏）与 `PageHeader` 结构不变，仅在主画布区域内组织卡片、表格或抽屉。
-- 新增语义色或图表色板前，需先检查是否可由现有 12 个基础 Token 派生，避免引入与冷灰蓝体系冲突的高饱和装饰色。
+- **Light Prompt Keyword**：`"Modern Chinese collaborative enterprise SaaS inspired by Feishu and Jiandaoyun, airy #F5F6F8 canvas, crisp #FFFFFF cards with 1px #E5E6EB hairline borders, #3370FF business blue primary CTA, soft #EBF1FF tinted active sidebar pills, colorful squircle quick-app launcher tiles, slim 56px top bar with theme toggle, full-width canvas."`
+- **Dark Prompt Keyword**：`"Comfortable Feishu-style dark enterprise workspace on #141517 charcoal canvas, #1F2125 elevated cards and sidebar, #2E3138 subtle hairline borders, #4E83FD softened blue primary CTA, translucent blue active sidebar pills, dark surface inputs with zero harsh white boxes, elevated 420px right slide-over AI assistant drawer."`

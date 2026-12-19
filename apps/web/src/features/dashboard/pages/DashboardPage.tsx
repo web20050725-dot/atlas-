@@ -5,18 +5,25 @@ import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   ArrowUpRight,
+  CalendarCheck2,
   CheckCircle2,
   ClipboardList,
   Clock3,
   Database,
   FileClock,
   FilePlus2,
+  FileSpreadsheet,
   Link2,
   Package,
+  Plane,
+  Plus,
+  Receipt,
   RefreshCw,
   Rocket,
+  ShoppingCart,
   Sparkles,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import { EChart, StatusTag } from '@atlas/ui-web';
@@ -25,11 +32,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { PageHeader } from '@/components/ui/page-header';
 import { agentApi } from '@/features/agent/api';
 import { workspaceApi } from '@/features/workspace/api';
-import { designTokens } from '@/design/tokens';
+import { getDesignTokens } from '@/design/tokens';
 import { formatCurrency } from '@/lib/format';
 import { queryKeys } from '@/lib/query';
 import { getStatusMeta } from '@/config/status';
 import { useSessionStore } from '@/stores/session';
+import { useUiStore } from '@/stores/ui';
 import { cn } from '@/lib/utils';
 
 const ONBOARDING_DISMISSED_KEY = 'atlas.dashboard.onboarding.dismissed';
@@ -41,10 +49,38 @@ const metricIcons = {
   records: Database,
 } as const;
 
+const metricIconTone: Record<string, string> = {
+  pending: 'bg-primary/15 text-primary',
+  today: 'bg-success/15 text-success',
+  done: 'bg-primary/15 text-primary',
+  records: 'bg-warning/15 text-warning',
+};
+
+function quickAppVisual(code: string) {
+  if (/expense|payment|invoice|reimburse/.test(code)) {
+    return { icon: Receipt, tone: 'bg-primary/15 text-primary' };
+  }
+  if (/leave|holiday|overtime/.test(code)) {
+    return { icon: CalendarCheck2, tone: 'bg-success/15 text-success' };
+  }
+  if (/travel|trip/.test(code)) {
+    return { icon: Plane, tone: 'bg-sky-500/15 text-sky-600 dark:text-sky-400' };
+  }
+  if (/purchase|procurement|order/.test(code)) {
+    return { icon: ShoppingCart, tone: 'bg-warning/15 text-warning' };
+  }
+  if (/mfg|production|work_order|quality|downtime/.test(code)) {
+    return { icon: Wrench, tone: 'bg-teal-500/15 text-teal-600 dark:text-teal-400' };
+  }
+  return { icon: FileSpreadsheet, tone: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400' };
+}
+
 export default function DashboardPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const user = useSessionStore((state) => state.user);
+  const theme = useUiStore((state) => state.theme);
+  const tokens = useMemo(() => getDesignTokens(theme), [theme]);
   const isConfigAdmin = Boolean(user?.isConfigAdmin);
   const [guideDismissed, setGuideDismissed] = useState(
     () => globalThis.localStorage?.getItem(ONBOARDING_DISMISSED_KEY) === '1',
@@ -52,6 +88,10 @@ export default function DashboardPage() {
   const dashboard = useQuery({
     queryKey: queryKeys.dashboard,
     queryFn: workspaceApi.dashboard,
+  });
+  const availableApps = useQuery({
+    queryKey: queryKeys.workspace.objects,
+    queryFn: workspaceApi.availableObjects,
   });
   const guideMap = useQuery({
     queryKey: queryKeys.agent.guide,
@@ -70,20 +110,25 @@ export default function DashboardPage() {
 
   const trendOption = useMemo<EChartsOption>(
     () => ({
-      color: [designTokens.color.primary, designTokens.color.success],
-      tooltip: { trigger: 'axis' },
-      legend: { top: 0, textStyle: { color: designTokens.color.ink2 } },
+      color: [tokens.color.primary, tokens.color.success],
+      tooltip: {
+        trigger: 'axis',
+        backgroundColor: tokens.color.surface,
+        borderColor: tokens.color.line,
+        textStyle: { color: tokens.color.ink },
+      },
+      legend: { top: 0, textStyle: { color: tokens.color.ink2 } },
       grid: { left: 8, right: 8, bottom: 0, top: 32, containLabel: true },
       xAxis: {
         type: 'category',
         data: dashboard.data?.weekly.labels ?? [],
-        axisLine: { lineStyle: { color: designTokens.color.line } },
-        axisLabel: { color: designTokens.color.ink3 },
+        axisLine: { lineStyle: { color: tokens.color.line } },
+        axisLabel: { color: tokens.color.ink3 },
       },
       yAxis: {
         type: 'value',
-        splitLine: { lineStyle: { color: designTokens.color.line } },
-        axisLabel: { color: designTokens.color.ink3 },
+        splitLine: { lineStyle: { color: tokens.color.line } },
+        axisLabel: { color: tokens.color.ink3 },
       },
       series: [
         {
@@ -102,19 +147,24 @@ export default function DashboardPage() {
         },
       ],
     }),
-    [dashboard.data],
+    [dashboard.data, tokens],
   );
 
   const categoryOption = useMemo<EChartsOption>(
     () => ({
       color: [
-        designTokens.color.primary,
-        designTokens.color.success,
-        designTokens.color.warning,
-        designTokens.color.ink3,
+        tokens.color.primary,
+        tokens.color.success,
+        tokens.color.warning,
+        tokens.color.ink3,
       ],
-      tooltip: { trigger: 'item' },
-      legend: { bottom: 0, textStyle: { color: designTokens.color.ink2 } },
+      tooltip: {
+        trigger: 'item',
+        backgroundColor: tokens.color.surface,
+        borderColor: tokens.color.line,
+        textStyle: { color: tokens.color.ink },
+      },
+      legend: { bottom: 0, textStyle: { color: tokens.color.ink2 } },
       series: [
         {
           type: 'pie',
@@ -125,7 +175,7 @@ export default function DashboardPage() {
         },
       ],
     }),
-    [dashboard.data],
+    [dashboard.data, tokens],
   );
 
   if (dashboard.isLoading) {
@@ -257,9 +307,64 @@ export default function DashboardPage() {
         </Card>
       ) : null}
 
+      <Card>
+        <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
+          <div>
+            <CardTitle>常用业务应用</CardTitle>
+            <CardDescription className="text-xs">点击直达单据填报，无需在菜单里层层查找</CardDescription>
+          </div>
+          <Link to="/workspace/apply" className="text-xs font-medium text-primary hover:underline">
+            查看全部应用
+          </Link>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {(availableApps.data ?? [])
+              .filter((app) => app.canCreate)
+              .slice(0, 5)
+              .map((app) => {
+                const { icon: AppIcon, tone } = quickAppVisual(app.code);
+                return (
+                  <Link
+                    key={app.code}
+                    to={`/workspace/apply?object=${encodeURIComponent(app.code)}`}
+                    className="group flex items-center gap-3 rounded-control border border-line bg-canvas/60 px-3 py-3 transition-colors hover:border-primary/40 hover:bg-surface"
+                  >
+                    <span
+                      className={cn(
+                        'grid h-9 w-9 shrink-0 place-items-center rounded-control transition-transform group-hover:scale-105',
+                        tone,
+                      )}
+                    >
+                      <AppIcon className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-ink">{app.name}</p>
+                      <p className="truncate text-[11px] text-ink-3">{app.groupName}</p>
+                    </div>
+                  </Link>
+                );
+              })}
+            <Link
+              to="/workspace/apply"
+              className="group flex items-center gap-3 rounded-control border border-dashed border-line bg-canvas/40 px-3 py-3 transition-colors hover:border-primary/40 hover:bg-surface"
+            >
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-muted text-ink-2 group-hover:text-primary">
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-ink">全部应用</p>
+                <p className="truncate text-[11px] text-ink-3">发起各类申请</p>
+              </div>
+            </Link>
+          </div>
+        </CardContent>
+      </Card>
+
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {data.metrics.map((metric) => {
           const Icon = metricIcons[metric.key as keyof typeof metricIcons] ?? Users;
+          const iconTone = metricIconTone[metric.key] ?? 'bg-muted text-ink-2';
           return (
             <Card key={metric.key}>
               <CardHeader className="flex-row items-start justify-between space-y-0">
@@ -267,7 +372,7 @@ export default function DashboardPage() {
                   <CardDescription>{metric.label}</CardDescription>
                   <CardTitle className="mt-2 text-3xl num">{metric.value}</CardTitle>
                 </div>
-                <span className="grid h-10 w-10 place-items-center rounded-control bg-muted text-ink-2">
+                <span className={cn('grid h-10 w-10 place-items-center rounded-control', iconTone)}>
                   <Icon className="h-5 w-5" aria-hidden="true" />
                 </span>
               </CardHeader>
@@ -319,6 +424,11 @@ export default function DashboardPage() {
             </Link>
           </CardHeader>
           <CardContent className="space-y-2">
+            {data.todos.length === 0 ? (
+              <div className="rounded-control border border-dashed border-line py-10 text-center text-xs text-ink-3">
+                当前暂无待审批事项，一切运转顺畅。
+              </div>
+            ) : null}
             {data.todos.map((task) => (
               <Link
                 key={task.id}

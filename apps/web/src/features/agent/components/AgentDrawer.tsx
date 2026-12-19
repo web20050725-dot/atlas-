@@ -98,15 +98,15 @@ export function AgentDrawer({
       <button
         type="button"
         aria-label="关闭智能体"
-        className="absolute inset-0 bg-ink/30 backdrop-blur-[1px]"
+        className="absolute inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity dark:bg-black/60"
         onClick={onClose}
       />
       <aside
         className={cn(
-          'relative flex h-full w-full max-w-[460px] flex-col border-l border-line bg-canvas shadow-2xl',
+          'relative flex h-full w-full max-w-[440px] flex-col border-l border-line bg-canvas shadow-2xl',
         )}
       >
-        <header className="space-y-3 border-b border-line bg-surface px-4 py-3">
+        <header className="space-y-3 border-b border-line bg-surface px-4 py-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="grid h-7 w-7 place-items-center rounded-control bg-primary text-primary-foreground">

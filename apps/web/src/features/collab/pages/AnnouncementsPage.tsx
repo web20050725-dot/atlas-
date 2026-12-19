@@ -12,7 +12,7 @@ import { queryKeys } from '@/lib/query';
 import { useSessionStore } from '@/stores/session';
 
 const inputClass =
-  'w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400';
+  'w-full rounded-md border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-slate-400';
 
 function formatTime(value: string | null | undefined): string {
   if (!value) return '—';

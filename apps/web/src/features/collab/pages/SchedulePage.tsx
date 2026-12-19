@@ -10,7 +10,7 @@ import { orgApi } from '@/features/org/api';
 import { queryKeys } from '@/lib/query';
 
 const inputClass =
-  'w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-slate-400';
+  'w-full rounded-md border border-line bg-surface px-3 py-1.5 text-sm outline-none focus:border-slate-400';
 
 type ViewMode = 'month' | 'week' | 'day';
 
@@ -230,7 +230,7 @@ export default function SchedulePage() {
                     <div
                       key={key}
                       className={`min-h-[92px] rounded-control border border-line p-1 ${
-                        key === todayKey ? 'border-slate-400 bg-slate-50' : isOutside ? 'bg-muted opacity-60' : 'bg-white'
+                        key === todayKey ? 'border-slate-400 bg-canvas' : isOutside ? 'bg-muted opacity-60' : 'bg-surface'
                       }`}
                     >
                       <p className="mb-1 text-right text-[11px] text-ink-3">{day.getDate()}</p>
@@ -241,7 +241,7 @@ export default function SchedulePage() {
                             type="button"
                             onClick={() => setSelectedId(item.scheduleId)}
                             className={`block w-full truncate rounded px-1 py-0.5 text-left text-[11px] ${
-                              item.completed ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-ink'
+                              item.completed ? 'bg-emerald-50 text-emerald-700' : 'bg-muted text-ink'
                             }`}
                             title={`${formatTime(item.occurrenceStart)} ${item.title}`}
                           >

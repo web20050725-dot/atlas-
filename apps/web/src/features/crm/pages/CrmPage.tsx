@@ -19,7 +19,7 @@ import { crmApi, type CrmRecordView } from '@/features/crm/api';
 import { queryKeys } from '@/lib/query';
 
 const inputClass =
-  'w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-slate-400';
+  'w-full rounded-md border border-line bg-surface px-3 py-1.5 text-sm outline-none focus:border-slate-400';
 
 const LEAD_STATUS_LABEL: Record<string, string> = {
   new: '新线索',
@@ -354,13 +354,13 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
                   开始查重
                 </Button>
                 {duplicateMutation.data && (
-                  <div className="space-y-1 text-xs text-slate-600">
+                  <div className="space-y-1 text-xs text-ink-2">
                     {duplicateMutation.data.count === 0 ? (
                       <p>未发现重复记录。</p>
                     ) : (
                       duplicateMutation.data.duplicates.map((item) => (
                         <p key={item.recordId}>
-                          <span className="font-medium text-slate-800">{item.title}</span>（{item.objectCode === 'crm_customer' ? '客户' : '线索'}，命中：{item.matchedFields.join('、') || '—'}）
+                          <span className="font-medium text-ink">{item.title}</span>（{item.objectCode === 'crm_customer' ? '客户' : '线索'}，命中：{item.matchedFields.join('、') || '—'}）
                         </p>
                       ))
                     )}
@@ -412,7 +412,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
             </CardHeader>
             <CardContent className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="text-xs uppercase text-slate-500">
+                <thead className="text-xs uppercase text-ink-3">
                   <tr className="border-b">
                     <th className="py-2 pr-4">编号</th>
                     <th className="py-2 pr-4">线索名称</th>
@@ -426,7 +426,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
                 <tbody>
                   {leads.map((lead) => (
                     <tr key={lead.id} className="border-b last:border-0">
-                      <td className="py-2 pr-4 text-xs text-slate-500">{lead.serialNo ?? '—'}</td>
+                      <td className="py-2 pr-4 text-xs text-ink-3">{lead.serialNo ?? '—'}</td>
                       <td className="py-2 pr-4 font-medium">{lead.title}</td>
                       <td className="py-2 pr-4">{text(lead.data, 'company_name') || '—'}</td>
                       <td className="py-2 pr-4">{text(lead.data, 'contact_name') || '—'}</td>
@@ -451,7 +451,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
                     </tr>
                   ))}
                   {leads.length === 0 && (
-                    <tr><td colSpan={7} className="py-6 text-center text-slate-400">暂无线索</td></tr>
+                    <tr><td colSpan={7} className="py-6 text-center text-ink-3">暂无线索</td></tr>
                   )}
                 </tbody>
               </table>
@@ -463,10 +463,10 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
       {tab === 'pool' && (
         <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-4">
-            <Card><CardContent className="py-4"><p className="text-xs text-slate-500">公海池客户</p><p className="mt-1 text-2xl font-semibold">{poolQuery.data?.items.length ?? summary?.pool.public ?? 0}</p></CardContent></Card>
-            <Card><CardContent className="py-4"><p className="text-xs text-slate-500">当前我的私海持有</p><p className="mt-1 text-2xl font-semibold">{poolQuery.data?.holdings ?? summary?.holdings ?? 0} / {poolQuery.data?.maxHold ?? summary?.maxHold ?? '—'}</p></CardContent></Card>
-            <Card><CardContent className="py-4"><p className="text-xs text-slate-500">自动回收规则</p><p className="mt-1 text-sm font-medium">{poolQuery.data?.recycleDays ?? summary?.settings.recycleDays ?? 30} 天未跟进自动回收</p></CardContent></Card>
-            <Card><CardContent className="py-4"><p className="text-xs text-slate-500">客户总数</p><p className="mt-1 text-2xl font-semibold">{customers.length}</p></CardContent></Card>
+            <Card><CardContent className="py-4"><p className="text-xs text-ink-3">公海池客户</p><p className="mt-1 text-2xl font-semibold">{poolQuery.data?.items.length ?? summary?.pool.public ?? 0}</p></CardContent></Card>
+            <Card><CardContent className="py-4"><p className="text-xs text-ink-3">当前我的私海持有</p><p className="mt-1 text-2xl font-semibold">{poolQuery.data?.holdings ?? summary?.holdings ?? 0} / {poolQuery.data?.maxHold ?? summary?.maxHold ?? '—'}</p></CardContent></Card>
+            <Card><CardContent className="py-4"><p className="text-xs text-ink-3">自动回收规则</p><p className="mt-1 text-sm font-medium">{poolQuery.data?.recycleDays ?? summary?.settings.recycleDays ?? 30} 天未跟进自动回收</p></CardContent></Card>
+            <Card><CardContent className="py-4"><p className="text-xs text-ink-3">客户总数</p><p className="mt-1 text-2xl font-semibold">{customers.length}</p></CardContent></Card>
           </div>
 
           <Card>
@@ -476,7 +476,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
             </CardHeader>
             <CardContent className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="text-xs uppercase text-slate-500">
+                <thead className="text-xs uppercase text-ink-3">
                   <tr className="border-b">
                     <th className="py-2 pr-4">客户</th>
                     <th className="py-2 pr-4">电话</th>
@@ -500,7 +500,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
                     </tr>
                   ))}
                   {(poolQuery.data?.items.length ?? 0) === 0 && (
-                    <tr><td colSpan={5} className="py-6 text-center text-slate-400">公海池暂无可领取客户</td></tr>
+                    <tr><td colSpan={5} className="py-6 text-center text-ink-3">公海池暂无可领取客户</td></tr>
                   )}
                 </tbody>
               </table>
@@ -514,7 +514,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
             </CardHeader>
             <CardContent className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="text-xs uppercase text-slate-500">
+                <thead className="text-xs uppercase text-ink-3">
                   <tr className="border-b">
                     <th className="py-2 pr-4">客户</th>
                     <th className="py-2 pr-4">编号</th>
@@ -526,7 +526,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
                   {privateCustomers.map((item) => (
                     <tr key={item.id} className="border-b last:border-0">
                       <td className="py-2 pr-4 font-medium">{item.title}</td>
-                      <td className="py-2 pr-4 text-xs text-slate-500">{item.serialNo ?? '—'}</td>
+                      <td className="py-2 pr-4 text-xs text-ink-3">{item.serialNo ?? '—'}</td>
                       <td className="py-2 pr-4">{formatTime(text(item.data, 'last_follow_at'))}</td>
                       <td className="py-2">
                         <Button size="sm" variant="outline" disabled={releaseMutation.isPending} onClick={() => releaseMutation.mutate(item.id)}>
@@ -536,7 +536,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
                     </tr>
                   ))}
                   {privateCustomers.length === 0 && (
-                    <tr><td colSpan={4} className="py-6 text-center text-slate-400">暂无可见私海客户</td></tr>
+                    <tr><td colSpan={4} className="py-6 text-center text-ink-3">暂无可见私海客户</td></tr>
                   )}
                 </tbody>
               </table>
@@ -554,11 +554,11 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
                     {log.fromUserName ? `（原负责人：${log.fromUserName}）` : ''}
                     {log.reason ? `：${log.reason}` : ''}
                   </span>
-                  <span className="text-xs text-slate-400">{formatTime(log.createdAt)}</span>
+                  <span className="text-xs text-ink-3">{formatTime(log.createdAt)}</span>
                 </div>
               ))}
               {(poolQuery.data?.recentLogs ?? summary?.recentLogs ?? []).length === 0 && (
-                <p className="text-slate-400">暂无流转记录</p>
+                <p className="text-ink-3">暂无流转记录</p>
               )}
             </CardContent>
           </Card>
@@ -591,8 +591,8 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
                 >
                   创建并提交审批
                 </Button>
-                <p className="text-xs text-slate-500">
-                  审批入口：<Link className="text-slate-900 underline" to="/flow/tasks">我的待办</Link>
+                <p className="text-xs text-ink-3">
+                  审批入口：<Link className="text-ink underline" to="/flow/tasks">我的待办</Link>
                 </p>
               </CardContent>
             </Card>
@@ -691,7 +691,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
             </CardHeader>
             <CardContent className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="text-xs uppercase text-slate-500">
+                <thead className="text-xs uppercase text-ink-3">
                   <tr className="border-b">
                     <th className="py-2 pr-4">合同</th>
                     <th className="py-2 pr-4">客户</th>
@@ -714,7 +714,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
                       <td className="py-2">{CONTRACT_STATUS_LABEL[text(item.data, 'contract_status')] ?? text(item.data, 'contract_status') ?? '—'}</td>
                     </tr>
                   ))}
-                  {contracts.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-slate-400">暂无合同</td></tr>}
+                  {contracts.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-ink-3">暂无合同</td></tr>}
                 </tbody>
               </table>
             </CardContent>
@@ -725,7 +725,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
               <CardHeader><CardTitle className="text-base">回款记录</CardTitle></CardHeader>
               <CardContent className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="text-xs uppercase text-slate-500">
+                  <thead className="text-xs uppercase text-ink-3">
                     <tr className="border-b"><th className="py-2 pr-4">说明</th><th className="py-2 pr-4">合同</th><th className="py-2 pr-4">金额</th><th className="py-2">确认状态</th></tr>
                   </thead>
                   <tbody>
@@ -737,7 +737,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
                         <td className="py-2">{text(item.data, 'status') === 'confirmed' ? '已确认' : '待确认'}</td>
                       </tr>
                     ))}
-                    {(paymentsQuery.data?.items.length ?? 0) === 0 && <tr><td colSpan={4} className="py-6 text-center text-slate-400">暂无回款</td></tr>}
+                    {(paymentsQuery.data?.items.length ?? 0) === 0 && <tr><td colSpan={4} className="py-6 text-center text-ink-3">暂无回款</td></tr>}
                   </tbody>
                 </table>
               </CardContent>
@@ -747,7 +747,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
               <CardHeader><CardTitle className="text-base">开票申请</CardTitle></CardHeader>
               <CardContent className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="text-xs uppercase text-slate-500">
+                  <thead className="text-xs uppercase text-ink-3">
                     <tr className="border-b"><th className="py-2 pr-4">抬头</th><th className="py-2 pr-4">合同</th><th className="py-2 pr-4">开票金额</th><th className="py-2">状态</th></tr>
                   </thead>
                   <tbody>
@@ -759,7 +759,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
                         <td className="py-2">{INVOICE_STATUS_LABEL[text(item.data, 'status')] ?? text(item.data, 'status') ?? '—'}</td>
                       </tr>
                     ))}
-                    {(invoicesQuery.data?.items.length ?? 0) === 0 && <tr><td colSpan={4} className="py-6 text-center text-slate-400">暂无开票申请</td></tr>}
+                    {(invoicesQuery.data?.items.length ?? 0) === 0 && <tr><td colSpan={4} className="py-6 text-center text-ink-3">暂无开票申请</td></tr>}
                   </tbody>
                 </table>
               </CardContent>
@@ -771,7 +771,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
       {tab === 'performance' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-ink-2">
               数据范围：
               {performance
                 ? performance.scope.unrestricted
@@ -793,10 +793,10 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
           )}
 
           <div className="grid gap-4 md:grid-cols-4">
-            <Card><CardContent className="py-4"><p className="text-xs text-slate-500">已审批合同数</p><p className="mt-1 text-2xl font-semibold">{performance?.summary.contractCount ?? 0}</p></CardContent></Card>
-            <Card><CardContent className="py-4"><p className="text-xs text-slate-500">合同总额</p><p className="mt-1 text-2xl font-semibold">{formatMoney(performance?.summary.contractAmount ?? 0)}</p></CardContent></Card>
-            <Card><CardContent className="py-4"><p className="text-xs text-slate-500">已回款额</p><p className="mt-1 text-2xl font-semibold text-emerald-700">{formatMoney(performance?.summary.paidAmount ?? 0)}</p></CardContent></Card>
-            <Card><CardContent className="py-4"><p className="text-xs text-slate-500">待回款余额</p><p className="mt-1 text-2xl font-semibold text-amber-700">{formatMoney(performance?.summary.unpaidAmount ?? 0)}</p></CardContent></Card>
+            <Card><CardContent className="py-4"><p className="text-xs text-ink-3">已审批合同数</p><p className="mt-1 text-2xl font-semibold">{performance?.summary.contractCount ?? 0}</p></CardContent></Card>
+            <Card><CardContent className="py-4"><p className="text-xs text-ink-3">合同总额</p><p className="mt-1 text-2xl font-semibold">{formatMoney(performance?.summary.contractAmount ?? 0)}</p></CardContent></Card>
+            <Card><CardContent className="py-4"><p className="text-xs text-ink-3">已回款额</p><p className="mt-1 text-2xl font-semibold text-emerald-700">{formatMoney(performance?.summary.paidAmount ?? 0)}</p></CardContent></Card>
+            <Card><CardContent className="py-4"><p className="text-xs text-ink-3">待回款余额</p><p className="mt-1 text-2xl font-semibold text-amber-700">{formatMoney(performance?.summary.unpaidAmount ?? 0)}</p></CardContent></Card>
           </div>
 
           <Card>
@@ -812,9 +812,9 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
                   <div key={stage.stage} className="space-y-1">
                     <div className="flex items-center justify-between text-sm">
                       <span className="font-medium">{stage.label}</span>
-                      <span className="text-slate-600">{stage.count} 个 / {formatMoney(stage.amount)}</span>
+                      <span className="text-ink-2">{stage.count} 个 / {formatMoney(stage.amount)}</span>
                     </div>
-                    <div className="h-2.5 w-full rounded-full bg-slate-100">
+                    <div className="h-2.5 w-full rounded-full bg-muted">
                       <div className="h-2.5 rounded-full bg-slate-700" style={{ width: `${width}%` }} />
                     </div>
                   </div>
@@ -828,7 +828,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
               <CardHeader><CardTitle className="text-base">部门业绩排行</CardTitle><CardDescription>按合同归属部门统计，金额与真实合同/回款一致。</CardDescription></CardHeader>
               <CardContent className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="text-xs uppercase text-slate-500">
+                  <thead className="text-xs uppercase text-ink-3">
                     <tr className="border-b"><th className="py-2 pr-4">部门</th><th className="py-2 pr-4">合同数</th><th className="py-2 pr-4">合同额</th><th className="py-2 pr-4">已回款</th><th className="py-2 pr-4">待回款</th><th className="py-2">回款率</th></tr>
                   </thead>
                   <tbody>
@@ -842,7 +842,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
                         <td className="py-2">{row.collectionRate}%</td>
                       </tr>
                     ))}
-                    {(performance?.deptRanking.length ?? 0) === 0 && <tr><td colSpan={6} className="py-6 text-center text-slate-400">暂无部门业绩</td></tr>}
+                    {(performance?.deptRanking.length ?? 0) === 0 && <tr><td colSpan={6} className="py-6 text-center text-ink-3">暂无部门业绩</td></tr>}
                   </tbody>
                 </table>
               </CardContent>
@@ -852,7 +852,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
               <CardHeader><CardTitle className="text-base">人员业绩排行</CardTitle><CardDescription>按合同负责人统计，支持销售经理查看本部门及下级人员。</CardDescription></CardHeader>
               <CardContent className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="text-xs uppercase text-slate-500">
+                  <thead className="text-xs uppercase text-ink-3">
                     <tr className="border-b"><th className="py-2 pr-4">人员</th><th className="py-2 pr-4">合同数</th><th className="py-2 pr-4">合同额</th><th className="py-2 pr-4">已回款</th><th className="py-2 pr-4">待回款</th><th className="py-2">回款率</th></tr>
                   </thead>
                   <tbody>
@@ -866,7 +866,7 @@ export default function CrmPage({ initialTab = 'leads' }: { initialTab?: TabKey 
                         <td className="py-2">{row.collectionRate}%</td>
                       </tr>
                     ))}
-                    {(performance?.userRanking.length ?? 0) === 0 && <tr><td colSpan={6} className="py-6 text-center text-slate-400">暂无人员业绩</td></tr>}
+                    {(performance?.userRanking.length ?? 0) === 0 && <tr><td colSpan={6} className="py-6 text-center text-ink-3">暂无人员业绩</td></tr>}
                   </tbody>
                 </table>
               </CardContent>

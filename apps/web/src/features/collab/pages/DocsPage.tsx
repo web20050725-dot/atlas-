@@ -13,7 +13,7 @@ import { queryKeys } from '@/lib/query';
 import { useSessionStore } from '@/stores/session';
 
 const inputClass =
-  'w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-slate-400';
+  'w-full rounded-md border border-line bg-surface px-3 py-1.5 text-sm outline-none focus:border-slate-400';
 
 function formatTime(value: string | null | undefined): string {
   if (!value) return '—';
@@ -252,7 +252,7 @@ export default function DocsPage() {
                             {folder.parentId ? '└ ' : ''}
                             {folder.name}
                           </span>
-                          <span className="ml-1 shrink-0 rounded bg-white px-1 text-[10px] text-ink-3">
+                          <span className="ml-1 shrink-0 rounded bg-surface px-1 text-[10px] text-ink-3">
                             {folder.access === 'write' ? '读写' : folder.access === 'read' ? '只读' : '无权限'}
                           </span>
                         </button>

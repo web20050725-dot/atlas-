@@ -15,7 +15,7 @@ import {
 import { queryKeys } from '@/lib/query';
 
 const inputClass =
-  'w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400';
+  'w-full rounded-md border border-line bg-surface px-3 py-2 text-sm outline-none focus:border-slate-400';
 
 function formatTime(value: string): string {
   const date = new Date(value);
@@ -156,7 +156,7 @@ export default function KbEvalPage() {
         <CardContent className="space-y-4">
           <div className="grid gap-4 md:grid-cols-3">
             <label className="space-y-1 text-sm">
-              <span className="text-slate-600">OCR 策略</span>
+              <span className="text-ink-2">OCR 策略</span>
               <select
                 className={inputClass}
                 value={settings.ocrPolicy}
@@ -173,7 +173,7 @@ export default function KbEvalPage() {
               </select>
             </label>
             <label className="space-y-1 text-sm">
-              <span className="text-slate-600">截图命中折减系数（0-1）</span>
+              <span className="text-ink-2">截图命中折减系数（0-1）</span>
               <input
                 type="number"
                 min={0}
@@ -190,7 +190,7 @@ export default function KbEvalPage() {
               />
             </label>
             <label className="space-y-1 text-sm">
-              <span className="text-slate-600">OCR 超时（毫秒）</span>
+              <span className="text-ink-2">OCR 超时（毫秒）</span>
               <input
                 type="number"
                 min={1000}
@@ -279,13 +279,13 @@ export default function KbEvalPage() {
               onChange={(event) => setDocIds(event.target.value)}
             />
             <div className="flex items-center gap-3">
-              <label className="flex items-center gap-2 text-sm text-slate-600">
+              <label className="flex items-center gap-2 text-sm text-ink-2">
                 topK
                 <input
                   type="number"
                   min={1}
                   max={20}
-                  className="w-24 rounded-md border border-slate-200 px-2 py-1.5 text-sm"
+                  className="w-24 rounded-md border border-line px-2 py-1.5 text-sm"
                   value={topK}
                   onChange={(event) => setTopK(Number(event.target.value))}
                 />
@@ -306,16 +306,16 @@ export default function KbEvalPage() {
           </div>
 
           {casesQuery.isLoading ? (
-            <p className="text-sm text-slate-500">用例加载中…</p>
+            <p className="text-sm text-ink-3">用例加载中…</p>
           ) : cases.length === 0 ? (
-            <p className="text-sm text-slate-500">暂无评测用例，先添加一条吧。</p>
+            <p className="text-sm text-ink-3">暂无评测用例，先添加一条吧。</p>
           ) : (
             <div className="divide-y rounded-md border border-slate-100">
               {cases.map((item) => (
                 <div key={item.id} className="flex items-start justify-between gap-3 px-3 py-2.5">
                   <div className="min-w-0 space-y-1 text-sm">
-                    <p className="font-medium text-slate-800">{item.question}</p>
-                    <p className="text-xs text-slate-500">
+                    <p className="font-medium text-ink">{item.question}</p>
+                    <p className="text-xs text-ink-3">
                       topK={item.topK}
                       {item.expectedKeywords.length > 0
                         ? ` · 关键词：${item.expectedKeywords.join('、')}`
@@ -348,17 +348,17 @@ export default function KbEvalPage() {
           </CardHeader>
           <CardContent className="space-y-2">
             {runsQuery.isLoading ? (
-              <p className="text-sm text-slate-500">加载中…</p>
+              <p className="text-sm text-ink-3">加载中…</p>
             ) : runs.length === 0 ? (
-              <p className="text-sm text-slate-500">暂无评测运行记录。</p>
+              <p className="text-sm text-ink-3">暂无评测运行记录。</p>
             ) : (
               runs.map((run: KbEvalRunSummary) => (
                 <button
                   key={run.id}
                   type="button"
                   onClick={() => openRun.mutate(run.id)}
-                  className={`w-full rounded-md border px-3 py-2 text-left text-sm transition hover:border-slate-300 ${
-                    activeRun?.id === run.id ? 'border-slate-400 bg-slate-50' : 'border-slate-100'
+                  className={`w-full rounded-md border px-3 py-2 text-left text-sm transition hover:border-line ${
+                    activeRun?.id === run.id ? 'border-slate-400 bg-canvas' : 'border-slate-100'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -374,7 +374,7 @@ export default function KbEvalPage() {
                       }
                     />
                   </div>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-ink-3">
                     {formatTime(run.createdAt)} · {run.totalCases} 条 · {(run.avgLatencyMs / 1000).toFixed(2)}s
                   </p>
                 </button>
@@ -397,13 +397,13 @@ export default function KbEvalPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             {!activeRun ? (
-              <p className="text-sm text-slate-500">暂无报告。</p>
+              <p className="text-sm text-ink-3">暂无报告。</p>
             ) : (
               <>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b text-left text-xs text-slate-500">
+                      <tr className="border-b text-left text-xs text-ink-3">
                         <th className="py-2 pr-3 font-medium">指标</th>
                         <th className="py-2 pr-3 font-medium">本次</th>
                         <th className="py-2 pr-3 font-medium">上次</th>
@@ -414,7 +414,7 @@ export default function KbEvalPage() {
                       <tr className="border-b">
                         <td className="py-2 pr-3">命中率 hitRate</td>
                         <td className="py-2 pr-3 font-medium">{percent(activeRun.report.metrics.hitRate)}</td>
-                        <td className="py-2 pr-3 text-slate-500">
+                        <td className="py-2 pr-3 text-ink-3">
                           {activeRun.comparison.previous ? percent(activeRun.comparison.previous.hitRate) : '—'}
                         </td>
                         <td className="py-2">{deltaText(activeRun.report.metrics.hitRate, activeRun.comparison.previous?.hitRate)}</td>
@@ -422,7 +422,7 @@ export default function KbEvalPage() {
                       <tr className="border-b">
                         <td className="py-2 pr-3">召回率 recall@K</td>
                         <td className="py-2 pr-3 font-medium">{percent(activeRun.report.metrics.recallAtK)}</td>
-                        <td className="py-2 pr-3 text-slate-500">
+                        <td className="py-2 pr-3 text-ink-3">
                           {activeRun.comparison.previous ? percent(activeRun.comparison.previous.recallAtK) : '—'}
                         </td>
                         <td className="py-2">{deltaText(activeRun.report.metrics.recallAtK, activeRun.comparison.previous?.recallAtK)}</td>
@@ -432,7 +432,7 @@ export default function KbEvalPage() {
                         <td className="py-2 pr-3 font-medium">
                           {percent(activeRun.report.metrics.citationComplianceRate)}
                         </td>
-                        <td className="py-2 pr-3 text-slate-500">
+                        <td className="py-2 pr-3 text-ink-3">
                           {activeRun.comparison.previous
                             ? percent(activeRun.comparison.previous.citationComplianceRate)
                             : '—'}
@@ -447,7 +447,7 @@ export default function KbEvalPage() {
                       <tr>
                         <td className="py-2 pr-3">平均延迟</td>
                         <td className="py-2 pr-3 font-medium">{activeRun.report.metrics.avgLatencyMs} ms</td>
-                        <td className="py-2 pr-3 text-slate-500">
+                        <td className="py-2 pr-3 text-ink-3">
                           {activeRun.comparison.previous ? `${activeRun.comparison.previous.avgLatencyMs} ms` : '—'}
                         </td>
                         <td className="py-2">
@@ -459,7 +459,7 @@ export default function KbEvalPage() {
                 </div>
 
                 <div className="space-y-2">
-                  <h3 className="text-sm font-medium text-slate-700">失败明细</h3>
+                  <h3 className="text-sm font-medium text-ink-2">失败明细</h3>
                   {activeRun.report.cases.filter((item) => !item.hit || !item.citationCompliant || item.error).length === 0 ? (
                     <p className="text-sm text-emerald-600">全部用例命中且引用合规。</p>
                   ) : (
@@ -468,8 +468,8 @@ export default function KbEvalPage() {
                         .filter((item) => !item.hit || !item.citationCompliant || item.error)
                         .map((item) => (
                           <div key={item.caseId} className="rounded-md border border-amber-200 bg-amber-50/60 px-3 py-2 text-sm">
-                            <p className="font-medium text-slate-800">{item.question}</p>
-                            <p className="mt-1 text-xs text-slate-600">
+                            <p className="font-medium text-ink">{item.question}</p>
+                            <p className="mt-1 text-xs text-ink-2">
                               {item.error
                                 ? `执行失败：${item.error}`
                                 : `命中=${item.hit ? '是' : '否'} · recall=${percent(item.recallAtK)} · 引用合规=${item.citationCompliant ? '是' : '否'}`}
@@ -483,7 +483,7 @@ export default function KbEvalPage() {
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b text-left text-xs text-slate-500">
+                      <tr className="border-b text-left text-xs text-ink-3">
                         <th className="py-2 pr-3 font-medium">用例</th>
                         <th className="py-2 pr-3 font-medium">命中</th>
                         <th className="py-2 pr-3 font-medium">Recall</th>

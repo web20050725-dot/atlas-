@@ -3,8 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#2F6BFF" />
+    <meta name="theme-color" content="#3370FF" />
     <title>Atlas · 企业一体化管理平台</title>
+    <script>
+      try {
+        if (localStorage.getItem('atlas.ui.theme') === 'dark') {
+          document.documentElement.classList.add('dark');
+        }
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

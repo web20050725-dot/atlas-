@@ -9,7 +9,7 @@ import { hrApi, type HrRecordView } from '@/features/hr/api';
 import { queryKeys } from '@/lib/query';
 
 const inputClass =
-  'w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-slate-400';
+  'w-full rounded-md border border-line bg-surface px-3 py-1.5 text-sm outline-none focus:border-slate-400';
 
 function text(data: Record<string, unknown>, key: string): string {
   const value = data[key];
@@ -313,7 +313,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
       />
 
       <Card>
-        <CardContent className="flex flex-wrap items-center gap-4 p-4 text-sm text-slate-600">
+        <CardContent className="flex flex-wrap items-center gap-4 p-4 text-sm text-ink-2">
           <span>
             插件状态：<strong className={enabled ? 'text-emerald-600' : 'text-amber-600'}>{enabled ? '已启用' : '未安装或未启用'}</strong>
           </span>
@@ -496,7 +496,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
               ) : (
                 <table className="w-full text-left text-sm">
                   <thead>
-                    <tr className="border-b text-xs text-slate-500">
+                    <tr className="border-b text-xs text-ink-3">
                       <th className="py-2 pr-3">员工</th>
                       <th className="py-2 pr-3">部门</th>
                       <th className="py-2 pr-3">应出勤</th>
@@ -512,7 +512,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
                   <tbody>
                     {monthlyItems.length === 0 ? (
                       <tr>
-                        <td colSpan={10} className="py-6 text-center text-slate-400">
+                        <td colSpan={10} className="py-6 text-center text-ink-3">
                           当前月份暂无考勤统计
                         </td>
                       </tr>
@@ -535,7 +535,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
                   </tbody>
                   {totals ? (
                     <tfoot>
-                      <tr className="border-t bg-slate-50 font-medium">
+                      <tr className="border-t bg-canvas font-medium">
                         <td className="py-2 pr-3" colSpan={2}>
                           合计
                         </td>
@@ -634,7 +634,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
                     <thead>
-                      <tr className="border-b text-xs text-slate-500">
+                      <tr className="border-b text-xs text-ink-3">
                         <th className="py-2 pr-3">员工</th>
                         <th className="py-2 pr-3">假期类型</th>
                         <th className="py-2 pr-3">年度</th>
@@ -647,7 +647,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
                     <tbody>
                       {balanceItems.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-5 text-center text-slate-400">
+                          <td colSpan={7} className="py-5 text-center text-ink-3">
                             暂无假期余额
                           </td>
                         </tr>
@@ -696,7 +696,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
             <CardContent className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b text-xs text-slate-500">
+                  <tr className="border-b text-xs text-ink-3">
                     <th className="py-2 pr-3">时间</th>
                     <th className="py-2 pr-3">员工</th>
                     <th className="py-2 pr-3">类型</th>
@@ -709,7 +709,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
                 <tbody>
                   {ledgerItems.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-5 text-center text-slate-400">
+                      <td colSpan={7} className="py-5 text-center text-ink-3">
                         暂无假期流水
                       </td>
                     </tr>
@@ -754,7 +754,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
                 </div>
                 <table className="w-full text-left text-sm">
                   <thead>
-                    <tr className="border-b text-xs text-slate-500">
+                    <tr className="border-b text-xs text-ink-3">
                       <th className="py-2 pr-3">计划</th>
                       <th className="py-2 pr-3">周期</th>
                       <th className="py-2 pr-3">状态</th>
@@ -764,7 +764,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
                   <tbody>
                     {plans.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="py-5 text-center text-slate-400">
+                        <td colSpan={4} className="py-5 text-center text-ink-3">
                           暂无考核计划，可在通用记录页创建
                         </td>
                       </tr>
@@ -814,16 +814,16 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
                 ) : distribution ? (
                   <>
                     <div className="grid grid-cols-3 gap-2 text-sm">
-                      <div className="rounded-md bg-slate-50 p-3">
-                        <div className="text-xs text-slate-500">归档考核单</div>
+                      <div className="rounded-md bg-canvas p-3">
+                        <div className="text-xs text-ink-3">归档考核单</div>
                         <div className="text-lg font-semibold">{distribution.total}</div>
                       </div>
-                      <div className="rounded-md bg-slate-50 p-3">
-                        <div className="text-xs text-slate-500">平均分</div>
+                      <div className="rounded-md bg-canvas p-3">
+                        <div className="text-xs text-ink-3">平均分</div>
                         <div className="text-lg font-semibold">{distribution.averageScore}</div>
                       </div>
-                      <div className="rounded-md bg-slate-50 p-3">
-                        <div className="text-xs text-slate-500">等级分布</div>
+                      <div className="rounded-md bg-canvas p-3">
+                        <div className="text-xs text-ink-3">等级分布</div>
                         <div className="text-sm font-medium">
                           {['A', 'B', 'C', 'D'].map((g) => `${g}:${distribution.grades[g] ?? 0}`).join(' / ')}
                         </div>
@@ -831,7 +831,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
                     </div>
                     <table className="w-full text-left text-sm">
                       <thead>
-                        <tr className="border-b text-xs text-slate-500">
+                        <tr className="border-b text-xs text-ink-3">
                           <th className="py-2 pr-3">部门</th>
                           <th className="py-2 pr-3">人数</th>
                           <th className="py-2 pr-3">平均分</th>
@@ -841,7 +841,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
                       <tbody>
                         {distribution.departments.length === 0 ? (
                           <tr>
-                            <td colSpan={4} className="py-4 text-center text-slate-400">
+                            <td colSpan={4} className="py-4 text-center text-ink-3">
                               暂无已归档考核单
                             </td>
                           </tr>
@@ -863,7 +863,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
                     </table>
                   </>
                 ) : (
-                  <p className="text-sm text-slate-400">加载中…</p>
+                  <p className="text-sm text-ink-3">加载中…</p>
                 )}
               </CardContent>
             </Card>
@@ -878,7 +878,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
             </CardHeader>
             <CardContent className="space-y-3 overflow-x-auto">
               {evalAction ? (
-                <div className="rounded-md border border-slate-200 bg-slate-50 p-3">
+                <div className="rounded-md border border-line bg-canvas p-3">
                   <div className="mb-2 text-sm font-medium">
                     {evalAction.type === 'self' && '提交员工自评'}
                     {evalAction.type === 'manager' && '提交主管终评'}
@@ -941,7 +941,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
               ) : null}
               <table className="w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b text-xs text-slate-500">
+                  <tr className="border-b text-xs text-ink-3">
                     <th className="py-2 pr-3">考核单</th>
                     <th className="py-2 pr-3">周期</th>
                     <th className="py-2 pr-3">状态</th>
@@ -956,7 +956,7 @@ export default function HrPage({ initialTab = 'attendance' }: { initialTab?: 'at
                 <tbody>
                   {evaluations.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-5 text-center text-slate-400">
+                      <td colSpan={9} className="py-5 text-center text-ink-3">
                         暂无考核单
                       </td>
                     </tr>

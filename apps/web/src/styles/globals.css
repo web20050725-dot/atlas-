@@ -3,25 +3,71 @@
 @tailwind utilities;
 
 :root {
-  --atlas-primary: #2f6bff;
+  color-scheme: light;
+  --atlas-primary-rgb: 51 112 255;
+  --atlas-primary-foreground-rgb: 255 255 255;
+  --atlas-canvas-rgb: 245 246 248;
+  --atlas-surface-rgb: 255 255 255;
+  --atlas-ink-rgb: 31 35 41;
+  --atlas-ink-2-rgb: 100 106 115;
+  --atlas-ink-3-rgb: 143 149 158;
+  --atlas-line-rgb: 229 230 235;
+  --atlas-muted-rgb: 242 243 245;
+  --atlas-success-rgb: 0 180 42;
+  --atlas-warning-rgb: 255 125 0;
+  --atlas-danger-rgb: 245 74 69;
+
+  --atlas-primary: #3370ff;
   --atlas-primary-foreground: #ffffff;
-  --atlas-canvas: #f5f7fb;
+  --atlas-canvas: #f5f6f8;
   --atlas-surface: #ffffff;
-  --atlas-ink: #111827;
-  --atlas-ink-2: #4b5563;
-  --atlas-ink-3: #9ca3af;
-  --atlas-line: #e5e7eb;
-  --atlas-muted: #f3f4f6;
-  --atlas-success: #16a34a;
-  --atlas-warning: #d97706;
-  --atlas-danger: #dc2626;
-  --atlas-radius-card: 14px;
-  --atlas-radius-control: 10px;
-  --atlas-shadow-card: 0 8px 24px rgba(17, 24, 39, 0.06);
+  --atlas-ink: #1f2329;
+  --atlas-ink-2: #646a73;
+  --atlas-ink-3: #8f959e;
+  --atlas-line: #e5e6eb;
+  --atlas-muted: #f2f3f5;
+  --atlas-success: #00b42a;
+  --atlas-warning: #ff7d00;
+  --atlas-danger: #f54a45;
+  --atlas-radius-card: 12px;
+  --atlas-radius-control: 8px;
+  --atlas-shadow-card: 0 1px 2px rgba(31, 35, 41, 0.04), 0 4px 16px rgba(31, 35, 41, 0.04);
+  --atlas-scrollbar: rgba(143, 149, 158, 0.35);
+}
+
+html.dark {
+  color-scheme: dark;
+  --atlas-primary-rgb: 78 131 253;
+  --atlas-primary-foreground-rgb: 255 255 255;
+  --atlas-canvas-rgb: 20 21 23;
+  --atlas-surface-rgb: 31 33 37;
+  --atlas-ink-rgb: 235 236 239;
+  --atlas-ink-2-rgb: 156 163 175;
+  --atlas-ink-3-rgb: 110 116 128;
+  --atlas-line-rgb: 46 49 56;
+  --atlas-muted-rgb: 40 43 48;
+  --atlas-success-rgb: 34 197 94;
+  --atlas-warning-rgb: 245 158 11;
+  --atlas-danger-rgb: 248 113 113;
+
+  --atlas-primary: #4e83fd;
+  --atlas-primary-foreground: #ffffff;
+  --atlas-canvas: #141517;
+  --atlas-surface: #1f2125;
+  --atlas-ink: #ebecef;
+  --atlas-ink-2: #9ca3af;
+  --atlas-ink-3: #6e7480;
+  --atlas-line: #2e3138;
+  --atlas-muted: #282b30;
+  --atlas-success: #22c55e;
+  --atlas-warning: #f59e0b;
+  --atlas-danger: #f87171;
+  --atlas-shadow-card: 0 2px 10px rgba(0, 0, 0, 0.32);
+  --atlas-scrollbar: rgba(156, 163, 175, 0.25);
 }
 
 * {
-  border-color: var(--atlas-line);
+  border-color: rgb(var(--atlas-line-rgb));
 }
 
 html,
@@ -31,21 +77,23 @@ body,
 }
 
 body {
-  @apply bg-canvas text-ink antialiased;
-  font-family: Inter, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  @apply bg-canvas text-ink antialiased transition-colors duration-150;
+  font-family:
+    'Plus Jakarta Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
 }
 
 .num {
   font-variant-numeric: tabular-nums;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #d1d5db;
+  background: var(--atlas-scrollbar);
   border-radius: 999px;
 }
 

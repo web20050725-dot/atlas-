@@ -46,7 +46,7 @@ export function FormDrawer({
       <button
         type="button"
         aria-label="关闭抽屉"
-        className="absolute inset-0 cursor-default bg-ink/30"
+        className="absolute inset-0 cursor-default bg-black/40 backdrop-blur-[2px] dark:bg-black/60"
         onClick={onClose}
       />
       <section

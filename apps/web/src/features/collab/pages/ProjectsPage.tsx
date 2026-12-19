@@ -10,7 +10,7 @@ import { orgApi } from '@/features/org/api';
 import { queryKeys } from '@/lib/query';
 
 const inputClass =
-  'w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-slate-400';
+  'w-full rounded-md border border-line bg-surface px-3 py-1.5 text-sm outline-none focus:border-slate-400';
 
 const COLUMNS: Array<{ status: CollabTask['status']; label: string }> = [
   { status: 'todo', label: '待处理' },
@@ -343,13 +343,13 @@ export default function ProjectsPage() {
                           onDragStart={() => setDraggingTaskId(task.id)}
                           onDragEnd={() => setDraggingTaskId(null)}
                           onClick={() => setSelectedTaskId(task.id)}
-                          className={`cursor-grab rounded-control border border-line bg-white p-2 ${
+                          className={`cursor-grab rounded-control border border-line bg-surface p-2 ${
                             selectedTaskId === task.id ? 'ring-2 ring-slate-400' : ''
                           }`}
                         >
                           <p className="text-sm font-medium text-ink">{task.title}</p>
                           <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
-                            <span className="rounded bg-slate-100 px-1.5 py-0.5">{PRIORITY_LABEL[task.priority] ?? task.priority}</span>
+                            <span className="rounded bg-muted px-1.5 py-0.5">{PRIORITY_LABEL[task.priority] ?? task.priority}</span>
                             {task.versionName && <span>{task.versionName}</span>}
                             {task.dueDate && <span>截止 {task.dueDate}</span>}
                           </div>
