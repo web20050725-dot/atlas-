@@ -19,7 +19,7 @@ export const designTokens = {
   },
   radius: {
     card: '20px',
-    control: '10px',
+    control: '8px',
   },
   shadow: {
     card: 'inset 0 1px 0 0 rgba(255, 255, 255, 0.92), 0 8px 28px -6px rgba(24, 25, 28, 0.05), 0 2px 8px -2px rgba(24, 25, 28, 0.03)',

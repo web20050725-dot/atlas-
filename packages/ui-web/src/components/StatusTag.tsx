@@ -4,11 +4,22 @@ import { cn } from '../lib/cn';
 export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 
 const toneClass: Record<StatusTone, string> = {
-  success: 'border border-success/20 bg-success/15 text-success',
-  warning: 'border border-warning/25 bg-warning/15 text-warning',
-  danger: 'border border-danger/25 bg-danger/15 text-danger',
-  info: 'border border-primary/25 bg-primary/15 text-primary',
-  neutral: 'border border-line bg-muted text-ink-2',
+  success:
+    'border-line bg-white/80 text-ink dark:border-success/25 dark:bg-success/15 dark:text-success',
+  warning:
+    'border-line bg-white/80 text-ink dark:border-warning/25 dark:bg-warning/15 dark:text-warning',
+  danger:
+    'border-danger/20 bg-danger/[0.06] text-danger dark:border-danger/25 dark:bg-danger/15 dark:text-danger',
+  info: 'border-line bg-white/80 text-ink dark:border-primary/25 dark:bg-primary/15 dark:text-primary',
+  neutral: 'border-line bg-muted/70 text-ink-2 dark:border-line dark:bg-muted dark:text-ink-2',
+};
+
+const dotClass: Record<StatusTone, string> = {
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-danger',
+  info: 'bg-ink dark:bg-primary',
+  neutral: 'bg-ink-3',
 };
 
 export interface StatusTagProps {
@@ -22,11 +33,12 @@ export function StatusTag({ label, tone = 'neutral', className }: StatusTagProps
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium leading-5',
+        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium leading-5',
         toneClass[tone],
         className,
       )}
     >
+      <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', dotClass[tone])} aria-hidden="true" />
       {label}
     </span>
   );

@@ -98,18 +98,18 @@ export function AgentDrawer({
       <button
         type="button"
         aria-label="关闭智能体"
-        className="absolute inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity dark:bg-black/60"
+        className="absolute inset-0 bg-[#18191C]/18 backdrop-blur-[3px] transition-opacity dark:bg-black/60 dark:backdrop-blur-[2px]"
         onClick={onClose}
       />
       <aside
         className={cn(
-          'relative flex h-full w-full max-w-[440px] flex-col border-l border-line bg-canvas shadow-2xl',
+          'atlas-frosted-drawer relative flex h-full w-full max-w-[440px] flex-col overflow-hidden rounded-l-[16px]',
         )}
       >
-        <header className="space-y-3 border-b border-line bg-surface px-4 py-3.5">
+        <header className="space-y-3 border-b border-line/80 bg-white/75 px-4 py-3.5 backdrop-blur-md dark:bg-surface dark:backdrop-blur-none">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <span className="grid h-7 w-7 place-items-center rounded-control bg-primary text-primary-foreground">
+              <span className="grid h-7 w-7 place-items-center rounded-[8px] bg-primary text-primary-foreground shadow-sm">
                 <Sparkles className="h-4 w-4" />
               </span>
               <div>
@@ -119,14 +119,14 @@ export function AgentDrawer({
                 </p>
               </div>
             </div>
-            <Button variant="ghost" size="sm" aria-label="关闭" onClick={onClose}>
+            <Button variant="ghost" size="sm" className="h-8 w-8 rounded-[8px] px-0" aria-label="关闭" onClick={onClose}>
               <X className="h-4 w-4" />
             </Button>
           </div>
           <div
             role="tablist"
             aria-label="切换智能体模式"
-            className="grid gap-1 rounded-control bg-muted p-1"
+            className="grid gap-1 rounded-[8px] border border-line/70 bg-muted/80 p-1"
             style={{ gridTemplateColumns: `repeat(${availableModes.length}, minmax(0, 1fr))` }}
           >
             {availableModes.map((item) => {
@@ -139,7 +139,7 @@ export function AgentDrawer({
                   aria-selected={active}
                   onClick={() => setManualMode(item.value)}
                   className={cn(
-                    'rounded-[8px] px-2 py-1.5 text-xs font-medium transition',
+                    'rounded-[6px] px-2 py-1.5 text-xs font-medium transition',
                     active ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink',
                   )}
                 >

@@ -10,6 +10,7 @@ export * from './components/EmptyState';
 export * from './components/ErrorState';
 export * from './components/PageHeader';
 export * from './components/FormDrawer';
+export * from './components/ConfirmDialog';
 export * from './components/ConditionBuilder';
 export * from './components/FormRenderer';
 export * from './components/FlowDesigner';

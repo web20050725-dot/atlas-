@@ -30,7 +30,7 @@
   --atlas-warning: #d97706;
   --atlas-danger: #dc2626;
   --atlas-radius-card: 20px;
-  --atlas-radius-control: 10px;
+  --atlas-radius-control: 8px;
   --atlas-shadow-card:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
     0 8px 28px -6px rgba(24, 25, 28, 0.05),
@@ -270,6 +270,43 @@ html:not(.dark) body {
 
   html.dark .atlas-btn-frosted:hover {
     background: rgb(var(--atlas-muted-rgb));
+  }
+
+  .atlas-frosted-drawer {
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(28px) saturate(100%);
+    -webkit-backdrop-filter: blur(28px) saturate(100%);
+    border-left: 1px solid rgba(24, 25, 28, 0.08);
+    box-shadow:
+      inset 1px 0 0 0 rgba(255, 255, 255, 0.9),
+      -12px 0 40px -12px rgba(24, 25, 28, 0.12);
+  }
+
+  html.dark .atlas-frosted-drawer {
+    background: rgb(var(--atlas-surface-rgb));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-left-color: rgb(var(--atlas-line-rgb));
+    box-shadow: -12px 0 36px rgba(0, 0, 0, 0.45);
+  }
+
+  .atlas-frosted-modal {
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(28px) saturate(100%);
+    -webkit-backdrop-filter: blur(28px) saturate(100%);
+    border: 1px solid rgba(24, 25, 28, 0.08);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.95),
+      0 24px 60px -12px rgba(24, 25, 28, 0.16),
+      0 4px 16px -4px rgba(24, 25, 28, 0.06);
+  }
+
+  html.dark .atlas-frosted-modal {
+    background: rgb(var(--atlas-surface-rgb));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-color: rgb(var(--atlas-line-rgb));
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
   }
 }
 

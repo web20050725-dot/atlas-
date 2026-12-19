@@ -144,17 +144,17 @@ export default function ApplyPage() {
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-1.5">
+        <div className="inline-flex flex-wrap gap-1 rounded-[8px] border border-line/80 bg-white/55 p-1 dark:bg-muted">
           {groups.map((group) => (
             <button
               key={group}
               type="button"
               onClick={() => setActiveGroup(group)}
               className={cn(
-                'rounded-full border px-3 py-1 text-xs font-medium transition',
+                'rounded-[6px] px-3 py-1 text-xs font-medium transition-all',
                 activeGroup === group
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-line bg-surface text-ink-2 hover:border-primary/40 hover:text-ink',
+                  ? 'bg-surface font-semibold text-ink shadow-sm'
+                  : 'text-ink-2 hover:text-ink',
               )}
             >
               {group}
@@ -201,14 +201,14 @@ export default function ApplyPage() {
                 onClick={() => openObject(item)}
                 className="group text-left"
               >
-                <Card className="h-full transition hover:border-primary/50">
+                <Card className="h-full transition-all hover:border-primary/25 hover:bg-white/85 dark:hover:border-primary/40 dark:hover:bg-surface">
                   <CardHeader className="flex-row items-start justify-between space-y-0">
                     <div className="flex items-start gap-3">
-                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-control bg-primary/10 text-primary">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[8px] border border-white/80 bg-primary/[0.06] text-ink transition-colors group-hover:bg-primary group-hover:text-primary-foreground dark:border-line dark:bg-primary/15 dark:text-primary dark:group-hover:bg-primary dark:group-hover:text-white">
                         <Icon className="h-5 w-5" />
                       </span>
                       <div>
-                        <CardTitle className="text-base group-hover:text-primary">
+                        <CardTitle className="text-[15px]">
                           {item.name}
                         </CardTitle>
                         <CardDescription className="mt-0.5 text-xs">
@@ -216,7 +216,7 @@ export default function ApplyPage() {
                         </CardDescription>
                       </div>
                     </div>
-                    <ArrowRight className="h-4 w-4 text-ink-3 transition group-hover:translate-x-0.5 group-hover:text-primary" />
+                    <ArrowRight className="h-4 w-4 text-ink-3 transition group-hover:translate-x-0.5 group-hover:text-ink dark:group-hover:text-primary" />
                   </CardHeader>
                   <CardContent>
                     <p className="text-xs leading-5 text-ink-2">
@@ -237,28 +237,31 @@ export default function ApplyPage() {
         width="lg"
         onClose={closeDrawer}
         footer={
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button variant="outline" onClick={closeDrawer} disabled={submitMutation.isPending}>
-              取消
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={!detailQuery.data || submitMutation.isPending}
-              onClick={() => submitMutation.mutate(false)}
-            >
-              保存草稿
-            </Button>
-            <Button
-              disabled={!detailQuery.data || submitMutation.isPending}
-              onClick={() => submitMutation.mutate(true)}
-            >
-              {submitMutation.isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Send className="h-4 w-4" />
-              )}
-              {submitMutation.isPending ? '正在提交…' : '提交审批'}
-            </Button>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-ink-3">带 * 为必填项，提交后自动流转</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="ghost" onClick={closeDrawer} disabled={submitMutation.isPending}>
+                取消
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!detailQuery.data || submitMutation.isPending}
+                onClick={() => submitMutation.mutate(false)}
+              >
+                保存草稿
+              </Button>
+              <Button
+                disabled={!detailQuery.data || submitMutation.isPending}
+                onClick={() => submitMutation.mutate(true)}
+              >
+                {submitMutation.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
+                {submitMutation.isPending ? '正在提交…' : '提交审批'}
+              </Button>
+            </div>
           </div>
         }
       >
@@ -267,7 +270,7 @@ export default function ApplyPage() {
             <Loader2 className="h-4 w-4 animate-spin" /> 正在加载表单…
           </div>
         ) : detailQuery.isError || !detailQuery.data ? (
-          <div className="rounded-control border border-line px-4 py-3 text-sm text-danger">
+          <div className="rounded-[8px] border border-line px-4 py-3 text-sm text-danger">
             表单加载失败，请稍后重试或联系管理员。
           </div>
         ) : (
@@ -275,6 +278,7 @@ export default function ApplyPage() {
             schema={detailQuery.data.schema}
             value={formValue}
             subtableValue={subtables}
+            hideSubmit
             onChange={(nextData, nextSubtables) => {
               setFormValue(nextData);
               setSubtables(nextSubtables);

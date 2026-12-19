@@ -40,14 +40,14 @@ export function QuickHelpDrawer({
       <button
         type="button"
         aria-label="关闭帮助"
-        className="absolute inset-0 bg-ink/30 backdrop-blur-[1px]"
+        className="absolute inset-0 bg-[#18191C]/18 backdrop-blur-[3px] dark:bg-black/60 dark:backdrop-blur-[2px]"
         onClick={onClose}
       />
-      <aside className="relative flex h-full w-full max-w-[440px] flex-col border-l border-line bg-surface shadow-2xl">
-        <header className="space-y-3 border-b border-line px-5 py-4">
+      <aside className="atlas-frosted-drawer relative flex h-full w-full max-w-[440px] flex-col overflow-hidden rounded-l-[16px]">
+        <header className="space-y-3 border-b border-line/80 bg-white/75 px-5 py-4 backdrop-blur-md dark:bg-surface dark:backdrop-blur-none">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="grid h-7 w-7 place-items-center rounded-control bg-primary/10 text-primary">
+              <span className="grid h-7 w-7 place-items-center rounded-[8px] bg-primary/[0.08] text-ink dark:bg-primary/15 dark:text-primary">
                 <BookOpen className="h-4 w-4" />
               </span>
               <div>
@@ -55,13 +55,13 @@ export function QuickHelpDrawer({
                 <p className="text-[11px] text-ink-3">不讲技术术语，3 分钟看懂怎么用</p>
               </div>
             </div>
-            <Button variant="ghost" size="sm" aria-label="关闭帮助" onClick={onClose}>
+            <Button variant="ghost" size="sm" className="h-8 w-8 rounded-[8px] px-0" aria-label="关闭帮助" onClick={onClose}>
               <X className="h-4 w-4" />
             </Button>
           </div>
           <div
             role="tablist"
-            className="grid gap-1 rounded-control bg-muted p-1"
+            className="grid gap-1 rounded-[8px] border border-line/70 bg-muted/80 p-1"
             style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
           >
             {tabs.map((item) => {
@@ -75,7 +75,7 @@ export function QuickHelpDrawer({
                   aria-selected={active}
                   onClick={() => setTab(item.key)}
                   className={cn(
-                    'flex items-center justify-center gap-1.5 rounded-[8px] px-2 py-1.5 text-xs font-medium transition',
+                    'flex items-center justify-center gap-1.5 rounded-[6px] px-2 py-1.5 text-xs font-medium transition',
                     active ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink',
                   )}
                 >
@@ -87,10 +87,10 @@ export function QuickHelpDrawer({
           </div>
         </header>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-5 text-sm leading-6 text-ink-2">
+        <div className="flex-1 space-y-3.5 overflow-y-auto bg-canvas/35 p-5 text-sm leading-6 text-ink-2 dark:bg-transparent">
           {activeTab === 'admin' && (
             <>
-              <div className="rounded-control border border-line bg-canvas p-4">
+              <div className="rounded-[12px] border border-line/80 bg-white/80 p-4 dark:bg-surface">
                 <p className="font-semibold text-ink">1. 用 3 个问题自动搭好公司</p>
                 <p className="mt-1 text-xs">
                   进入「配置对话」，告诉助手公司行业、主要部门/车间和最想先管好的事，系统会自动生成部门和常用单据，确认发布才生效。
@@ -99,7 +99,7 @@ export function QuickHelpDrawer({
                   去配置对话
                 </Button>
               </div>
-              <div className="rounded-control border border-line bg-canvas p-4">
+              <div className="rounded-[12px] border border-line/80 bg-white/80 p-4 dark:bg-surface">
                 <p className="font-semibold text-ink">2. 开启行业功能包并添加同事</p>
                 <p className="mt-1 text-xs">
                   在「模板中心」按需开启财务报销、工厂报工、库存、CRM 或考勤模块；在「人员与任职」中批量导入员工或邀请注册。
@@ -113,7 +113,7 @@ export function QuickHelpDrawer({
                   </Button>
                 </div>
               </div>
-              <div className="rounded-control border border-line bg-canvas p-4">
+              <div className="rounded-[12px] border border-line/80 bg-white/80 p-4 dark:bg-surface">
                 <p className="font-semibold text-ink">3. 改错了随时一键撤回</p>
                 <p className="mt-1 text-xs">
                   所有流程、表单和权限调整都会保留历史版本。在「配置对话」直接说「改回上一版」，或在「配置版本」点击「一键撤回」即可恢复。
@@ -132,7 +132,7 @@ export function QuickHelpDrawer({
 
           {activeTab === 'employee' && (
             <>
-              <div className="rounded-control border border-line bg-canvas p-4">
+              <div className="rounded-[12px] border border-line/80 bg-white/80 p-4 dark:bg-surface">
                 <p className="font-semibold text-ink">1. 怎么提交报销、请假或采购？</p>
                 <p className="mt-1 text-xs">
                   点击左侧「发起申请」，选好单据类型填完点「提交审批」即可；也可以点右上角「智能体 ⌘K」，直接说「打车钱 86 帮我报了」生成草稿后确认提交。
@@ -141,7 +141,7 @@ export function QuickHelpDrawer({
                   去发起申请
                 </Button>
               </div>
-              <div className="rounded-control border border-line bg-canvas p-4">
+              <div className="rounded-[12px] border border-line/80 bg-white/80 p-4 dark:bg-surface">
                 <p className="font-semibold text-ink">2. 怎么看审批到哪一步了？</p>
                 <p className="mt-1 text-xs">
                   点击左侧「我的申请」，可以看到每一张单据当前停在哪个审批节点；审批中的单据支持一键撤回。
@@ -155,7 +155,7 @@ export function QuickHelpDrawer({
                   查看我的申请
                 </Button>
               </div>
-              <div className="rounded-control border border-line bg-canvas p-4">
+              <div className="rounded-[12px] border border-line/80 bg-white/80 p-4 dark:bg-surface">
                 <p className="font-semibold text-ink">3. 怎么审批同事发来的单据？</p>
                 <p className="mt-1 text-xs">
                   点击左侧「我的待办」查看所有待你审批的任务；绑定微信后也能在手机上直接查看详情并审批。
@@ -177,7 +177,7 @@ export function QuickHelpDrawer({
               <p className="text-xs text-ink-3">
                 用日常大白话就能和智能体沟通；所有提交、审批和改配置都会先出确认卡片，你点头后才会生效。
               </p>
-              <div className="space-y-2 rounded-control border border-line bg-canvas p-4 text-xs">
+              <div className="space-y-2 rounded-[12px] border border-line/80 bg-white/80 p-4 text-xs dark:bg-surface">
                 <p className="font-semibold text-ink">日常办事（办事助手）</p>
                 <ul className="list-disc space-y-1 pl-4">
                   <li>打车钱 86 帮我报了</li>
@@ -198,7 +198,7 @@ export function QuickHelpDrawer({
                   打开办事助手试试
                 </Button>
               </div>
-              <div className="space-y-2 rounded-control border border-line bg-canvas p-4 text-xs">
+              <div className="space-y-2 rounded-[12px] border border-line/80 bg-white/80 p-4 text-xs dark:bg-surface">
                 <p className="font-semibold text-ink">查公司制度（制度问答）</p>
                 <ul className="list-disc space-y-1 pl-4">
                   <li>出差住酒店一晚最多能报多少？</li>
@@ -217,7 +217,7 @@ export function QuickHelpDrawer({
                 </Button>
               </div>
               {isConfigAdmin && (
-                <div className="space-y-2 rounded-control border border-line bg-canvas p-4 text-xs">
+                <div className="space-y-2 rounded-[12px] border border-line/80 bg-white/80 p-4 text-xs dark:bg-surface">
                   <p className="font-semibold text-ink">改流程与表单（配置助手）</p>
                   <ul className="list-disc space-y-1 pl-4">
                     <li>以后买东西少于五千就别找老板批了</li>

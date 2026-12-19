@@ -22,6 +22,7 @@ export interface FormRendererProps {
   onChange?: (data: FormData, subtables: SubtableData) => void;
   onSubmit?: (data: FormData, subtables: SubtableData) => void;
   submitLabel?: string;
+  hideSubmit?: boolean;
   disabled?: boolean;
   isSubmitting?: boolean;
   className?: string;
@@ -73,13 +74,13 @@ function FieldLabel({
   computed: boolean;
 }) {
   return (
-    <div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-ink-2">
+    <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-ink-2">
       <label htmlFor={htmlFor}>{field.name}</label>
       {required ? <span className="text-danger">*</span> : null}
       {computed ? (
-        <span className="inline-flex items-center gap-0.5 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-normal text-ink-3">
+        <span className="inline-flex items-center gap-0.5 rounded-[6px] border border-line/80 bg-muted/80 px-1.5 py-0.5 text-[10.5px] font-normal text-ink-3">
           <Calculator aria-hidden="true" className="h-3 w-3" />
-          自动
+          自动计算
         </span>
       ) : null}
     </div>
@@ -107,9 +108,9 @@ function FieldControl({
 }) {
   const readOnly = disabled || fieldState?.readonly === true;
   const base = cn(
-    'w-full rounded-control border bg-surface px-3 text-sm text-ink outline-none placeholder:text-ink-3 focus:border-primary disabled:cursor-not-allowed disabled:bg-muted',
-    compact ? 'h-8 text-xs' : 'h-10',
-    invalid ? 'border-danger' : 'border-line',
+    'w-full rounded-[8px] border bg-white/85 px-3 text-[13.5px] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] outline-none transition-all placeholder:text-ink-3 focus:border-primary/40 focus:bg-white focus:ring-2 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-muted/70 disabled:text-ink-2 disabled:shadow-none dark:bg-surface dark:shadow-none dark:focus:border-primary dark:focus:bg-surface dark:focus:ring-primary/20 dark:disabled:bg-muted',
+    compact ? 'h-8 px-2.5 text-xs' : 'h-9',
+    invalid ? 'border-danger focus:border-danger focus:ring-danger/15' : 'border-line',
   );
   const common = {
     id,
@@ -123,7 +124,8 @@ function FieldControl({
       return (
         <textarea
           {...common}
-          rows={compact ? 2 : 4}
+          className={cn(base, 'h-auto py-2 leading-relaxed')}
+          rows={compact ? 2 : 3}
           value={displayValue(value)}
           placeholder={field.placeholder}
           onChange={(event) => onChange(event.target.value)}
@@ -135,6 +137,7 @@ function FieldControl({
       return (
         <input
           {...common}
+          className={cn(base, 'num')}
           type="number"
           value={displayValue(value)}
           placeholder={field.placeholder}
@@ -148,6 +151,7 @@ function FieldControl({
       return (
         <input
           {...common}
+          className={cn(base, 'num')}
           type="date"
           value={displayValue(value)}
           onChange={(event) => onChange(event.target.value || undefined)}
@@ -157,6 +161,7 @@ function FieldControl({
       return (
         <input
           {...common}
+          className={cn(base, 'num')}
           type="datetime-local"
           value={displayValue(value)}
           onChange={(event) => onChange(event.target.value || undefined)}
@@ -185,6 +190,7 @@ function FieldControl({
       return (
         <select
           {...common}
+          className={cn(base, 'h-auto min-h-24 py-1.5')}
           multiple
           value={selected}
           onChange={(event) =>
@@ -201,7 +207,7 @@ function FieldControl({
     }
     case 'boolean':
       return (
-        <label className="inline-flex h-10 items-center gap-2 text-sm text-ink">
+        <label className="inline-flex h-9 items-center gap-2 text-sm text-ink">
           <input
             id={id}
             type="checkbox"
@@ -209,7 +215,7 @@ function FieldControl({
             disabled={readOnly}
             aria-invalid={invalid}
             onChange={(event) => onChange(event.target.checked)}
-            className="h-4 w-4 rounded border-line text-primary"
+            className="h-4 w-4 rounded-[4px] border-line accent-primary"
           />
           <span>{field.placeholder ?? '是'}</span>
         </label>
@@ -221,9 +227,12 @@ function FieldControl({
         <div
           id={id}
           aria-readonly="true"
-          className={cn(base, 'flex items-center bg-muted text-ink-2')}
+          className={cn(
+            base,
+            'num flex items-center justify-between bg-muted/70 font-medium text-ink shadow-none dark:bg-muted',
+          )}
         >
-          {displayValue(value) || '—'}
+          <span>{displayValue(value) || '—'}</span>
         </div>
       );
     case 'image':
@@ -268,6 +277,7 @@ export function FormRenderer({
   onChange,
   onSubmit,
   submitLabel = '保存',
+  hideSubmit = false,
   disabled = false,
   isSubmitting = false,
   className,
@@ -332,7 +342,7 @@ export function FormRenderer({
   const groups = schema.layout?.groups ?? [
     {
       id: 'default',
-      title: '',
+      title: '基础信息',
       columns: 2 as const,
       items: schema.fields.map((field) => field.code),
     },
@@ -369,12 +379,14 @@ export function FormRenderer({
           !compact && field.type === 'textarea' ? 'md:col-span-2' : undefined,
         )}
       >
-        <FieldLabel
-          field={field}
-          required={effectiveState?.required === true}
-          htmlFor={id}
-          computed={effectiveState?.readonly === true}
-        />
+        {!compact ? (
+          <FieldLabel
+            field={field}
+            required={effectiveState?.required === true}
+            htmlFor={id}
+            computed={effectiveState?.readonly === true}
+          />
+        ) : null}
         <FieldControl
           id={id}
           field={field}
@@ -393,7 +405,9 @@ export function FormRenderer({
               : setField(field.code, next)
           }
         />
-        {field.helpText ? <p className="mt-1 text-[11px] text-ink-3">{field.helpText}</p> : null}
+        {field.helpText && !compact ? (
+          <p className="mt-1 text-[11px] text-ink-3">{field.helpText}</p>
+        ) : null}
         {error ? (
           <p role="alert" className="mt-1 text-[11px] text-danger">
             {error}
@@ -405,14 +419,14 @@ export function FormRenderer({
 
   return (
     <form
-      className={cn('space-y-5', className)}
+      className={cn('space-y-4', className)}
       onSubmit={(event) => {
         event.preventDefault();
         submit();
       }}
     >
       {state.warnings.length > 0 ? (
-        <div className="rounded-control border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
+        <div className="rounded-[8px] border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
           {state.warnings[0]?.message}
         </div>
       ) : null}
@@ -423,8 +437,16 @@ export function FormRenderer({
           .filter((field): field is FieldDefinition => Boolean(field));
         if (fields.length === 0) return null;
         return (
-          <section key={group.id} className="space-y-3">
-            {group.title ? <h2 className="text-sm font-semibold text-ink">{group.title}</h2> : null}
+          <section
+            key={group.id}
+            className="space-y-3.5 rounded-[12px] border border-line/80 bg-white/75 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] dark:bg-surface/80 dark:shadow-none"
+          >
+            {group.title ? (
+              <h2 className="flex items-center gap-2 text-[13px] font-semibold tracking-tight text-ink">
+                <span className="h-1.5 w-1.5 rounded-full bg-ink dark:bg-primary" aria-hidden="true" />
+                {group.title}
+              </h2>
+            ) : null}
             <div className={cn('grid gap-4', gridClass(group.columns))}>
               {fields.map((field) => renderField(field))}
             </div>
@@ -433,8 +455,11 @@ export function FormRenderer({
       })}
 
       {extraFields.length > 0 ? (
-        <section className="space-y-3">
-          <h2 className="text-sm font-semibold text-ink">其他字段</h2>
+        <section className="space-y-3.5 rounded-[12px] border border-line/80 bg-white/75 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] dark:bg-surface/80 dark:shadow-none">
+          <h2 className="flex items-center gap-2 text-[13px] font-semibold tracking-tight text-ink">
+            <span className="h-1.5 w-1.5 rounded-full bg-ink-2 dark:bg-primary" aria-hidden="true" />
+            其他字段
+          </h2>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {extraFields.map((field) => renderField(field))}
           </div>
@@ -445,58 +470,59 @@ export function FormRenderer({
         const rows = state.subtables[subtable.code] ?? [];
         const countError = errorFor(errors, subtable.code, subtable.code);
         return (
-          <section key={subtable.code} className="space-y-2">
+          <section
+            key={subtable.code}
+            className="space-y-3 rounded-[12px] border border-line/80 bg-white/75 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] dark:bg-surface/80 dark:shadow-none"
+          >
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-ink">{subtable.name}</h2>
-              <button
-                type="button"
-                disabled={
-                  disabled || (subtable.maxRows !== undefined && rows.length >= subtable.maxRows)
-                }
-                onClick={() => addSubtableRow(subtable.code)}
-                className="inline-flex items-center gap-1 rounded-control border border-line px-2.5 py-1.5 text-xs text-ink-2 hover:bg-muted disabled:opacity-40"
-              >
-                <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                添加行
-              </button>
+              <h2 className="flex items-center gap-2 text-[13px] font-semibold tracking-tight text-ink">
+                <span className="h-1.5 w-1.5 rounded-full bg-ink dark:bg-primary" aria-hidden="true" />
+                {subtable.name}
+              </h2>
+              <span className="num text-[11.5px] text-ink-3">共 {rows.length} 项</span>
             </div>
             {rows.length === 0 ? (
-              <EmptyState title="暂无明细" description="点击「添加行」录入子表数据。" />
+              <EmptyState
+                title="暂无明细"
+                description="点击下方「添加一行明细」录入子表数据。"
+                className="min-h-28 rounded-[8px] py-6"
+              />
             ) : (
-              <div className="overflow-x-auto rounded-card border border-line">
+              <div className="overflow-x-auto">
                 <table className="w-full min-w-max border-collapse text-sm">
-                  <thead className="bg-muted/60">
-                    <tr>
-                      <th className="w-12 px-3 py-2 text-left text-xs text-ink-3">#</th>
+                  <thead>
+                    <tr className="border-b border-line text-[11.5px] font-medium text-ink-3">
+                      <th className="w-10 pb-2 pr-2 text-left font-medium">#</th>
                       {subtable.fields.map((field) => (
                         <th
                           key={field.code}
-                          className="min-w-36 px-3 py-2 text-left text-xs text-ink-2"
+                          className="min-w-32 pb-2 pr-2 text-left font-medium"
                         >
                           {field.name}
+                          {field.required ? <span className="ml-0.5 text-danger">*</span> : null}
                         </th>
                       ))}
-                      <th className="w-12 px-3 py-2" />
+                      <th className="w-10 pb-2 text-right font-medium">操作</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="divide-y divide-line/60">
                     {rows.map((row, rowIndex) => (
-                      <tr key={`${subtable.code}-${rowIndex}`} className="border-t border-line">
-                        <td className="px-3 py-2 text-xs text-ink-3 num">{rowIndex + 1}</td>
+                      <tr key={`${subtable.code}-${rowIndex}`}>
+                        <td className="num py-2.5 pr-2 text-xs text-ink-3">{rowIndex + 1}</td>
                         {subtable.fields.map((field) => (
-                          <td key={field.code} className="px-3 py-2">
+                          <td key={field.code} className="py-2.5 pr-2">
                             {renderField(field, true, subtable.code, rowIndex, row)}
                           </td>
                         ))}
-                        <td className="px-3 py-2">
+                        <td className="py-2.5 text-right">
                           <button
                             type="button"
                             aria-label={`删除第 ${rowIndex + 1} 行`}
                             disabled={disabled}
                             onClick={() => removeSubtableRow(subtable.code, rowIndex)}
-                            className="rounded-control p-1 text-ink-3 hover:bg-muted hover:text-danger"
+                            className="inline-grid h-7 w-7 place-items-center rounded-[6px] text-ink-3 transition-colors hover:bg-danger/10 hover:text-danger"
                           >
-                            <Trash2 aria-hidden="true" className="h-4 w-4" />
+                            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
                           </button>
                         </td>
                       </tr>
@@ -505,6 +531,19 @@ export function FormRenderer({
                 </table>
               </div>
             )}
+            <div className="flex items-center justify-between pt-1">
+              <button
+                type="button"
+                disabled={
+                  disabled || (subtable.maxRows !== undefined && rows.length >= subtable.maxRows)
+                }
+                onClick={() => addSubtableRow(subtable.code)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-dashed border-line bg-white/60 px-3 text-xs font-medium text-ink-2 transition-colors hover:border-primary/40 hover:bg-white hover:text-ink disabled:opacity-40 dark:bg-transparent dark:hover:bg-muted"
+              >
+                <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                添加行
+              </button>
+            </div>
             {countError ? (
               <p role="alert" className="text-xs text-danger">
                 {countError}
@@ -514,15 +553,17 @@ export function FormRenderer({
         );
       })}
 
-      <div className="flex items-center justify-end gap-2 border-t border-line pt-4">
-        <button
-          type="submit"
-          disabled={disabled || isSubmitting}
-          className="inline-flex h-10 items-center justify-center rounded-control bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-        >
-          {isSubmitting ? '提交中…' : submitLabel}
-        </button>
-      </div>
+      {!hideSubmit ? (
+        <div className="flex items-center justify-end gap-2 border-t border-line/80 pt-4">
+          <button
+            type="submit"
+            disabled={disabled || isSubmitting}
+            className="inline-flex h-9 items-center justify-center rounded-[8px] bg-primary px-4 text-[13px] font-medium text-primary-foreground shadow-sm transition-all hover:opacity-90 disabled:opacity-50"
+          >
+            {isSubmitting ? '提交中…' : submitLabel}
+          </button>
+        </div>
+      ) : null}
     </form>
   );
 }
