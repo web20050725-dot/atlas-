@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CheckCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { queryKeys } from '@/lib/query';
 import { notificationsApi, type NotificationCategory, type NotificationItem } from '../api';
@@ -18,6 +19,24 @@ function notificationBody(item: NotificationItem): string {
   return typeof body === 'string' ? body : '';
 }
 
+function notificationTargetPath(item: NotificationItem): string | null {
+  const rawLink = typeof item.card?.link === 'string' ? item.card.link : '';
+  if (rawLink.startsWith('/')) return rawLink;
+  switch (item.category) {
+    case 'todo':
+    case 'flow':
+      return '/flow/tasks';
+    case 'record':
+      return '/workspace/applications';
+    case 'guide':
+      return '/studio/chat';
+    case 'system':
+      return '/system/ops';
+    default:
+      return null;
+  }
+}
+
 function formatTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
@@ -32,6 +51,7 @@ function formatTime(value: string): string {
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const unread = useQuery({
     queryKey: queryKeys.notifications.unread,
@@ -62,8 +82,15 @@ export function NotificationBell() {
     const onPointerDown = (event: PointerEvent) => {
       if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
     window.addEventListener('pointerdown', onPointerDown);
-    return () => window.removeEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [open]);
 
   const count = unread.data?.unread ?? 0;
@@ -74,7 +101,7 @@ export function NotificationBell() {
       <Button
         variant="ghost"
         size="sm"
-        className="relative h-8 w-8 rounded-lg px-0 text-ink-2 hover:text-ink"
+        className="relative h-8 w-8 rounded-[8px] px-0 text-ink-2 hover:text-ink"
         aria-label={`通知中心${count > 0 ? `（${count} 条未读）` : ''}`}
         onClick={() => setOpen((value) => !value)}
       >
@@ -82,7 +109,7 @@ export function NotificationBell() {
         {count > 0 ? (
           <span
             data-testid="notification-unread-badge"
-            className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-medium leading-none text-primary-foreground dark:bg-danger dark:text-white"
+            className="num absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[11px] font-medium leading-none text-primary-foreground dark:bg-danger dark:text-white"
           >
             {count > 99 ? '99+' : count}
           </span>
@@ -91,38 +118,42 @@ export function NotificationBell() {
       {open ? (
         <div
           data-testid="notification-panel"
-          className="absolute right-0 top-10 z-40 w-[340px] overflow-hidden rounded-card border border-line bg-white/[0.92] shadow-xl backdrop-blur-2xl dark:bg-surface dark:backdrop-blur-none"
+          className="absolute right-0 top-10 z-40 w-[356px] max-w-[calc(100vw-24px)] overflow-hidden rounded-[14px] border border-line bg-white/95 shadow-xl backdrop-blur-2xl dark:bg-surface dark:backdrop-blur-none"
         >
-          <div className="flex items-center justify-between border-b border-line px-3 py-2">
+          <div className="flex items-center justify-between border-b border-line px-4 py-3">
             <div>
-              <p className="text-sm font-medium text-ink">通知中心</p>
-              <p className="text-[11px] text-ink-3">
-                未读 {unread.data?.unread ?? 0} 条 · 待办 {unread.data?.todo ?? 0} 条
+              <p className="text-[15px] font-semibold leading-5 text-ink">通知中心</p>
+              <p className="mt-0.5 text-xs text-ink-2">
+                未读 <span className="num">{unread.data?.unread ?? 0}</span> 条 · 待办{' '}
+                <span className="num">{unread.data?.todo ?? 0}</span> 条
               </p>
             </div>
             <Button
               variant="ghost"
               size="sm"
-              className="h-7 gap-1 px-2 text-xs"
+              className="h-8 gap-1 px-2.5 text-xs"
               disabled={count === 0 || readAll.isPending}
               onClick={() => readAll.mutate()}
             >
               <CheckCheck className="h-3.5 w-3.5" /> 全部已读
             </Button>
           </div>
-          <div className="max-h-[360px] overflow-y-auto">
+          <div className="max-h-[380px] overflow-y-auto">
             {list.isLoading ? (
-              <p className="px-3 py-6 text-center text-xs text-ink-3">正在加载通知…</p>
+              <p className="px-4 py-6 text-center text-xs text-ink-3">正在加载通知…</p>
             ) : items.length === 0 ? (
-              <p className="px-3 py-6 text-center text-xs text-ink-3">暂无通知</p>
+              <p className="px-4 py-6 text-center text-xs text-ink-3">暂无通知</p>
             ) : (
               items.map((item) => (
                 <button
                   key={item.id}
                   type="button"
-                  className="flex w-full items-start gap-2 border-b border-line/60 px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-muted"
+                  className="flex w-full items-start gap-2.5 border-b border-line/60 px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-muted/70"
                   onClick={() => {
                     if (!item.isRead) markRead.mutate(item.id);
+                    const target = notificationTargetPath(item);
+                    setOpen(false);
+                    if (target) navigate(target);
                   }}
                 >
                   <span
@@ -133,16 +164,16 @@ export function NotificationBell() {
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center justify-between gap-2">
                       <span className="truncate text-sm font-medium text-ink">{item.title}</span>
-                      <span className="shrink-0 text-[10px] text-ink-3">
+                      <span className="num shrink-0 text-xs text-ink-3">
                         {formatTime(item.createdAt)}
                       </span>
                     </span>
                     {notificationBody(item) ? (
-                      <span className="mt-0.5 line-clamp-2 block text-xs leading-5 text-ink-2">
+                      <span className="mt-1 line-clamp-2 block text-[13px] leading-5 text-ink-2">
                         {notificationBody(item)}
                       </span>
                     ) : null}
-                    <span className="mt-1 inline-block rounded bg-muted px-1.5 py-0.5 text-[10px] text-ink-3">
+                    <span className="mt-1.5 inline-block rounded-[6px] bg-muted px-2 py-0.5 text-xs text-ink-2">
                       {CATEGORY_LABEL[item.category] ?? item.category}
                     </span>
                   </span>

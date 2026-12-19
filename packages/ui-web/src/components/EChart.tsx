@@ -50,20 +50,6 @@ export function EChart({
     chartRef.current?.setOption(option, true);
   }, [option]);
 
-  useEffect(() => {
-    if (!chartRef.current) return;
-    if (loading) {
-      chartRef.current.showLoading('default', {
-        text: '加载中',
-        color: 'var(--atlas-primary)',
-        textColor: 'var(--atlas-ink-2)',
-        maskColor: 'var(--atlas-surface)',
-      });
-    } else {
-      chartRef.current.hideLoading();
-    }
-  }, [loading]);
-
   return (
     <div className={cn('relative w-full', className)} style={{ height }}>
       <div
@@ -74,7 +60,7 @@ export function EChart({
         className="h-full w-full"
       />
       {loading ? (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-surface/60 text-sm text-ink-2">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-[12px] bg-white/65 text-[13px] text-ink-2 backdrop-blur-sm dark:bg-surface/75">
           加载中…
         </div>
       ) : null}

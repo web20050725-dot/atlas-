@@ -9,7 +9,7 @@ export interface PageHeaderProps {
   className?: string;
 }
 
-/** 页面级标题、面包屑与操作区。 */
+/** 全站唯一页面级标题、面包屑与操作区，严格遵循 22px H1 + 13px 描述规范。 */
 export function PageHeader({
   title,
   description,
@@ -18,14 +18,16 @@ export function PageHeader({
   className,
 }: PageHeaderProps) {
   return (
-    <header className={cn('flex flex-col gap-3 border-b border-line pb-4', className)}>
-      {breadcrumb ? <div className="text-xs text-ink-2">{breadcrumb}</div> : null}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="truncate text-xl font-semibold text-ink">{title}</h1>
-          {description ? <p className="mt-1 text-sm text-ink-2">{description}</p> : null}
+    <header className={cn('flex flex-col gap-2', className)}>
+      {breadcrumb ? <div className="text-xs leading-4 text-ink-2">{breadcrumb}</div> : null}
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0 space-y-0.5">
+          <h1 className="truncate text-[22px] font-bold leading-[30px] tracking-[-0.02em] text-ink">
+            {title}
+          </h1>
+          {description ? <p className="text-[13px] leading-5 text-ink-2">{description}</p> : null}
         </div>
-        {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+        {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div> : null}
       </div>
     </header>
   );

@@ -130,20 +130,20 @@ function FlowNodeCard({
       onClick={onSelect ? () => onSelect(node.id) : undefined}
       aria-pressed={selected}
       className={cn(
-        'relative min-w-44 max-w-64 rounded-card border bg-surface p-3 text-left shadow-card transition-shadow hover:shadow-lg',
+        'relative min-w-48 max-w-64 rounded-[12px] border bg-white/90 p-3.5 text-left shadow-card transition-shadow hover:shadow-lg dark:bg-surface',
         diffClass[diff],
         selected ? 'ring-2 ring-primary' : undefined,
         onSelect ? 'cursor-pointer' : 'cursor-default',
       )}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] uppercase tracking-wide text-ink-3">
+        <span className="text-xs font-medium tracking-wide text-ink-3">
           {nodeTypeLabel[node.type]}
         </span>
         {diffText ? (
           <span
             className={cn(
-              'rounded-full px-1.5 py-0.5 text-[10px]',
+              'rounded-full px-2 py-0.5 text-xs font-medium leading-4',
               diff === 'added'
                 ? 'bg-success text-white'
                 : diff === 'removed'
@@ -155,10 +155,10 @@ function FlowNodeCard({
           </span>
         ) : null}
       </div>
-      <p className="mt-1 truncate text-sm font-medium text-ink">{node.name}</p>
-      {detail ? <p className="mt-1 line-clamp-2 text-[11px] text-ink-2">{detail}</p> : null}
+      <p className="mt-1 truncate text-sm font-semibold text-ink">{node.name}</p>
+      {detail ? <p className="mt-1 line-clamp-2 text-xs leading-4 text-ink-2">{detail}</p> : null}
       {node.type === 'condition_gateway' || node.type === 'parallel_gateway' ? (
-        <p className="mt-1 truncate text-[10px] text-ink-3">
+        <p className="mt-1 line-clamp-2 text-xs leading-4 text-ink-3">
           {node.branches.map((branch) => branchSummary(branch, fieldLabels)).join(' / ')}
         </p>
       ) : null}
@@ -213,7 +213,7 @@ function FlowTree({
           {node.branches.map((branch) => (
             <div key={`${path}-${branch.id}`} className="flex min-w-48 flex-col items-center">
               <Connector />
-              <div className="mb-1 max-w-52 rounded-full border border-line bg-muted px-2 py-0.5 text-center text-[10px] text-ink-2">
+              <div className="mb-1 max-w-60 rounded-[6px] border border-line bg-white/80 px-2.5 py-1 text-center text-xs leading-4 text-ink-2 dark:bg-muted">
                 {branchSummary(branch, fieldLabels)}
               </div>
               <FlowTree
@@ -230,7 +230,7 @@ function FlowTree({
           {nextNode ? (
             <div className="flex min-w-48 flex-col items-center">
               <Connector />
-              <div className="mb-1 rounded-full border border-line bg-muted px-2 py-0.5 text-[10px] text-ink-2">
+              <div className="mb-1 rounded-[6px] border border-line bg-white/80 px-2.5 py-1 text-xs leading-4 text-ink-2 dark:bg-muted">
                 继续
               </div>
               <FlowTree
@@ -321,7 +321,7 @@ export function FlowDesigner({
   className,
 }: FlowDesignerProps) {
   return (
-    <div className={cn('overflow-auto rounded-card border border-line bg-canvas p-4', className)}>
+    <div className={cn('overflow-auto rounded-[14px] border border-line/80 bg-canvas/70 p-5', className)}>
       <FlowTree
         node={definition.root}
         visited={new Set()}

@@ -62,6 +62,7 @@ export function AgentDrawer({
   );
   const [manualMode, setManualMode] = useState<AgentMode | null>(null);
   const [hasOpened, setHasOpened] = useState(open);
+  const [visitedModes, setVisitedModes] = useState<AgentMode[]>([]);
 
   useEffect(() => {
     if (open) {
@@ -81,6 +82,12 @@ export function AgentDrawer({
     return chosen;
   }, [manualMode, suggestedMode, isConfigAdmin]);
 
+  useEffect(() => {
+    if (open) {
+      setVisitedModes((prev) => (prev.includes(mode) ? prev : [...prev, mode]));
+    }
+  }, [open, mode]);
+
   const availableModes = useMemo(
     () => MODE_OPTIONS.filter((item) => !item.adminOnly || isConfigAdmin),
     [isConfigAdmin],
@@ -88,11 +95,16 @@ export function AgentDrawer({
 
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [open, onClose]);
 
   if (!open && !hasOpened) return null;
@@ -118,15 +130,15 @@ export function AgentDrawer({
           'atlas-frosted-drawer relative flex h-full w-full max-w-[440px] flex-col overflow-hidden rounded-l-[16px]',
         )}
       >
-        <header className="space-y-3 border-b border-line/80 bg-white/75 px-4 py-3.5 backdrop-blur-md dark:bg-surface dark:backdrop-blur-none">
+        <header className="space-y-3 border-b border-line/80 px-4 py-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="grid h-7 w-7 place-items-center rounded-[8px] bg-primary text-primary-foreground shadow-sm">
                 <Sparkles className="h-4 w-4" />
               </span>
               <div>
-                <h2 className="text-sm font-semibold text-ink">Atlas 智能体</h2>
-                <p className="text-[11px] text-ink-3">
+                <h2 className="text-[15px] font-semibold leading-5 text-ink">Atlas 智能体</h2>
+                <p className="text-xs text-ink-2">
                   支持对话办事、查制度{isConfigAdmin ? '与改配置' : ''} · ⌘J 开关
                 </p>
               </div>
@@ -151,7 +163,7 @@ export function AgentDrawer({
                   aria-selected={active}
                   onClick={() => setManualMode(item.value)}
                   className={cn(
-                    'rounded-[6px] px-2 py-1.5 text-xs font-medium transition',
+                    'rounded-[6px] px-2 py-1.5 text-[13px] font-medium transition',
                     active ? 'bg-surface text-ink shadow-sm' : 'text-ink-2 hover:text-ink',
                   )}
                 >
@@ -161,19 +173,26 @@ export function AgentDrawer({
             })}
           </div>
         </header>
-        <div className="min-h-0 flex-1 p-3">
-          <AgentChatPanel
-            key={mode}
-            mode={mode}
-            focus={focus}
-            allowPublish={mode === 'config' && isConfigAdmin}
-            onPublished={() => {
-              void queryClient.invalidateQueries({ queryKey: queryKeys.config.flows });
-              void queryClient.invalidateQueries({ queryKey: queryKeys.config.forms });
-              void queryClient.invalidateQueries({ queryKey: queryKeys.config.changesets });
-            }}
-            className="h-full"
-          />
+        <div className="min-h-0 flex-1">
+          {(visitedModes.length > 0 ? visitedModes : [mode]).map((visitedMode) => (
+            <div
+              key={visitedMode}
+              className={cn('h-full', visitedMode !== mode && 'hidden')}
+            >
+              <AgentChatPanel
+                mode={visitedMode}
+                embedded
+                focus={focus}
+                allowPublish={visitedMode === 'config' && isConfigAdmin}
+                onPublished={() => {
+                  void queryClient.invalidateQueries({ queryKey: queryKeys.config.flows });
+                  void queryClient.invalidateQueries({ queryKey: queryKeys.config.forms });
+                  void queryClient.invalidateQueries({ queryKey: queryKeys.config.changesets });
+                }}
+                className="h-full"
+              />
+            </div>
+          ))}
         </div>
       </aside>
     </div>

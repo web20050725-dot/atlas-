@@ -21,7 +21,8 @@ import {
 import { toast } from 'sonner';
 import { EChart, StatusTag } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
-import { designTokens } from '@/design/tokens';
+import { getDesignTokens } from '@/design/tokens';
+import { useUiStore } from '@/stores/ui';
 import {
   agentApi,
   type AgentCard,
@@ -85,8 +86,10 @@ function stringList(value: unknown): string[] {
     : [];
 }
 
-/** WP-29：对话问数结构化图表块，复用 @atlas/ui-web 的 EChart 渲染。 */
+/** WP-29：对话问数结构化图表块，复用 @atlas/ui-web 的 EChart 并联动双主题配色。 */
 function ChartCardView({ card }: { card: AgentCard }) {
+  const theme = useUiStore((state) => state.theme);
+  const tokens = useMemo(() => getDesignTokens(theme), [theme]);
   const title = cardText(card, 'title') ?? '数据图表';
   const chartType = card.chartType === 'line' || card.chartType === 'pie' ? card.chartType : 'bar';
   const unit = cardText(card, 'unit') ?? '';
@@ -110,16 +113,16 @@ function ChartCardView({ card }: { card: AgentCard }) {
     if (chartType === 'pie') {
       return {
         color: [
-          designTokens.color.primary,
-          designTokens.color.success,
-          designTokens.color.warning,
-          designTokens.color.ink3,
+          tokens.color.primary,
+          tokens.color.success,
+          tokens.color.warning,
+          tokens.color.ink3,
         ],
         tooltip: {
           trigger: 'item',
           formatter: unit ? `{b}: {c}${unit} ({d}%)` : '{b}: {c} ({d}%)',
         },
-        legend: { bottom: 0, textStyle: { color: designTokens.color.ink2 } },
+        legend: { bottom: 0, textStyle: { color: tokens.color.ink2 } },
         series: [
           {
             type: 'pie',
@@ -136,14 +139,14 @@ function ChartCardView({ card }: { card: AgentCard }) {
     }
     return {
       color: [
-        designTokens.color.primary,
-        designTokens.color.success,
-        designTokens.color.warning,
-        designTokens.color.ink3,
+        tokens.color.primary,
+        tokens.color.success,
+        tokens.color.warning,
+        tokens.color.ink3,
       ],
       tooltip: { trigger: 'axis' },
       ...(rawSeries.length > 1
-        ? { legend: { top: 0, textStyle: { color: designTokens.color.ink2 } } }
+        ? { legend: { top: 0, textStyle: { color: tokens.color.ink2 } } }
         : {}),
       grid: {
         left: 8,
@@ -155,14 +158,14 @@ function ChartCardView({ card }: { card: AgentCard }) {
       xAxis: {
         type: 'category',
         data: categories,
-        axisLine: { lineStyle: { color: designTokens.color.line } },
-        axisLabel: { color: designTokens.color.ink3 },
+        axisLine: { lineStyle: { color: tokens.color.line } },
+        axisLabel: { color: tokens.color.ink3 },
       },
       yAxis: {
         type: 'value',
-        splitLine: { lineStyle: { color: designTokens.color.line } },
+        splitLine: { lineStyle: { color: tokens.color.line } },
         axisLabel: {
-          color: designTokens.color.ink3,
+          color: tokens.color.ink3,
           formatter: unit ? `{value}${unit}` : '{value}',
         },
       },
@@ -175,7 +178,7 @@ function ChartCardView({ card }: { card: AgentCard }) {
         data: item.data,
       })),
     };
-  }, [categories, chartType, rawSeries, unit]);
+  }, [categories, chartType, rawSeries, tokens, unit]);
 
   if (categories.length === 0 || rawSeries.length === 0) {
     return (
@@ -189,7 +192,7 @@ function ChartCardView({ card }: { card: AgentCard }) {
     <div className="mt-2 w-[320px] max-w-full rounded-control border border-line bg-surface p-2">
       <div className="mb-1 flex items-center justify-between gap-2 px-1">
         <p className="truncate text-xs font-medium text-ink">{title}</p>
-        <span className="shrink-0 text-[10px] text-ink-3">受数据权限约束</span>
+        <span className="shrink-0 text-xs text-ink-3">受数据权限约束</span>
       </div>
       <EChart option={option} height={220} ariaLabel={`${title}（${chartType}）`} />
     </div>
@@ -423,7 +426,7 @@ function ActionDraftCardView({
           {attachments.map((att) => (
             <span
               key={att.fileId}
-              className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] text-ink-2"
+              className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-xs text-ink-2"
             >
               <Paperclip className="h-3 w-3 text-ink-3" />
               <span className="max-w-[160px] truncate">{att.filename}</span>
@@ -444,7 +447,7 @@ function ActionDraftCardView({
 
       {isExpired && !confirmed ? (
         <div className="mt-2.5 space-y-2">
-          <p className="text-[11px] leading-5 text-warning">
+          <p className="text-xs leading-5 text-warning">
             草稿已超过 15 分钟有效期，原填写内容与附件均已保留，无需重说。
           </p>
           <Button size="sm" disabled={busy} onClick={onRecreate}>
@@ -483,7 +486,7 @@ function ActionDraftCardView({
             </>
           )}
           {!confirmed && (
-            <span className="text-[11px] text-ink-3">确认后才会真实写入；也可直接对话改金额</span>
+            <span className="text-xs text-ink-3">确认后才会真实写入；也可直接对话改金额</span>
           )}
         </div>
       )}
@@ -577,14 +580,14 @@ function CardView({
           {departments.map((item, index) => (
             <span
               key={`${String(item.name ?? '')}-${index}`}
-              className="rounded-full border border-line px-2 py-0.5 text-[11px] text-ink-2"
+              className="rounded-full border border-line px-2 py-0.5 text-xs text-ink-2"
             >
               {String(item.name ?? '')}
               <span className="ml-1 text-ink-3">{String(item.type ?? '')}</span>
             </span>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-ink-3">
+        <p className="mt-2 text-xs text-ink-3">
           要补充直接说部门名；没问题回复「确认」，我就生成组织架构变更集。
         </p>
       </div>
@@ -626,13 +629,13 @@ function CardView({
       <div className="mt-2 rounded-control border border-success/30 bg-success/5 p-3">
         <div className="flex items-center gap-2 text-sm font-medium text-ink">
           <Building2 className="h-4 w-4 text-success" /> 组织架构已就绪
-          <span className="text-[11px] font-normal text-ink-3">共 {units.length} 个单位</span>
+          <span className="text-xs font-normal text-ink-3">共 {units.length} 个单位</span>
         </div>
         <div className="mt-1.5 max-h-48 space-y-0.5 overflow-y-auto">
           {units.map((unit, index) => (
             <div
               key={`${String(unit.name ?? '')}-${index}`}
-              className="flex items-center gap-1.5 text-[11px]"
+              className="flex items-center gap-1.5 text-xs"
               style={{ paddingLeft: `${Number(unit.depth ?? 0) * 14}px` }}
             >
               <span className="text-ink-3">{String(unit.type ?? '')}</span>
@@ -642,7 +645,7 @@ function CardView({
         </div>
         {options.length > 0 && (
           <div className="mt-2 border-t border-line/70 pt-2">
-            <p className="text-[11px] text-ink-2">
+            <p className="text-xs text-ink-2">
               {typeof card.question === 'string' ? card.question : '下一步'}
             </p>
             <div className="mt-1 flex flex-wrap gap-1.5">
@@ -651,7 +654,7 @@ function CardView({
                   key={String(option.value ?? '')}
                   type="button"
                   onClick={() => onChooseText(`${String(option.value ?? '')} ${String(option.label ?? '')}`.trim())}
-                  className="rounded-[6px] border border-line px-2.5 py-1 text-[11px] text-ink-2 hover:border-primary hover:text-primary"
+                  className="rounded-[6px] border border-line px-2.5 py-1 text-xs text-ink-2 hover:border-primary hover:text-primary"
                 >
                   {String(option.value ?? '')} · {String(option.label ?? '')}
                 </button>
@@ -679,7 +682,7 @@ function CardView({
     return (
       <div className="mt-2 space-y-1.5">
         {typeof card.question === 'string' && (
-          <p className="text-[11px] text-ink-2">{card.question}</p>
+          <p className="text-xs text-ink-2">{card.question}</p>
         )}
         <div className="flex flex-wrap gap-1.5">
           {options.map((option) => (
@@ -687,7 +690,7 @@ function CardView({
               key={String(option.value ?? '')}
               type="button"
               onClick={() => onChooseText(`${String(option.value ?? '')} ${String(option.label ?? '')}`.trim())}
-              className="rounded-full border border-line px-2.5 py-1 text-[11px] text-ink-2 hover:border-primary hover:text-primary"
+              className="rounded-full border border-line px-2.5 py-1 text-xs text-ink-2 hover:border-primary hover:text-primary"
             >
               {String(option.value ?? '')} · {String(option.label ?? '')}
             </button>
@@ -725,7 +728,7 @@ function CardView({
             : '确认发布前不会影响线上配置；发布后若改错可随时一键撤回。'}
         </p>
         {changes.length > 0 && (
-          <div className="mt-2 space-y-1 rounded-control border border-line/80 bg-surface p-2 text-[11px]">
+          <div className="mt-2 space-y-1 rounded-control border border-line/80 bg-surface p-2 text-xs">
             <p className="font-medium text-ink-2">本次改动前后对比</p>
             {changes.map((item, idx) => (
               <div
@@ -748,13 +751,13 @@ function CardView({
             ))}
           </div>
         )}
-        <div className="mt-2 grid grid-cols-3 gap-1 text-[11px] text-ink-2">
+        <div className="mt-2 grid grid-cols-3 gap-1 text-xs text-ink-2">
           <span>影响记录 {String(impact.affectedRecords ?? 0)}</span>
           <span>在途审批 {String(impact.runningFlows ?? 0)}</span>
           <span>影响人员 {String(impact.affectedUsers ?? 0)}</span>
         </div>
         {warnings.length > 0 && (
-          <p className="mt-2 flex items-start gap-1 text-[11px] text-warning">
+          <p className="mt-2 flex items-start gap-1 text-xs text-warning">
             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> {warnings.join('；')}
           </p>
         )}
@@ -811,7 +814,7 @@ function CardView({
                 >
                   <div className="min-w-0">
                     <p className="truncate font-medium text-ink">{name}</p>
-                    <p className="truncate text-[11px] text-ink-3">{desc}</p>
+                    <p className="truncate text-xs text-ink-3">{desc}</p>
                   </div>
                   <Button
                     size="sm"
@@ -836,7 +839,7 @@ function CardView({
         <div className="flex items-center gap-1.5 text-xs font-medium text-ink">
           <Plug className="h-3.5 w-3.5 text-warning" /> 待确认执行：{toolName}
         </div>
-        <p className="mt-1 text-[11px] text-ink-2">该外部操作可能产生写入变更，确认后才会执行。</p>
+        <p className="mt-1 text-xs text-ink-2">该外部操作可能产生写入变更，确认后才会执行。</p>
         <div className="mt-2">
           <Button size="sm" onClick={() => onChooseText('确认')}>
             确认执行
@@ -860,7 +863,7 @@ function CardView({
         <div className="flex items-center gap-1.5 font-medium text-ink">
           <CheckCircle2 className="h-3.5 w-3.5 text-success" /> 已完成调用：{toolName}
         </div>
-        <pre className="mt-1.5 max-h-36 overflow-auto whitespace-pre-wrap rounded bg-surface p-2 text-[11px] text-ink-2">
+        <pre className="mt-1.5 max-h-36 overflow-auto whitespace-pre-wrap rounded bg-surface p-2 text-xs text-ink-2">
           {summary}
         </pre>
       </div>
@@ -893,7 +896,7 @@ function CardView({
               <Link
                 key={opt.label}
                 to={opt.path}
-                className="inline-flex items-center rounded-full border border-line bg-muted/50 px-2.5 py-1 text-[11px] font-medium text-primary hover:border-primary hover:bg-primary/5"
+                className="inline-flex items-center rounded-full border border-line bg-muted/50 px-2.5 py-1 text-xs font-medium text-primary hover:border-primary hover:bg-primary/5"
               >
                 {opt.label}
               </Link>
@@ -902,7 +905,7 @@ function CardView({
                 key={opt.label}
                 type="button"
                 onClick={() => onChooseText(typeof opt.prompt === 'string' ? opt.prompt : opt.label)}
-                className="rounded-full border border-line bg-surface px-2.5 py-1 text-left text-[11px] text-ink-2 hover:border-primary hover:text-primary"
+                className="rounded-full border border-line bg-surface px-2.5 py-1 text-left text-xs text-ink-2 hover:border-primary hover:text-primary"
               >
                 {opt.label}
               </button>
@@ -934,7 +937,7 @@ function CardView({
                 key={opt.label}
                 type="button"
                 onClick={() => onChooseText(typeof opt.prompt === 'string' ? opt.prompt : opt.label)}
-                className="rounded-[6px] border border-line bg-surface px-2.5 py-1 text-[11px] text-ink-2 hover:border-primary hover:text-primary"
+                className="rounded-[6px] border border-line bg-surface px-2.5 py-1 text-xs text-ink-2 hover:border-primary hover:text-primary"
               >
                 {opt.label}
               </button>
@@ -953,12 +956,15 @@ export function AgentChatPanel({
   focus,
   allowPublish = false,
   onPublished,
+  embedded = false,
   className,
 }: {
   mode: AgentMode;
   focus?: Record<string, unknown>;
   allowPublish?: boolean;
   onPublished?: () => void;
+  /** 嵌入侧滑抽屉时去掉重复外框与标题栏，保留上下文条 */
+  embedded?: boolean;
   className?: string;
 }) {
   const meta = MODE_META[mode];
@@ -1129,31 +1135,43 @@ export function AgentChatPanel({
 
   return (
     <section
-      className={cn('flex min-h-0 flex-col rounded-[12px] border border-line bg-surface', className)}
+      className={cn(
+        'flex min-h-0 flex-col',
+        embedded ? 'bg-transparent' : 'rounded-[12px] border border-line bg-surface',
+        className,
+      )}
     >
-      <header className="border-b border-line px-4 py-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="grid h-8 w-8 place-items-center rounded-control bg-primary/10 text-primary">
-              <Sparkles className="h-4 w-4" />
-            </span>
-            <div>
-              <h2 className="text-sm font-semibold text-ink">{meta.label}</h2>
-              <p className="text-[11px] text-ink-3">{meta.description}</p>
+      {!embedded ? (
+        <header className="border-b border-line px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="grid h-8 w-8 place-items-center rounded-control bg-primary/10 text-primary">
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="text-[15px] font-semibold leading-5 text-ink">{meta.label}</h2>
+                <p className="text-xs text-ink-2">{meta.description}</p>
+              </div>
             </div>
+            <StatusTag
+              label={mode === 'config' ? '确认后生效' : mode === 'qa' ? '附带出处' : '先草稿后提交'}
+              tone="neutral"
+              className="shrink-0 whitespace-nowrap"
+            />
           </div>
-          <StatusTag
-            label={mode === 'config' ? '确认后生效' : mode === 'qa' ? '附带出处' : '先草稿后提交'}
-            tone="neutral"
-            className="shrink-0 whitespace-nowrap"
-          />
-        </div>
-        {focusLabel && (
-          <div className="mt-2 truncate rounded-control bg-muted px-2 py-1 text-[11px] text-ink-2">
+          {focusLabel ? (
+            <div className="mt-2 truncate rounded-control bg-muted px-2.5 py-1 text-xs text-ink-2">
+              正在查看：{focusLabel}
+            </div>
+          ) : null}
+        </header>
+      ) : focusLabel ? (
+        <div className="border-b border-line/70 px-4 py-2">
+          <div className="truncate rounded-control bg-muted px-2.5 py-1 text-xs text-ink-2">
             正在查看：{focusLabel}
           </div>
-        )}
-      </header>
+        </div>
+      ) : null}
 
       <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
         {loading && (
@@ -1172,7 +1190,7 @@ export function AgentChatPanel({
                   key={prompt}
                   type="button"
                   onClick={() => submit(prompt)}
-                  className="rounded-[6px] border border-line px-2.5 py-1 text-left text-[11px] text-ink-2 transition-colors hover:border-primary/40 hover:bg-muted/60 hover:text-ink dark:hover:border-primary dark:hover:text-primary"
+                  className="rounded-[6px] border border-line px-2.5 py-1 text-left text-xs text-ink-2 transition-colors hover:border-primary/40 hover:bg-muted/60 hover:text-ink dark:hover:border-primary dark:hover:text-primary"
                 >
                   {prompt}
                 </button>
@@ -1197,7 +1215,7 @@ export function AgentChatPanel({
               {message.citations && message.citations.length > 0 && (
                 <div className="mt-2 space-y-1 border-t border-line/70 pt-1.5">
                   {message.citations.map((citation, index) => (
-                    <p key={`${citation.title}-${index}`} className="text-[11px] text-ink-3">
+                    <p key={`${citation.title}-${index}`} className="text-xs text-ink-3">
                       <BookOpen className="mr-1 inline h-3 w-3" />
                       {citation.title}
                       {citation.section ? ` · ${citation.section}` : ''}
@@ -1221,7 +1239,7 @@ export function AgentChatPanel({
                         className="max-h-40 w-full object-contain"
                         loading="lazy"
                       />
-                      <span className="block truncate px-2 py-1 text-[11px] text-ink-3">
+                      <span className="block truncate px-2 py-1 text-xs text-ink-3">
                         {image.title}
                         {image.sectionTitle ? ` · ${image.sectionTitle}` : ''}
                       </span>
@@ -1230,7 +1248,7 @@ export function AgentChatPanel({
                 </div>
               )}
               {message.degraded && (
-                <p className="mt-1 text-[11px] text-warning">
+                <p className="mt-1 text-xs text-warning">
                   模型降级为抽取式回答，建议补充知识库。
                 </p>
               )}
@@ -1299,7 +1317,7 @@ export function AgentChatPanel({
           </Button>
         </div>
         <div className="mt-1.5 flex items-center justify-between gap-2">
-          <p className="truncate text-[11px] text-ink-3">
+          <p className="truncate text-xs text-ink-3">
             {mode === 'config'
               ? '配置修改均需确认生效，随时可撤回。'
               : mode === 'qa'
@@ -1311,7 +1329,7 @@ export function AgentChatPanel({
               type="button"
               disabled={!conversationId || chat.isPending}
               onClick={() => submit('load_tools 常用')}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-canvas px-2 py-0.5 text-[10px] font-medium text-ink-2 transition hover:border-primary hover:text-primary disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-1 rounded-[6px] border border-line bg-canvas px-2 py-0.5 text-xs font-medium text-ink-2 transition hover:border-primary hover:text-primary disabled:opacity-50"
             >
               <Plug className="h-3 w-3" /> 外部扩展工具
             </button>

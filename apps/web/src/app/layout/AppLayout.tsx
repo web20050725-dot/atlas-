@@ -217,14 +217,14 @@ export function AppLayout({ children }: AppLayoutProps) {
   if (mustChangePassword) {
     return (
       <div className="flex min-h-screen flex-col">
-        <header className="atlas-frosted-topbar flex h-16 shrink-0 items-center justify-between px-6">
+        <header className="atlas-frosted-topbar flex h-14 shrink-0 items-center justify-between px-6">
           <div className="flex items-center gap-3">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground shadow-sm">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary text-sm font-bold text-primary-foreground shadow-sm">
               A
             </span>
             <div>
               <p className="text-sm font-bold text-ink">Atlas</p>
-              <p className="text-xs text-ink-3">首次登录安全校验</p>
+              <p className="text-xs text-ink-2">首次登录安全校验</p>
             </div>
           </div>
           <Button variant="ghost" size="sm" onClick={handleLogout}>
@@ -258,7 +258,7 @@ export function AppLayout({ children }: AppLayoutProps) {
             {!sidebarCollapsed ? (
               <div className="min-w-0 leading-tight">
                 <p className="truncate text-[15px] font-bold tracking-tight text-ink">Atlas</p>
-                <p className="truncate text-[11px] text-ink-3">企业一体化平台</p>
+                <p className="truncate text-xs text-ink-3">企业一体化平台</p>
               </div>
             ) : null}
           </div>
@@ -292,7 +292,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                         {!sidebarCollapsed ? <span className="truncate">{item.label}</span> : null}
                       </span>
                       {!sidebarCollapsed && showTodoBadge ? (
-                        <span className="num shrink-0 rounded-full border border-white/70 bg-primary/[0.08] px-1.5 py-0.5 text-[11px] font-medium leading-none text-ink dark:border-line dark:bg-primary/20 dark:text-primary">
+                        <span className="num shrink-0 rounded-full border border-white/70 bg-primary/[0.08] px-1.5 py-0.5 text-xs font-medium leading-none text-ink dark:border-line dark:bg-primary/20 dark:text-primary">
                           {todoBadgeCount > 99 ? '99+' : todoBadgeCount}
                         </span>
                       ) : null}
@@ -358,42 +358,43 @@ export function AppLayout({ children }: AppLayoutProps) {
         <div className="mt-2 shrink-0 border-t border-primary/[0.08] pt-2.5 dark:border-line">
           <div
             className={cn(
-              'flex items-center justify-between rounded-xl px-2 py-1.5 transition-colors hover:bg-primary/[0.05] dark:hover:bg-muted',
-              sidebarCollapsed && 'justify-center px-0',
+              'flex items-center justify-between rounded-[12px] px-2 py-1.5',
+              sidebarCollapsed && 'flex-col gap-1.5 px-0',
             )}
           >
             <div className="flex min-w-0 items-center gap-2.5">
-              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/80 bg-primary/10 text-ink dark:border-line dark:bg-primary/15 dark:text-primary">
+              <span
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/80 bg-primary/10 text-ink dark:border-line dark:bg-primary/15 dark:text-primary"
+                title={user?.name ?? '未登录'}
+              >
                 {user?.name ? (
-                  <span className="text-[11px] font-semibold">{user.name.slice(0, 1)}</span>
+                  <span className="text-xs font-semibold">{user.name.slice(0, 1)}</span>
                 ) : (
                   <User className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
               </span>
               {!sidebarCollapsed ? (
                 <div className="min-w-0">
-                  <p className="truncate text-[12.5px] font-medium text-ink">
+                  <p className="truncate text-[13px] font-medium text-ink">
                     {user?.name ?? '未登录'}
                     {user?.isConfigAdmin ? ' · 配置管理员' : ''}
                   </p>
                   {!user?.isConfigAdmin && user?.employeeNo ? (
-                    <p className="truncate text-[11px] text-ink-3">{user.employeeNo}</p>
+                    <p className="num truncate text-xs text-ink-3">{user.employeeNo}</p>
                   ) : null}
                 </div>
               ) : null}
             </div>
-            {!sidebarCollapsed ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 w-7 shrink-0 rounded-md px-0 text-ink-3 hover:text-ink"
-                onClick={handleLogout}
-                aria-label="退出登录"
-                title="退出登录"
-              >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-            ) : null}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 shrink-0 rounded-[6px] px-0 text-ink-3 hover:text-ink"
+              onClick={handleLogout}
+              aria-label="退出登录"
+              title="退出登录"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            </Button>
           </div>
         </div>
       </aside>
@@ -444,7 +445,7 @@ export function AppLayout({ children }: AppLayoutProps) {
               </kbd>
             </div>
             {quickSearchFocused && quickQuery.trim() ? (
-              <div className="absolute left-0 right-0 top-11 z-50 rounded-2xl border border-line bg-white/[0.92] p-1.5 shadow-xl backdrop-blur-2xl dark:bg-surface dark:backdrop-blur-none">
+              <div className="absolute left-0 right-0 top-11 z-50 rounded-[14px] border border-line bg-white/95 p-1.5 shadow-xl backdrop-blur-2xl dark:bg-surface dark:backdrop-blur-none">
                 {filteredNavItems.length > 0 ? (
                   filteredNavItems.map((item) => (
                     <button
@@ -456,13 +457,13 @@ export function AppLayout({ children }: AppLayoutProps) {
                         setQuickQuery('');
                         setQuickSearchFocused(false);
                       }}
-                      className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs text-ink transition-colors hover:bg-primary/[0.05] dark:hover:bg-muted"
+                      className="flex w-full items-center justify-between rounded-[8px] px-3 py-2 text-left text-[13px] text-ink transition-colors hover:bg-primary/[0.05] dark:hover:bg-muted"
                     >
                       <span className="flex items-center gap-2 font-medium">
-                        <NavIcon name={item.icon} className="h-3.5 w-3.5 text-ink-2 dark:text-primary" />
+                        <NavIcon name={item.icon} className="h-4 w-4 text-ink-2 dark:text-primary" />
                         {item.label}
                       </span>
-                      <span className="text-[11px] text-ink-3">{item.moduleLabel}</span>
+                      <span className="text-xs text-ink-3">{item.moduleLabel}</span>
                     </button>
                   ))
                 ) : (
@@ -474,9 +475,9 @@ export function AppLayout({ children }: AppLayoutProps) {
                       setQuickSearchFocused(false);
                       openAgent('auto');
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium text-ink hover:bg-primary/[0.06] dark:text-primary dark:hover:bg-primary/10"
+                    className="flex w-full items-center gap-2 rounded-[8px] px-3 py-2 text-left text-[13px] font-medium text-ink hover:bg-primary/[0.06] dark:text-primary dark:hover:bg-primary/10"
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Sparkles className="h-4 w-4" />
                     <span>未匹配到菜单，直接让 Atlas 智能体帮你办理「{quickQuery.trim()}」</span>
                   </button>
                 )}
@@ -512,7 +513,7 @@ export function AppLayout({ children }: AppLayoutProps) {
             <div className="mx-1 hidden h-4 w-px bg-primary/10 dark:bg-line sm:block" />
             <button
               type="button"
-              className="atlas-btn-obsidian inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-medium"
+              className="atlas-btn-obsidian inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium"
               onClick={() => openAgent('auto')}
             >
               <Bot className="h-4 w-4" aria-hidden="true" />

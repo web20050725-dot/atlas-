@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
 import { cn } from '../lib/cn';
+import { Button } from './Button';
+import { CONTROL_BASE_CLASS } from './FormControls';
 
 export type FilterFieldType = 'text' | 'select' | 'date';
 
@@ -47,7 +49,7 @@ export function FilterBar({
     <form
       role="search"
       className={cn(
-        'flex flex-wrap items-end gap-3 rounded-card border border-line bg-surface/70 p-3.5 shadow-card backdrop-blur-xl dark:bg-surface dark:backdrop-blur-none',
+        'atlas-frosted-panel flex flex-wrap items-end gap-3 rounded-[14px] p-3.5',
         className,
       )}
       onSubmit={(event) => {
@@ -56,14 +58,17 @@ export function FilterBar({
       }}
     >
       {fields.map((field) => (
-        <label key={field.key} className="flex min-w-40 flex-1 flex-col gap-1 text-xs text-ink-2">
+        <label
+          key={field.key}
+          className="flex min-w-40 flex-1 flex-col gap-1 text-[13px] font-medium text-ink-2"
+        >
           <span>{field.label}</span>
           {field.type === 'select' ? (
             <select
               aria-label={field.label}
               value={value[field.key] ?? ''}
               onChange={(event) => setValue(field.key, event.target.value)}
-              className="h-9 rounded-control border border-line bg-surface/80 px-3 text-sm text-ink outline-none focus:border-primary dark:bg-surface"
+              className={cn('h-9 py-1.5', CONTROL_BASE_CLASS)}
             >
               <option value="">全部</option>
               {(field.options ?? []).map((option) => (
@@ -79,27 +84,20 @@ export function FilterBar({
               value={value[field.key] ?? ''}
               placeholder={field.placeholder}
               onChange={(event) => setValue(field.key, event.target.value)}
-              className="h-9 rounded-control border border-line bg-surface/80 px-3 text-sm text-ink outline-none placeholder:text-ink-3 focus:border-primary dark:bg-surface"
+              className={cn('h-9 py-1.5', CONTROL_BASE_CLASS)}
             />
           )}
         </label>
       ))}
       <div className="flex items-center gap-2">
-        <button
-          type="submit"
-          className="inline-flex h-9 items-center gap-1.5 rounded-control bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
+        <Button type="submit" variant="primary" size="md">
           <Search aria-hidden="true" className="h-4 w-4" />
           查询
-        </button>
-        <button
-          type="button"
-          onClick={onReset}
-          className="inline-flex h-9 items-center gap-1.5 rounded-control border border-line px-3 text-sm text-ink-2 hover:bg-muted"
-        >
+        </Button>
+        <Button type="button" variant="outline" size="md" onClick={onReset}>
           <RotateCcw aria-hidden="true" className="h-4 w-4" />
           重置
-        </button>
+        </Button>
         {extra}
       </div>
     </form>

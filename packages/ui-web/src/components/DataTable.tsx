@@ -62,12 +62,7 @@ export function DataTable<T>({
   }
 
   return (
-    <div
-      className={cn(
-        'overflow-hidden rounded-card border border-line bg-surface/75 shadow-card backdrop-blur-xl dark:bg-surface dark:backdrop-blur-none',
-        className,
-      )}
-    >
+    <div className={cn('atlas-frosted-panel overflow-hidden rounded-card', className)}>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-sm">
           <thead className="border-b border-line bg-muted/45 dark:bg-muted/60">
@@ -77,7 +72,7 @@ export function DataTable<T>({
                   <th
                     key={header.id}
                     scope="col"
-                    className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium text-ink-3 dark:text-ink-2"
+                    className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium text-ink-2"
                   >
                     {header.isPlaceholder
                       ? null
@@ -100,19 +95,32 @@ export function DataTable<T>({
               ))
             ) : table.getRowModel().rows.length === 0 ? (
               <tr>
-                <td colSpan={Math.max(1, columns.length)} className="p-4">
-                  <EmptyState title={emptyTitle} description={emptyDescription} />
+                <td colSpan={Math.max(1, columns.length)} className="p-2">
+                  <EmptyState variant="inline" title={emptyTitle} description={emptyDescription} />
                 </td>
               </tr>
             ) : (
               table.getRowModel().rows.map((row) => (
                 <tr
                   key={row.id}
+                  tabIndex={onRowClick ? 0 : undefined}
                   className={cn(
                     'border-t border-line/70 transition-colors',
-                    onRowClick ? 'cursor-pointer hover:bg-white/55 dark:hover:bg-muted/50' : undefined,
+                    onRowClick
+                      ? 'cursor-pointer hover:bg-white/55 focus-visible:bg-white/65 focus-visible:outline-none dark:hover:bg-muted/50'
+                      : 'hover:bg-white/30 dark:hover:bg-muted/25',
                   )}
                   onClick={onRowClick ? () => onRowClick(row.original) : undefined}
+                  onKeyDown={
+                    onRowClick
+                      ? (event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault();
+                            onRowClick(row.original);
+                          }
+                        }
+                      : undefined
+                  }
                 >
                   {row.getVisibleCells().map((cell) => (
                     <td key={cell.id} className="px-4 py-3 align-middle text-ink">

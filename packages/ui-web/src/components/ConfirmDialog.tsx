@@ -40,11 +40,16 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape' && !loading) onClose();
     };
     document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [loading, onClose, open]);
 
   if (!open) return null;
@@ -69,7 +74,9 @@ export function ConfirmDialog({
       >
         <div className="space-y-4 p-6">
           <header className="flex items-start justify-between gap-3">
-            <h2 className="text-[16px] font-bold tracking-tight text-ink">{title}</h2>
+            <h2 className="text-[15px] font-semibold leading-[22px] tracking-[-0.01em] text-ink">
+              {title}
+            </h2>
             <button
               type="button"
               aria-label="关闭"
@@ -101,7 +108,7 @@ export function ConfirmDialog({
               type="button"
               disabled={loading}
               onClick={onClose}
-              className="inline-flex h-9 items-center justify-center rounded-[8px] border border-line bg-white/80 px-4 text-[13px] font-medium text-ink transition-colors hover:bg-muted disabled:opacity-50 dark:bg-surface dark:hover:bg-muted"
+              className="atlas-btn-frosted inline-flex h-9 items-center justify-center rounded-[8px] px-4 text-[13px] font-medium transition-colors disabled:opacity-50"
             >
               {cancelLabel}
             </button>
@@ -110,10 +117,10 @@ export function ConfirmDialog({
               disabled={confirmDisabled || loading}
               onClick={onConfirm}
               className={cn(
-                'inline-flex h-9 items-center justify-center rounded-[8px] px-4 text-[13px] font-medium text-white shadow-sm transition-all disabled:pointer-events-none disabled:opacity-50',
+                'inline-flex h-9 items-center justify-center rounded-[8px] px-4 text-[13px] font-medium transition-all disabled:pointer-events-none disabled:opacity-50',
                 tone === 'danger'
-                  ? 'bg-danger hover:brightness-105'
-                  : 'bg-primary text-primary-foreground hover:opacity-90',
+                  ? 'bg-danger text-white shadow-sm hover:brightness-105'
+                  : 'atlas-btn-obsidian',
               )}
             >
               {loading ? '处理中…' : confirmLabel}

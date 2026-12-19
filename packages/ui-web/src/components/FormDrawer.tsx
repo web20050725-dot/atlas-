@@ -33,11 +33,16 @@ export function FormDrawer({
 }: FormDrawerProps) {
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [onClose, open]);
 
   if (!open) return null;
@@ -62,9 +67,11 @@ export function FormDrawer({
       >
         <header className="flex items-start justify-between gap-4 border-b border-line/80 bg-white/75 px-6 py-4 backdrop-blur-md dark:bg-surface dark:backdrop-blur-none">
           <div className="min-w-0">
-            <h2 className="truncate text-[15px] font-bold tracking-tight text-ink">{title}</h2>
+            <h2 className="truncate text-[15px] font-semibold leading-[22px] tracking-[-0.01em] text-ink">
+              {title}
+            </h2>
             {description ? (
-              <p className="mt-0.5 text-xs leading-5 text-ink-3">{description}</p>
+              <p className="mt-0.5 text-xs leading-5 text-ink-2">{description}</p>
             ) : null}
           </div>
           <button

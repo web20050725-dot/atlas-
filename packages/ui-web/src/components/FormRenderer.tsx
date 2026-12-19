@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   resolveFormState,
   validateForm,
@@ -21,6 +21,8 @@ export interface FormRendererProps {
   context?: FormRuntimeContext;
   onChange?: (data: FormData, subtables: SubtableData) => void;
   onSubmit?: (data: FormData, subtables: SubtableData) => void;
+  /** 可选表单 id，供外部抽屉/弹窗按钮通过 form 属性触发原生校验提交 */
+  formId?: string;
   submitLabel?: string;
   hideSubmit?: boolean;
   disabled?: boolean;
@@ -74,11 +76,11 @@ function FieldLabel({
   computed: boolean;
 }) {
   return (
-    <div className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-ink-2">
+    <div className="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium leading-5 text-ink">
       <label htmlFor={htmlFor}>{field.name}</label>
       {required ? <span className="text-danger">*</span> : null}
       {computed ? (
-        <span className="inline-flex items-center gap-0.5 rounded-[6px] border border-line/80 bg-muted/80 px-1.5 py-0.5 text-[10.5px] font-normal text-ink-3">
+        <span className="inline-flex items-center gap-1 rounded-[6px] border border-line/80 bg-muted/80 px-1.5 py-0.5 text-xs font-normal leading-4 text-ink-2">
           <Calculator aria-hidden="true" className="h-3 w-3" />
           自动计算
         </span>
@@ -108,8 +110,8 @@ function FieldControl({
 }) {
   const readOnly = disabled || fieldState?.readonly === true;
   const base = cn(
-    'w-full rounded-[8px] border bg-white/85 px-3 text-[13.5px] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] outline-none transition-all placeholder:text-ink-3 focus:border-primary/40 focus:bg-white focus:ring-2 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-muted/70 disabled:text-ink-2 disabled:shadow-none dark:bg-surface dark:shadow-none dark:focus:border-primary dark:focus:bg-surface dark:focus:ring-primary/20 dark:disabled:bg-muted',
-    compact ? 'h-8 px-2.5 text-xs' : 'h-9',
+    'w-full rounded-[8px] border bg-white/85 px-3 text-sm text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] outline-none transition-all placeholder:text-ink-3 focus:border-primary/40 focus:bg-white focus:ring-2 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-muted/70 disabled:text-ink-2 disabled:shadow-none dark:bg-surface dark:shadow-none dark:focus:border-primary dark:focus:bg-surface dark:focus:ring-primary/20 dark:disabled:bg-muted',
+    compact ? 'h-8 px-2.5 text-[13px]' : 'h-9',
     invalid ? 'border-danger focus:border-danger focus:ring-danger/15' : 'border-line',
   );
   const common = {
@@ -207,22 +209,48 @@ function FieldControl({
     case 'multi_select': {
       const options = optionsOf(field);
       const selected = Array.isArray(value) ? value.map(String) : [];
+      const toggleOption = (optVal: string) => {
+        if (readOnly) return;
+        const next = selected.includes(optVal)
+          ? selected.filter((item) => item !== optVal)
+          : [...selected, optVal];
+        onChange(next);
+      };
       return (
-        <select
-          {...common}
-          className={cn(base, 'h-auto min-h-24 py-1.5')}
-          multiple
-          value={selected}
-          onChange={(event) =>
-            onChange(Array.from(event.target.selectedOptions).map((option) => option.value))
-          }
+        <div
+          id={id}
+          role="group"
+          aria-label={field.name}
+          className={cn(
+            'flex flex-wrap gap-1.5 rounded-[8px] border bg-white/70 p-2 dark:bg-surface',
+            invalid ? 'border-danger' : 'border-line',
+          )}
         >
-          {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+          {options.length === 0 ? (
+            <span className="text-xs text-ink-3">暂无可选项</span>
+          ) : (
+            options.map((option) => {
+              const active = selected.includes(option.value);
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  disabled={readOnly}
+                  aria-pressed={active}
+                  onClick={() => toggleOption(option.value)}
+                  className={cn(
+                    'rounded-[6px] border px-2.5 py-1 text-[13px] font-medium transition-colors disabled:opacity-50',
+                    active
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-line bg-white/80 text-ink-2 hover:bg-muted hover:text-ink dark:bg-muted/60',
+                  )}
+                >
+                  {option.label}
+                </button>
+              );
+            })
+          )}
+        </div>
       );
     }
     case 'boolean':
@@ -291,21 +319,38 @@ function errorFor(
 /** 元数据表单渲染器：布局分组、子表、联动规则与公式都由 form-core 统一求值。 */
 export function FormRenderer({
   schema,
-  value = {},
-  subtableValue = {},
+  value,
+  subtableValue,
   context = {},
   onChange,
   onSubmit,
+  formId,
   submitLabel = '保存',
   hideSubmit = false,
   disabled = false,
   isSubmitting = false,
   className,
 }: FormRendererProps) {
-  const [data, setData] = useState<FormData>(value);
-  const [subtables, setSubtables] = useState<SubtableData>(subtableValue);
+  const [data, setData] = useState<FormData>(() => value ?? {});
+  const [subtables, setSubtables] = useState<SubtableData>(() => subtableValue ?? {});
   const [errors, setErrors] = useState<FormError[]>([]);
   const [submitted, setSubmitted] = useState(false);
+
+  // 仅当调用方显式传入且外部值引用发生变化时同步状态，兼容非受控与受控场景
+  const prevValueRef = useRef<FormData | undefined>(value);
+  const prevSubtableRef = useRef<SubtableData | undefined>(subtableValue);
+  useEffect(() => {
+    if (value !== undefined && value !== prevValueRef.current) {
+      prevValueRef.current = value;
+      setData(value);
+    }
+  }, [value]);
+  useEffect(() => {
+    if (subtableValue !== undefined && subtableValue !== prevSubtableRef.current) {
+      prevSubtableRef.current = subtableValue;
+      setSubtables(subtableValue);
+    }
+  }, [subtableValue]);
 
   const state = useMemo(
     () => resolveFormState(schema, data, subtables, context),
@@ -404,7 +449,7 @@ export function FormRenderer({
             field={field}
             required={effectiveState?.required === true}
             htmlFor={id}
-            computed={effectiveState?.readonly === true}
+            computed={computed}
           />
         ) : null}
         <FieldControl
@@ -426,10 +471,10 @@ export function FormRenderer({
           }
         />
         {field.helpText && !compact ? (
-          <p className="mt-1 text-[11px] text-ink-3">{field.helpText}</p>
+          <p className="mt-1 text-xs leading-4 text-ink-3">{field.helpText}</p>
         ) : null}
         {error ? (
-          <p role="alert" className="mt-1 text-[11px] text-danger">
+          <p role="alert" className="mt-1 text-xs leading-4 text-danger">
             {error}
           </p>
         ) : null}
@@ -439,6 +484,7 @@ export function FormRenderer({
 
   return (
     <form
+      id={formId}
       className={cn('space-y-4', className)}
       onSubmit={(event) => {
         event.preventDefault();
@@ -499,19 +545,20 @@ export function FormRenderer({
                 <span className="h-1.5 w-1.5 rounded-full bg-ink dark:bg-primary" aria-hidden="true" />
                 {subtable.name}
               </h2>
-              <span className="num text-[11.5px] text-ink-3">共 {rows.length} 项</span>
+              <span className="num text-xs text-ink-3">共 {rows.length} 项</span>
             </div>
             {rows.length === 0 ? (
               <EmptyState
+                variant="inline"
                 title="暂无明细"
                 description="点击下方「添加行」录入子表数据。"
-                className="min-h-28 rounded-[8px] py-6"
+                className="min-h-24 py-5"
               />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-max border-collapse text-sm">
                   <thead>
-                    <tr className="border-b border-line text-[11.5px] font-medium text-ink-3">
+                    <tr className="border-b border-line text-xs font-medium text-ink-2">
                       <th className="w-10 pb-2 pr-2 text-left font-medium">#</th>
                       {subtable.fields.map((field) => (
                         <th
@@ -528,7 +575,7 @@ export function FormRenderer({
                   <tbody className="divide-y divide-line/60">
                     {rows.map((row, rowIndex) => (
                       <tr key={`${subtable.code}-${rowIndex}`}>
-                        <td className="num py-2.5 pr-2 text-xs text-ink-3">{rowIndex + 1}</td>
+                        <td className="num py-2.5 pr-2 text-[13px] text-ink-3">{rowIndex + 1}</td>
                         {subtable.fields.map((field) => (
                           <td key={field.code} className="py-2.5 pr-2">
                             {renderField(field, true, subtable.code, rowIndex, row)}
@@ -578,7 +625,7 @@ export function FormRenderer({
           <button
             type="submit"
             disabled={disabled || isSubmitting}
-            className="inline-flex h-9 items-center justify-center rounded-[8px] bg-primary px-4 text-[13px] font-medium text-primary-foreground shadow-sm transition-all hover:opacity-90 disabled:opacity-50"
+            className="atlas-btn-obsidian inline-flex h-9 items-center justify-center rounded-[8px] px-4 text-[13px] font-medium transition-all disabled:opacity-50"
           >
             {isSubmitting ? '提交中…' : submitLabel}
           </button>
