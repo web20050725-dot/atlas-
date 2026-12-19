@@ -2,6 +2,7 @@ import { delay, http, HttpResponse } from 'msw';
 import type { LoginRequest } from '@atlas/shared-types';
 import type { FormSchema } from '@atlas/form-core';
 import type { FlowDefinition } from '@atlas/flow-core';
+import { collabHandlers } from './collabHandlers';
 import {
   agents,
   automations,
@@ -2332,4 +2333,6 @@ export const handlers = [
     mockFloatingBall = { ...mockFloatingBall, ...patch };
     return ok(mockFloatingBall);
   }),
+
+  ...collabHandlers,
 ];
