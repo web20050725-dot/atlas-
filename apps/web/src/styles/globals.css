@@ -4,35 +4,38 @@
 
 :root {
   color-scheme: light;
-  --atlas-primary-rgb: 51 112 255;
+  --atlas-primary-rgb: 24 25 28;
   --atlas-primary-foreground-rgb: 255 255 255;
-  --atlas-canvas-rgb: 245 246 248;
+  --atlas-canvas-rgb: 235 237 239;
   --atlas-surface-rgb: 255 255 255;
-  --atlas-ink-rgb: 31 35 41;
-  --atlas-ink-2-rgb: 100 106 115;
-  --atlas-ink-3-rgb: 143 149 158;
-  --atlas-line-rgb: 229 230 235;
-  --atlas-muted-rgb: 242 243 245;
-  --atlas-success-rgb: 0 180 42;
-  --atlas-warning-rgb: 255 125 0;
-  --atlas-danger-rgb: 245 74 69;
+  --atlas-ink-rgb: 24 25 28;
+  --atlas-ink-2-rgb: 82 85 92;
+  --atlas-ink-3-rgb: 138 143 152;
+  --atlas-line-rgb: 226 228 232;
+  --atlas-muted-rgb: 236 238 240;
+  --atlas-success-rgb: 16 140 74;
+  --atlas-warning-rgb: 217 119 6;
+  --atlas-danger-rgb: 220 38 38;
 
-  --atlas-primary: #3370ff;
+  --atlas-primary: #18191c;
   --atlas-primary-foreground: #ffffff;
-  --atlas-canvas: #f5f6f8;
+  --atlas-canvas: #ebedef;
   --atlas-surface: #ffffff;
-  --atlas-ink: #1f2329;
-  --atlas-ink-2: #646a73;
-  --atlas-ink-3: #8f959e;
-  --atlas-line: #e5e6eb;
-  --atlas-muted: #f2f3f5;
-  --atlas-success: #00b42a;
-  --atlas-warning: #ff7d00;
-  --atlas-danger: #f54a45;
-  --atlas-radius-card: 12px;
-  --atlas-radius-control: 8px;
-  --atlas-shadow-card: 0 1px 2px rgba(31, 35, 41, 0.04), 0 4px 16px rgba(31, 35, 41, 0.04);
-  --atlas-scrollbar: rgba(143, 149, 158, 0.35);
+  --atlas-ink: #18191c;
+  --atlas-ink-2: #52555c;
+  --atlas-ink-3: #8a8f98;
+  --atlas-line: #e2e4e8;
+  --atlas-muted: #eceef0;
+  --atlas-success: #108c4a;
+  --atlas-warning: #d97706;
+  --atlas-danger: #dc2626;
+  --atlas-radius-card: 20px;
+  --atlas-radius-control: 10px;
+  --atlas-shadow-card:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+    0 8px 28px -6px rgba(24, 25, 28, 0.05),
+    0 2px 8px -2px rgba(24, 25, 28, 0.03);
+  --atlas-scrollbar: rgba(24, 25, 28, 0.14);
 }
 
 html.dark {
@@ -62,6 +65,8 @@ html.dark {
   --atlas-success: #22c55e;
   --atlas-warning: #f59e0b;
   --atlas-danger: #f87171;
+  --atlas-radius-card: 12px;
+  --atlas-radius-control: 8px;
   --atlas-shadow-card: 0 2px 10px rgba(0, 0, 0, 0.32);
   --atlas-scrollbar: rgba(156, 163, 175, 0.25);
 }
@@ -82,19 +87,213 @@ body {
     'Plus Jakarta Sans', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
 }
 
+/* 浅色默认态：中性雾面霜银磨砂环境画布 */
+html:not(.dark) body {
+  background-color: #ebedef;
+  background-image:
+    radial-gradient(circle at 14% 12%, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0) 44%),
+    radial-gradient(circle at 86% 18%, rgba(255, 255, 255, 0.8) 0%, rgba(255, 255, 255, 0) 42%),
+    radial-gradient(circle at 52% 84%, rgba(214, 217, 222, 0.55) 0%, rgba(214, 217, 222, 0) 52%),
+    linear-gradient(145deg, #f2f3f5 0%, #e7e9ec 52%, #eeeff1 100%);
+  background-attachment: fixed;
+}
+
+@layer components {
+  .atlas-frosted-panel {
+    background: rgba(255, 255, 255, 0.68);
+    backdrop-filter: blur(28px) saturate(100%);
+    -webkit-backdrop-filter: blur(28px) saturate(100%);
+    border: 1px solid rgba(24, 25, 28, 0.08);
+    box-shadow: var(--atlas-shadow-card);
+  }
+
+  html.dark .atlas-frosted-panel {
+    background: rgb(var(--atlas-surface-rgb));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-color: rgb(var(--atlas-line-rgb));
+    box-shadow: var(--atlas-shadow-card);
+  }
+
+  .atlas-frosted-sidebar {
+    background: rgba(248, 249, 250, 0.74);
+    backdrop-filter: blur(28px) saturate(100%);
+    -webkit-backdrop-filter: blur(28px) saturate(100%);
+    border-right: 1px solid rgba(24, 25, 28, 0.08);
+    box-shadow: inset -1px 0 0 0 rgba(255, 255, 255, 0.65);
+  }
+
+  html.dark .atlas-frosted-sidebar {
+    background: rgb(var(--atlas-surface-rgb));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-right-color: rgb(var(--atlas-line-rgb));
+    box-shadow: none;
+  }
+
+  .atlas-frosted-topbar {
+    background: rgba(248, 249, 250, 0.68);
+    backdrop-filter: blur(28px) saturate(100%);
+    -webkit-backdrop-filter: blur(28px) saturate(100%);
+    border-bottom: 1px solid rgba(24, 25, 28, 0.07);
+    box-shadow: inset 0 -1px 0 0 rgba(255, 255, 255, 0.5);
+  }
+
+  html.dark .atlas-frosted-topbar {
+    background: rgb(var(--atlas-surface-rgb) / 0.95);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom-color: rgb(var(--atlas-line-rgb));
+    box-shadow: none;
+  }
+
+  .atlas-frosted-subcard {
+    background: rgba(255, 255, 255, 0.54);
+    border: 1px solid rgba(24, 25, 28, 0.07);
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.85);
+    transition: all 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .atlas-frosted-subcard:hover {
+    background: rgba(255, 255, 255, 0.84);
+    border-color: rgba(24, 25, 28, 0.14);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.95),
+      0 6px 18px -4px rgba(24, 25, 28, 0.06);
+    transform: translateY(-1px);
+  }
+
+  html.dark .atlas-frosted-subcard {
+    background: rgb(var(--atlas-canvas-rgb) / 0.6);
+    border-color: rgb(var(--atlas-line-rgb));
+    box-shadow: none;
+  }
+
+  html.dark .atlas-frosted-subcard:hover {
+    background: rgb(var(--atlas-muted-rgb));
+    border-color: rgb(var(--atlas-primary-rgb) / 0.45);
+    box-shadow: none;
+  }
+
+  .atlas-nav-active {
+    background: rgba(24, 25, 28, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.9),
+      0 1px 3px rgba(24, 25, 28, 0.04);
+    color: #18191c;
+    font-weight: 600;
+  }
+
+  html.dark .atlas-nav-active {
+    background: rgb(var(--atlas-primary-rgb) / 0.16);
+    border: 1px solid transparent;
+    box-shadow: none;
+    color: rgb(var(--atlas-primary-rgb));
+    font-weight: 500;
+  }
+
+  .atlas-nav-inactive {
+    border: 1px solid transparent;
+    color: rgb(var(--atlas-ink-2-rgb));
+  }
+
+  .atlas-nav-inactive:hover {
+    background: rgba(24, 25, 28, 0.045);
+    color: rgb(var(--atlas-ink-rgb));
+  }
+
+  html.dark .atlas-nav-inactive:hover {
+    background: rgb(var(--atlas-muted-rgb));
+    color: rgb(var(--atlas-ink-rgb));
+  }
+
+  .atlas-btn-obsidian {
+    background: #18191c;
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
+      0 4px 12px -2px rgba(24, 25, 28, 0.22);
+    transition: all 0.2s ease;
+  }
+
+  .atlas-btn-obsidian:hover {
+    background: #27292e;
+    transform: translateY(-0.5px);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.26),
+      0 6px 16px -2px rgba(24, 25, 28, 0.26);
+  }
+
+  .atlas-btn-obsidian:active {
+    transform: scale(0.98);
+  }
+
+  html.dark .atlas-btn-obsidian {
+    background: rgb(var(--atlas-primary-rgb));
+    color: rgb(var(--atlas-primary-foreground-rgb));
+    border-color: transparent;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  }
+
+  html.dark .atlas-btn-obsidian:hover {
+    filter: brightness(1.06);
+    transform: none;
+  }
+
+  .atlas-btn-frosted {
+    background: rgba(255, 255, 255, 0.65);
+    color: #18191c;
+    border: 1px solid rgba(24, 25, 28, 0.1);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.9),
+      0 2px 6px -1px rgba(24, 25, 28, 0.04);
+    transition: all 0.2s ease;
+  }
+
+  .atlas-btn-frosted:hover {
+    background: rgba(255, 255, 255, 0.9);
+    border-color: rgba(24, 25, 28, 0.16);
+  }
+
+  .atlas-btn-frosted:active {
+    transform: scale(0.98);
+  }
+
+  html.dark .atlas-btn-frosted {
+    background: rgb(var(--atlas-surface-rgb));
+    color: rgb(var(--atlas-ink-rgb));
+    border-color: rgb(var(--atlas-line-rgb));
+    box-shadow: none;
+  }
+
+  html.dark .atlas-btn-frosted:hover {
+    background: rgb(var(--atlas-muted-rgb));
+  }
+}
+
 .num {
   font-variant-numeric: tabular-nums;
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-thumb {
   background: var(--atlas-scrollbar);
   border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(24, 25, 28, 0.24);
+}
+
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(156, 163, 175, 0.4);
 }
 
 ::-webkit-scrollbar-track {

@@ -40,10 +40,10 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="grid min-h-screen bg-canvas lg:grid-cols-[1.1fr_0.9fr]">
-      <section className="hidden flex-col justify-between border-r border-white/10 bg-[#14171F] p-12 text-white lg:flex">
+    <main className="grid min-h-screen lg:grid-cols-[1.1fr_0.9fr]">
+      <section className="hidden flex-col justify-between border-r border-white/10 bg-[#18191C] p-12 text-white lg:flex">
         <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-control bg-primary font-semibold">
+          <span className="grid h-10 w-10 place-items-center rounded-full bg-white font-bold text-[#18191C] shadow-sm">
             A
           </span>
           <div>

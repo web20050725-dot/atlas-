@@ -4,25 +4,25 @@
  */
 export const designTokens = {
   color: {
-    primary: '#2F6BFF',
+    primary: '#18191C',
     primaryForeground: '#FFFFFF',
-    canvas: '#F5F7FB',
+    canvas: '#EBEDEF',
     surface: '#FFFFFF',
-    ink: '#111827',
-    ink2: '#4B5563',
-    ink3: '#9CA3AF',
-    line: '#E5E7EB',
-    muted: '#F3F4F6',
-    success: '#16A34A',
+    ink: '#18191C',
+    ink2: '#52555C',
+    ink3: '#8A8F98',
+    line: '#E2E4E8',
+    muted: '#ECEEF0',
+    success: '#108C4A',
     warning: '#D97706',
     danger: '#DC2626',
   },
   radius: {
-    card: '14px',
+    card: '20px',
     control: '10px',
   },
   shadow: {
-    card: '0 8px 24px rgba(17, 24, 39, 0.06)',
+    card: 'inset 0 1px 0 0 rgba(255, 255, 255, 0.92), 0 8px 28px -6px rgba(24, 25, 28, 0.05), 0 2px 8px -2px rgba(24, 25, 28, 0.03)',
   },
 } as const;
 

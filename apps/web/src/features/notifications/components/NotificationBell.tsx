@@ -74,7 +74,7 @@ export function NotificationBell() {
       <Button
         variant="ghost"
         size="sm"
-        className="relative h-8 px-2"
+        className="relative h-8 w-8 rounded-lg px-0 text-ink-2 hover:text-ink"
         aria-label={`通知中心${count > 0 ? `（${count} 条未读）` : ''}`}
         onClick={() => setOpen((value) => !value)}
       >
@@ -82,7 +82,7 @@ export function NotificationBell() {
         {count > 0 ? (
           <span
             data-testid="notification-unread-badge"
-            className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-medium leading-none text-white"
+            className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[10px] font-medium leading-none text-primary-foreground dark:bg-danger dark:text-white"
           >
             {count > 99 ? '99+' : count}
           </span>
@@ -91,7 +91,7 @@ export function NotificationBell() {
       {open ? (
         <div
           data-testid="notification-panel"
-          className="absolute right-0 top-10 z-40 w-[340px] overflow-hidden rounded-card border border-line bg-surface shadow-lg"
+          className="absolute right-0 top-10 z-40 w-[340px] overflow-hidden rounded-card border border-line bg-white/92 shadow-xl backdrop-blur-2xl dark:bg-surface dark:backdrop-blur-none"
         >
           <div className="flex items-center justify-between border-b border-line px-3 py-2">
             <div>

@@ -62,17 +62,22 @@ export function DataTable<T>({
   }
 
   return (
-    <div className={cn('overflow-hidden rounded-card border border-line bg-surface', className)}>
+    <div
+      className={cn(
+        'overflow-hidden rounded-card border border-line bg-surface/75 shadow-card backdrop-blur-xl dark:bg-surface dark:backdrop-blur-none',
+        className,
+      )}
+    >
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-sm">
-          <thead className="bg-muted/60">
+          <thead className="border-b border-line bg-muted/45 dark:bg-muted/60">
             {table.getHeaderGroups().map((headerGroup) => (
               <tr key={headerGroup.id}>
                 {headerGroup.headers.map((header) => (
                   <th
                     key={header.id}
                     scope="col"
-                    className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium text-ink-2"
+                    className="whitespace-nowrap px-4 py-3 text-left text-xs font-medium text-ink-3 dark:text-ink-2"
                   >
                     {header.isPlaceholder
                       ? null
@@ -104,8 +109,8 @@ export function DataTable<T>({
                 <tr
                   key={row.id}
                   className={cn(
-                    'border-t border-line transition-colors',
-                    onRowClick ? 'cursor-pointer hover:bg-muted/50' : undefined,
+                    'border-t border-line/70 transition-colors',
+                    onRowClick ? 'cursor-pointer hover:bg-white/55 dark:hover:bg-muted/50' : undefined,
                   )}
                   onClick={onRowClick ? () => onRowClick(row.original) : undefined}
                 >

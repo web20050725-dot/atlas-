@@ -47,7 +47,7 @@ export function FilterBar({
     <form
       role="search"
       className={cn(
-        'flex flex-wrap items-end gap-3 rounded-card border border-line bg-surface p-3',
+        'flex flex-wrap items-end gap-3 rounded-card border border-line bg-surface/70 p-3.5 shadow-card backdrop-blur-xl dark:bg-surface dark:backdrop-blur-none',
         className,
       )}
       onSubmit={(event) => {
@@ -63,7 +63,7 @@ export function FilterBar({
               aria-label={field.label}
               value={value[field.key] ?? ''}
               onChange={(event) => setValue(field.key, event.target.value)}
-              className="h-9 rounded-control border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-primary"
+              className="h-9 rounded-control border border-line bg-surface/80 px-3 text-sm text-ink outline-none focus:border-primary dark:bg-surface"
             >
               <option value="">全部</option>
               {(field.options ?? []).map((option) => (
@@ -79,7 +79,7 @@ export function FilterBar({
               value={value[field.key] ?? ''}
               placeholder={field.placeholder}
               onChange={(event) => setValue(field.key, event.target.value)}
-              className="h-9 rounded-control border border-line bg-surface px-3 text-sm text-ink outline-none placeholder:text-ink-3 focus:border-primary"
+              className="h-9 rounded-control border border-line bg-surface/80 px-3 text-sm text-ink outline-none placeholder:text-ink-3 focus:border-primary dark:bg-surface"
             />
           )}
         </label>

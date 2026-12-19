@@ -6,25 +6,25 @@ export type ThemeMode = 'light' | 'dark';
 
 export const lightDesignTokens = {
   color: {
-    primary: '#3370FF',
+    primary: '#18191C',
     primaryForeground: '#FFFFFF',
-    canvas: '#F5F6F8',
+    canvas: '#EBEDEF',
     surface: '#FFFFFF',
-    ink: '#1F2329',
-    ink2: '#646A73',
-    ink3: '#8F959E',
-    line: '#E5E6EB',
-    muted: '#F2F3F5',
-    success: '#00B42A',
-    warning: '#FF7D00',
-    danger: '#F54A45',
+    ink: '#18191C',
+    ink2: '#52555C',
+    ink3: '#8A8F98',
+    line: '#E2E4E8',
+    muted: '#ECEEF0',
+    success: '#108C4A',
+    warning: '#D97706',
+    danger: '#DC2626',
   },
   radius: {
-    card: '12px',
-    control: '8px',
+    card: '20px',
+    control: '10px',
   },
   shadow: {
-    card: '0 1px 2px rgba(31, 35, 41, 0.04), 0 4px 16px rgba(31, 35, 41, 0.04)',
+    card: 'inset 0 1px 0 0 rgba(255, 255, 255, 0.92), 0 8px 28px -6px rgba(24, 25, 28, 0.05), 0 2px 8px -2px rgba(24, 25, 28, 0.03)',
   },
 } as const;
 

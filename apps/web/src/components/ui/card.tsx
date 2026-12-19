@@ -4,10 +4,7 @@ import { cn } from '@/lib/utils';
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn(
-        'rounded-card border border-line bg-surface shadow-card transition-colors',
-        className,
-      )}
+      className={cn('atlas-frosted-panel rounded-card transition-colors', className)}
       {...props}
     />
   );
@@ -18,11 +15,16 @@ export function CardHeader({ className, ...props }: HTMLAttributes<HTMLDivElemen
 }
 
 export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingElement>) {
-  return <h3 className={cn('text-[15px] font-semibold leading-6 text-ink', className)} {...props} />;
+  return (
+    <h3
+      className={cn('text-[14.5px] font-semibold leading-6 tracking-tight text-ink', className)}
+      {...props}
+    />
+  );
 }
 
 export function CardDescription({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn('text-sm text-ink-2', className)} {...props} />;
+  return <p className={cn('text-[12.5px] text-ink-2', className)} {...props} />;
 }
 
 export function CardContent({ className, ...props }: HTMLAttributes<HTMLDivElement>) {

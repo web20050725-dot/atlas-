@@ -1,18 +1,11 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { EChartsOption } from 'echarts';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  ArrowUpRight,
   CalendarCheck2,
-  CheckCircle2,
-  ClipboardList,
-  Clock3,
-  Database,
-  FileClock,
-  FilePlus2,
   FileSpreadsheet,
+  LayoutGrid,
   Link2,
   Package,
   Plane,
@@ -20,71 +13,71 @@ import {
   Receipt,
   RefreshCw,
   Rocket,
-  ShoppingCart,
+  ShoppingBag,
   Sparkles,
-  Users,
   Wrench,
   X,
 } from 'lucide-react';
-import { EChart, StatusTag } from '@atlas/ui-web';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageHeader } from '@/components/ui/page-header';
 import { agentApi } from '@/features/agent/api';
 import { workspaceApi } from '@/features/workspace/api';
-import { getDesignTokens } from '@/design/tokens';
 import { formatCurrency } from '@/lib/format';
 import { queryKeys } from '@/lib/query';
 import { getStatusMeta } from '@/config/status';
 import { useSessionStore } from '@/stores/session';
-import { useUiStore } from '@/stores/ui';
+import type { TodoTask } from '@/types/domain';
 import { cn } from '@/lib/utils';
 
 const ONBOARDING_DISMISSED_KEY = 'atlas.dashboard.onboarding.dismissed';
 
-const metricIcons = {
-  pending: ClipboardList,
-  today: Clock3,
-  done: CheckCircle2,
-  records: Database,
-} as const;
+type ApprovalFilter = 'all' | 'reimburse' | 'leave' | 'purchase' | 'other';
 
-const metricIconTone: Record<string, string> = {
-  pending: 'bg-primary/15 text-primary',
-  today: 'bg-success/15 text-success',
-  done: 'bg-primary/15 text-primary',
-  records: 'bg-warning/15 text-warning',
-};
-
-function quickAppVisual(code: string) {
-  if (/expense|payment|invoice|reimburse/.test(code)) {
-    return { icon: Receipt, tone: 'bg-primary/15 text-primary' };
-  }
-  if (/leave|holiday|overtime/.test(code)) {
-    return { icon: CalendarCheck2, tone: 'bg-success/15 text-success' };
-  }
-  if (/travel|trip/.test(code)) {
-    return { icon: Plane, tone: 'bg-sky-500/15 text-sky-600 dark:text-sky-400' };
-  }
-  if (/purchase|procurement|order/.test(code)) {
-    return { icon: ShoppingCart, tone: 'bg-warning/15 text-warning' };
-  }
-  if (/mfg|production|work_order|quality|downtime/.test(code)) {
-    return { icon: Wrench, tone: 'bg-teal-500/15 text-teal-600 dark:text-teal-400' };
-  }
-  return { icon: FileSpreadsheet, tone: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400' };
+function quickAppIcon(code: string) {
+  if (/expense|payment|invoice|reimburse/.test(code)) return Receipt;
+  if (/leave|holiday|overtime/.test(code)) return CalendarCheck2;
+  if (/travel|trip/.test(code)) return Plane;
+  if (/purchase|procurement|order/.test(code)) return ShoppingBag;
+  if (/mfg|production|work_order|quality|downtime/.test(code)) return Wrench;
+  return FileSpreadsheet;
 }
+
+function classifyTodoCategory(task: TodoTask): Exclude<ApprovalFilter, 'all'> {
+  const source = `${task.objectCode} ${task.code} ${task.title}`.toLowerCase();
+  if (/expense|reimburse|payment|invoice|bx-|报销|费用/.test(source)) return 'reimburse';
+  if (/leave|holiday|overtime|qj-|请假|年假|休假/.test(source)) return 'leave';
+  if (/purchase|procurement|cg-|采购/.test(source)) return 'purchase';
+  return 'other';
+}
+
+const kpiDotClasses = [
+  'bg-ink dark:bg-primary',
+  'bg-ink-2 dark:bg-success',
+  'bg-ink-3 dark:bg-primary/70',
+  'bg-[#B0B5BD] dark:bg-warning',
+];
+
+const barOpacityClasses = [
+  'bg-primary/[0.18] hover:bg-primary/[0.32] dark:bg-primary/25 dark:hover:bg-primary/40',
+  'bg-primary/[0.25] hover:bg-primary/[0.40] dark:bg-primary/35 dark:hover:bg-primary/50',
+  'bg-primary/[0.16] hover:bg-primary/[0.30] dark:bg-primary/20 dark:hover:bg-primary/35',
+  'bg-primary/[0.35] hover:bg-primary/[0.50] dark:bg-primary/45 dark:hover:bg-primary/60',
+  'bg-primary/[0.28] hover:bg-primary/[0.45] dark:bg-primary/35 dark:hover:bg-primary/55',
+  'bg-primary/[0.45] hover:bg-primary/[0.65] dark:bg-primary/60 dark:hover:bg-primary/75',
+];
 
 export default function DashboardPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const user = useSessionStore((state) => state.user);
-  const theme = useUiStore((state) => state.theme);
-  const tokens = useMemo(() => getDesignTokens(theme), [theme]);
   const isConfigAdmin = Boolean(user?.isConfigAdmin);
   const [guideDismissed, setGuideDismissed] = useState(
     () => globalThis.localStorage?.getItem(ONBOARDING_DISMISSED_KEY) === '1',
   );
+  const [approvalFilter, setApprovalFilter] = useState<ApprovalFilter>('all');
+  const [hoveredBarIndex, setHoveredBarIndex] = useState<number | null>(null);
+
   const dashboard = useQuery({
     queryKey: queryKeys.dashboard,
     queryFn: workspaceApi.dashboard,
@@ -108,85 +101,77 @@ export default function DashboardPage() {
     onError: (error) => toast.error(error.message),
   });
 
-  const trendOption = useMemo<EChartsOption>(
-    () => ({
-      color: [tokens.color.primary, tokens.color.success],
-      tooltip: {
-        trigger: 'axis',
-        backgroundColor: tokens.color.surface,
-        borderColor: tokens.color.line,
-        textStyle: { color: tokens.color.ink },
-      },
-      legend: { top: 0, textStyle: { color: tokens.color.ink2 } },
-      grid: { left: 8, right: 8, bottom: 0, top: 32, containLabel: true },
-      xAxis: {
-        type: 'category',
-        data: dashboard.data?.weekly.labels ?? [],
-        axisLine: { lineStyle: { color: tokens.color.line } },
-        axisLabel: { color: tokens.color.ink3 },
-      },
-      yAxis: {
-        type: 'value',
-        splitLine: { lineStyle: { color: tokens.color.line } },
-        axisLabel: { color: tokens.color.ink3 },
-      },
-      series: [
-        {
-          name: '提交',
-          type: 'bar',
-          barMaxWidth: 18,
-          itemStyle: { borderRadius: [4, 4, 0, 0] },
-          data: dashboard.data?.weekly.submitted ?? [],
-        },
-        {
-          name: '通过',
-          type: 'line',
-          smooth: true,
-          symbolSize: 6,
-          data: dashboard.data?.weekly.approved ?? [],
-        },
-      ],
-    }),
-    [dashboard.data, tokens],
-  );
+  const quickApprove = useMutation({
+    mutationFn: (taskId: string) =>
+      workspaceApi.act(taskId, { action: 'approve', comment: '工作台快速通过' }),
+    onSuccess: () => {
+      toast.success('已快速审批通过');
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dashboard });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all });
+    },
+    onError: (error) => toast.error(error.message),
+  });
 
-  const categoryOption = useMemo<EChartsOption>(
-    () => ({
-      color: [
-        tokens.color.primary,
-        tokens.color.success,
-        tokens.color.warning,
-        tokens.color.ink3,
-      ],
-      tooltip: {
-        trigger: 'item',
-        backgroundColor: tokens.color.surface,
-        borderColor: tokens.color.line,
-        textStyle: { color: tokens.color.ink },
-      },
-      legend: { bottom: 0, textStyle: { color: tokens.color.ink2 } },
-      series: [
-        {
-          type: 'pie',
-          radius: ['48%', '72%'],
-          center: ['50%', '44%'],
-          label: { show: false },
-          data: dashboard.data?.categories ?? [],
-        },
-      ],
-    }),
-    [dashboard.data, tokens],
-  );
+  const todos = useMemo(() => dashboard.data?.todos ?? [], [dashboard.data?.todos]);
+
+  const filterTabs = useMemo(() => {
+    const counts = { reimburse: 0, leave: 0, purchase: 0, other: 0 };
+    for (const task of todos) {
+      counts[classifyTodoCategory(task)] += 1;
+    }
+    const tabs: Array<{ key: ApprovalFilter; label: string }> = [
+      { key: 'all', label: `全部 ${todos.length}` },
+      { key: 'reimburse', label: '报销' },
+      { key: 'leave', label: '请假' },
+      { key: 'purchase', label: '采购' },
+    ];
+    if (counts.other > 0) {
+      tabs.push({ key: 'other', label: '其他' });
+    }
+    return tabs;
+  }, [todos]);
+
+  const filteredTodos = useMemo(() => {
+    if (approvalFilter === 'all') return todos;
+    return todos.filter((task) => classifyTodoCategory(task) === approvalFilter);
+  }, [todos, approvalFilter]);
+
+  const weeklyBars = useMemo(() => {
+    const labels = dashboard.data?.weekly.labels ?? [];
+    const submitted = dashboard.data?.weekly.submitted ?? [];
+    const approved = dashboard.data?.weekly.approved ?? [];
+    const maxVal = Math.max(1, ...submitted, ...approved);
+    const total = submitted.reduce((sum, n) => sum + n, 0);
+    const avg = submitted.length > 0 ? (total / submitted.length).toFixed(1) : '0.0';
+    return {
+      avg,
+      items: labels.map((label, idx) => {
+        const sub = submitted[idx] ?? 0;
+        const app = approved[idx] ?? 0;
+        const pct = sub > 0 ? Math.max(18, Math.round((sub / maxVal) * 94)) : 10;
+        return {
+          label: idx === labels.length - 1 ? '今日' : label,
+          rawLabel: label,
+          submitted: sub,
+          approved: app,
+          heightPct: pct,
+          isToday: idx === labels.length - 1,
+        };
+      }),
+    };
+  }, [dashboard.data?.weekly]);
 
   if (dashboard.isLoading) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-5">
         <PageHeader title="工作台" description="正在加载今日待办与业务动态…" />
-        <div className="grid gap-4 md:grid-cols-4">
+        <div className="h-28 animate-pulse rounded-card border border-line bg-surface/60" />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[0, 1, 2, 3].map((item) => (
             <div
               key={item}
-              className="h-32 animate-pulse rounded-card border border-line bg-surface"
+              className="h-24 animate-pulse rounded-card border border-line bg-surface/60"
             />
           ))}
         </div>
@@ -196,14 +181,14 @@ export default function DashboardPage() {
 
   if (dashboard.isError || !dashboard.data) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-5">
         <PageHeader title="工作台" description="工作台数据加载失败" />
         <Card>
           <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
             <p className="text-sm text-danger">
               {dashboard.error instanceof Error ? dashboard.error.message : '请稍后重试'}
             </p>
-            <Button variant="outline" onClick={() => void dashboard.refetch()}>
+            <Button variant="outline" className="rounded-full" onClick={() => void dashboard.refetch()}>
               <RefreshCw className="h-4 w-4" /> 重新加载
             </Button>
           </CardContent>
@@ -223,35 +208,63 @@ export default function DashboardPage() {
     globalThis.localStorage?.setItem(ONBOARDING_DISMISSED_KEY, '1');
   };
 
+  const handleQuickApprove = (task: TodoTask) => {
+    if (task.requiredFields && task.requiredFields.length > 0) {
+      toast.info('该节点需补充审批字段，已为您打开详情页');
+      navigate(`/flow/tasks/${task.id}`);
+      return;
+    }
+    quickApprove.mutate(task.id);
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         title="工作台"
-        description="发起申请、查看进度、处理待办与业务动态集中在这里。"
+        description="发起申请、处理待办与业务动态集中在这里"
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={() => navigate('/workspace/apply')}>
-              <FilePlus2 className="h-4 w-4" /> 发起申请
+          <>
+            <Button
+              variant="outline"
+              size="md"
+              className="h-9 w-9 rounded-full px-0"
+              onClick={() => void dashboard.refetch()}
+              aria-label="刷新工作台"
+              title="刷新工作台"
+            >
+              <RefreshCw
+                className={cn('h-3.5 w-3.5', dashboard.isFetching && 'animate-spin')}
+                aria-hidden="true"
+              />
             </Button>
-            <Button variant="outline" onClick={() => navigate('/workspace/applications')}>
-              <FileClock className="h-4 w-4" /> 我的申请
+            <Button
+              variant="outline"
+              className="rounded-full px-4"
+              onClick={() => navigate('/workspace/applications')}
+            >
+              我的申请
             </Button>
-            <Button variant="outline" onClick={() => void dashboard.refetch()}>
-              <RefreshCw className="h-4 w-4" /> 刷新
+            <Button
+              variant="primary"
+              className="rounded-full px-4"
+              onClick={() => navigate('/workspace/apply')}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              发起申请
             </Button>
-          </div>
+          </>
         }
       />
 
       {showAdminWizard ? (
-        <Card className="border-primary/30 bg-primary/5">
+        <Card>
           <CardHeader className="flex-row items-start justify-between space-y-0 pb-3">
             <div className="flex items-start gap-3">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-primary text-primary-foreground">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-sm">
                 <Rocket className="h-4 w-4" />
               </span>
               <div>
-                <CardTitle className="text-base">首次使用？3 步快速把公司用起来</CardTitle>
+                <CardTitle>首次使用？3 步快速把公司用起来</CardTitle>
                 <CardDescription className="mt-0.5 text-xs">
                   不用挨个研究复杂菜单，按顺序完成下面 3 步，10 分钟内即可发出第一张业务单据。
                 </CardDescription>
@@ -262,41 +275,32 @@ export default function DashboardPage() {
               size="sm"
               aria-label="收起新手向导"
               onClick={dismissWizard}
-              className="h-7 px-2 text-ink-3 hover:text-ink"
+              className="h-7 w-7 rounded-full px-0 text-ink-3 hover:text-ink"
             >
               <X className="h-4 w-4" />
             </Button>
           </CardHeader>
           <CardContent>
             <div className="grid gap-3 md:grid-cols-3">
-              <Link
-                to="/studio/chat"
-                className="group rounded-control border border-line bg-surface p-3.5 transition hover:border-primary/50"
-              >
-                <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+              <Link to="/studio/chat" className="atlas-frosted-subcard group rounded-2xl p-3.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-ink dark:text-primary">
                   <Sparkles className="h-3.5 w-3.5" /> 第 1 步 · 3 问搭好公司框架
                 </div>
                 <p className="mt-1.5 text-xs leading-5 text-ink-2">
                   在配置对话里说出行业、部门/车间和想管好的事，系统自动生成组织与审批流。
                 </p>
               </Link>
-              <Link
-                to="/templates"
-                className="group rounded-control border border-line bg-surface p-3.5 transition hover:border-primary/50"
-              >
-                <div className="flex items-center gap-2 text-xs font-semibold text-primary">
+              <Link to="/templates" className="atlas-frosted-subcard group rounded-2xl p-3.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-ink dark:text-primary">
                   <Package className="h-3.5 w-3.5" /> 第 2 步 · 开启常用功能包
                 </div>
                 <p className="mt-1.5 text-xs leading-5 text-ink-2">
                   按需开启财务报销、生产报工、库存、CRM 或考勤模块，所有改动随时可撤回。
                 </p>
               </Link>
-              <Link
-                to="/workspace/apply"
-                className="group rounded-control border border-line bg-surface p-3.5 transition hover:border-primary/50"
-              >
-                <div className="flex items-center gap-2 text-xs font-semibold text-primary">
-                  <FilePlus2 className="h-3.5 w-3.5" /> 第 3 步 · 试着发第一张单
+              <Link to="/workspace/apply" className="atlas-frosted-subcard group rounded-2xl p-3.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-ink dark:text-primary">
+                  <Plus className="h-3.5 w-3.5" /> 第 3 步 · 试着发第一张单
                 </div>
                 <p className="mt-1.5 text-xs leading-5 text-ink-2">
                   直接进入「发起申请」提交一张报销或请假单，体验完整的审批流转与进度查看。
@@ -307,225 +311,340 @@ export default function DashboardPage() {
         </Card>
       ) : null}
 
+      {/* Row 1: 常用业务应用 */}
       <Card>
-        <CardHeader className="flex-row items-center justify-between space-y-0 pb-3">
-          <div>
-            <CardTitle>常用业务应用</CardTitle>
-            <CardDescription className="text-xs">点击直达单据填报，无需在菜单里层层查找</CardDescription>
+        <div className="p-5">
+          <div className="mb-3.5 flex items-center justify-between gap-2">
+            <h2 className="text-[14px] font-semibold tracking-tight text-ink">常用业务应用</h2>
+            <span className="text-[12px] text-ink-3">点击快速发起对应流程</span>
           </div>
-          <Link to="/workspace/apply" className="text-xs font-medium text-primary hover:underline">
-            查看全部应用
-          </Link>
-        </CardHeader>
-        <CardContent>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {(availableApps.data ?? [])
               .filter((app) => app.canCreate)
               .slice(0, 5)
               .map((app) => {
-                const { icon: AppIcon, tone } = quickAppVisual(app.code);
+                const AppIcon = quickAppIcon(app.code);
                 return (
                   <Link
                     key={app.code}
                     to={`/workspace/apply?object=${encodeURIComponent(app.code)}`}
-                    className="group flex items-center gap-3 rounded-control border border-line bg-canvas/60 px-3 py-3 transition-colors hover:border-primary/40 hover:bg-surface"
+                    className="atlas-frosted-subcard group flex items-center gap-3 rounded-2xl p-3.5"
                   >
-                    <span
-                      className={cn(
-                        'grid h-9 w-9 shrink-0 place-items-center rounded-control transition-transform group-hover:scale-105',
-                        tone,
-                      )}
-                    >
-                      <AppIcon className="h-4 w-4" aria-hidden="true" />
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/80 bg-primary/[0.06] text-ink transition-colors group-hover:bg-primary group-hover:text-primary-foreground dark:border-line dark:bg-white/[0.08] dark:text-ink dark:group-hover:bg-primary dark:group-hover:text-white">
+                      <AppIcon className="h-[18px] w-[18px]" aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-ink">{app.name}</p>
-                      <p className="truncate text-[11px] text-ink-3">{app.groupName}</p>
+                      <p className="truncate text-[13px] font-semibold text-ink">{app.name}</p>
+                      <p className="truncate text-[11.5px] text-ink-3">{app.groupName}</p>
                     </div>
                   </Link>
                 );
               })}
             <Link
               to="/workspace/apply"
-              className="group flex items-center gap-3 rounded-control border border-dashed border-line bg-canvas/40 px-3 py-3 transition-colors hover:border-primary/40 hover:bg-surface"
+              className="atlas-frosted-subcard group flex items-center gap-3 rounded-2xl p-3.5"
             >
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-control bg-muted text-ink-2 group-hover:text-primary">
-                <Plus className="h-4 w-4" aria-hidden="true" />
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/80 bg-primary/[0.06] text-ink transition-colors group-hover:bg-primary group-hover:text-primary-foreground dark:border-line dark:bg-white/[0.08] dark:text-ink dark:group-hover:bg-primary dark:group-hover:text-white">
+                <LayoutGrid className="h-[18px] w-[18px]" aria-hidden="true" />
               </span>
               <div className="min-w-0">
-                <p className="truncate text-sm font-medium text-ink">全部应用</p>
-                <p className="truncate text-[11px] text-ink-3">发起各类申请</p>
+                <p className="truncate text-[13px] font-semibold text-ink">全部应用</p>
+                <p className="truncate text-[11.5px] text-ink-3">发起各类申请</p>
               </div>
             </Link>
           </div>
-        </CardContent>
+        </div>
       </Card>
 
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {data.metrics.map((metric) => {
-          const Icon = metricIcons[metric.key as keyof typeof metricIcons] ?? Users;
-          const iconTone = metricIconTone[metric.key] ?? 'bg-muted text-ink-2';
-          return (
-            <Card key={metric.key}>
-              <CardHeader className="flex-row items-start justify-between space-y-0">
-                <div>
-                  <CardDescription>{metric.label}</CardDescription>
-                  <CardTitle className="mt-2 text-3xl num">{metric.value}</CardTitle>
-                </div>
-                <span className={cn('grid h-10 w-10 place-items-center rounded-control', iconTone)}>
-                  <Icon className="h-5 w-5" aria-hidden="true" />
-                </span>
-              </CardHeader>
-              <CardContent className="flex items-center justify-between text-xs">
-                <span className="text-ink-3">{metric.hint}</span>
-                <span className="inline-flex items-center gap-1 text-success">
-                  <ArrowUpRight className="h-3.5 w-3.5" /> {metric.trend}%
-                </span>
-              </CardContent>
-            </Card>
-          );
-        })}
+      {/* Row 2: 4 Frosted KPI Cards */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {data.metrics.map((metric, idx) => (
+          <Card key={metric.key} className="flex flex-col justify-between px-5 py-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[12.5px] font-medium text-ink-2">{metric.label}</span>
+              <span
+                className={cn(
+                  'h-2 w-2 shrink-0 rounded-full',
+                  kpiDotClasses[idx % kpiDotClasses.length],
+                )}
+                aria-hidden="true"
+              />
+            </div>
+            <div className="mt-3 flex items-baseline justify-between gap-2">
+              <span className="num text-[28px] font-semibold leading-none tracking-tight text-ink">
+                {metric.value}
+              </span>
+              <span className="num max-w-[65%] truncate rounded-full border border-white/70 bg-primary/[0.06] px-2.5 py-0.5 text-[11.5px] text-ink-2 dark:border-line dark:bg-muted">
+                {metric.hint || `较前期 +${metric.trend}%`}
+              </span>
+            </div>
+          </Card>
+        ))}
       </section>
 
-      <div className="grid gap-4 xl:grid-cols-[1.5fr_0.9fr]">
-        <Card>
-          <CardHeader className="flex-row items-start justify-between space-y-0">
-            <div>
-              <CardTitle>本周流程吞吐</CardTitle>
-              <CardDescription>提交与通过数量按天统计</CardDescription>
-            </div>
-            <StatusTag label="近 7 天" tone="info" />
-          </CardHeader>
-          <CardContent>
-            <EChart option={trendOption} height={280} ariaLabel="本周流程提交与通过趋势" />
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>业务类型分布</CardTitle>
-            <CardDescription>本周新增记录按对象统计</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <EChart option={categoryOption} height={280} ariaLabel="业务类型分布饼图" />
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid gap-4 xl:grid-cols-[1.4fr_0.8fr]">
-        <Card>
-          <CardHeader className="flex-row items-center justify-between space-y-0">
-            <div>
-              <CardTitle>待我审批</CardTitle>
-              <CardDescription>点击行进入详情，支持通过 / 驳回</CardDescription>
-            </div>
-            <Link to="/flow/tasks" className="text-xs font-medium text-primary hover:underline">
-              查看全部
-            </Link>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {data.todos.length === 0 ? (
-              <div className="rounded-control border border-dashed border-line py-10 text-center text-xs text-ink-3">
-                当前暂无待审批事项，一切运转顺畅。
-              </div>
-            ) : null}
-            {data.todos.map((task) => (
+      {/* Row 3: Two-Column Frosted Content Grid (Left 64% + Right 36%) */}
+      <section className="grid grid-cols-12 items-start gap-4">
+        {/* Left Column: 待我审批 */}
+        <Card className="col-span-12 p-5 lg:col-span-8">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <h2 className="text-[14px] font-semibold tracking-tight text-ink">待我审批</h2>
               <Link
-                key={task.id}
-                to={`/flow/tasks/${task.id}`}
-                className="flex items-center gap-3 rounded-control border border-line p-3 transition-colors hover:bg-muted/60"
+                to="/flow/tasks"
+                className="text-[12px] text-ink-3 transition-colors hover:text-ink"
               >
-                <span
-                  className={cn(
-                    'h-2 w-2 shrink-0 rounded-full',
-                    task.urgency === 'urgent' ? 'bg-danger' : 'bg-primary',
-                  )}
-                  aria-hidden="true"
-                />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-ink">{task.title}</p>
-                  <p className="mt-1 truncate text-xs text-ink-3">
-                    {task.code} · {task.applicantName} · {task.orgUnitName}
-                  </p>
-                </div>
-                <div className="hidden text-right sm:block">
-                  {task.amount !== undefined ? (
-                    <p className="text-sm font-medium text-ink num">
-                      {formatCurrency(task.amount)}
-                    </p>
-                  ) : null}
-                  <p className="mt-1 text-xs text-ink-3">{task.currentNode}</p>
-                </div>
-                <StatusTag {...getStatusMeta(task.status)} />
+                查看全部
               </Link>
-            ))}
-          </CardContent>
+            </div>
+
+            <div
+              className="inline-flex flex-wrap items-center rounded-full border border-white/70 bg-primary/[0.05] p-1 dark:border-line dark:bg-muted"
+              role="tablist"
+              aria-label="审批分类筛选"
+            >
+              {filterTabs.map((tab) => {
+                const active = approvalFilter === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setApprovalFilter(tab.key)}
+                    className={cn(
+                      'rounded-full px-3 py-1 text-[12px] transition-all',
+                      active
+                        ? 'bg-white/90 font-semibold text-ink shadow-sm dark:bg-surface dark:text-ink'
+                        : 'font-medium text-ink-2 hover:text-ink',
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            {filteredTodos.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-line py-12 text-center text-xs text-ink-3">
+                {todos.length === 0
+                  ? '当前暂无待审批事项，一切运转顺畅。'
+                  : '当前分类下暂无待审批事项，可切换到「全部」查看。'}
+              </div>
+            ) : (
+              <table className="w-full border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-primary/[0.08] text-[11.5px] font-medium text-ink-3 dark:border-line">
+                    <th className="pb-2.5 pr-3 font-medium">申请事项</th>
+                    <th className="pb-2.5 pr-3 font-medium">申请人</th>
+                    <th className="pb-2.5 pr-3 font-medium">状态</th>
+                    <th className="pb-2.5 pr-3 text-right font-medium">金额 / 节点</th>
+                    <th className="pb-2.5 text-right font-medium">操作</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-primary/[0.06] text-[13px] dark:divide-line/70">
+                  {filteredTodos.map((task) => {
+                    const isUrgent = task.urgency === 'urgent';
+                    const statusLabel =
+                      task.status === 'PENDING'
+                        ? isUrgent
+                          ? '加急待审'
+                          : '待审批'
+                        : getStatusMeta(task.status).label;
+                    return (
+                      <tr
+                        key={task.id}
+                        className="transition-colors hover:bg-white/45 dark:hover:bg-muted/40"
+                      >
+                        <td className="py-3.5 pr-3">
+                          <Link
+                            to={`/flow/tasks/${task.id}`}
+                            className="block font-medium text-ink hover:underline"
+                          >
+                            {task.title}
+                          </Link>
+                          <div className="num mt-0.5 text-[11.5px] text-ink-3">{task.code}</div>
+                        </td>
+                        <td className="whitespace-nowrap py-3.5 pr-3 text-ink-2">
+                          {task.applicantName} · {task.orgUnitName}
+                        </td>
+                        <td className="whitespace-nowrap py-3.5 pr-3">
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium',
+                              isUrgent
+                                ? 'border-white/75 bg-primary/[0.06] text-ink dark:border-warning/30 dark:bg-warning/15 dark:text-warning'
+                                : 'border-white/70 bg-primary/[0.04] text-ink-2 dark:border-line dark:bg-muted dark:text-ink-2',
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                'h-1.5 w-1.5 rounded-full',
+                                isUrgent ? 'bg-ink dark:bg-warning' : 'bg-ink-3',
+                              )}
+                              aria-hidden="true"
+                            />
+                            {statusLabel}
+                          </span>
+                        </td>
+                        <td className="whitespace-nowrap py-3.5 pr-3 text-right">
+                          {task.amount !== undefined ? (
+                            <span className="num font-medium text-ink">
+                              {formatCurrency(task.amount)}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-ink-2">{task.currentNode}</span>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap py-3.5 text-right">
+                          <button
+                            type="button"
+                            disabled={quickApprove.isPending}
+                            onClick={() => handleQuickApprove(task)}
+                            className="mr-3 text-[12.5px] font-semibold text-ink hover:underline disabled:opacity-40 dark:text-primary"
+                          >
+                            通过
+                          </button>
+                          <Link
+                            to={`/flow/tasks/${task.id}`}
+                            className="text-[12.5px] font-medium text-ink-2 transition-colors hover:text-ink"
+                          >
+                            查看
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
         </Card>
 
-        <div className="space-y-4">
-          <Card>
-            <CardHeader className="flex-row items-start justify-between space-y-0">
-              <div>
-                <CardTitle>微信通道</CardTitle>
-                <CardDescription>OpenClaw 扫码绑定后接收待办提醒</CardDescription>
-              </div>
-              <Link2 className="h-5 w-5 text-ink-3" aria-hidden="true" />
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="flex items-center justify-between rounded-control bg-muted px-3 py-2 text-sm">
-                <span className="text-ink-2">绑定状态</span>
-                <span className={data.channelBinding.bound ? 'text-success' : 'text-warning'}>
-                  {data.channelBinding.bound ? `已绑定 · ${data.channelBinding.channel}` : '未绑定'}
-                </span>
-              </div>
-              {data.channelBinding.boundAt ? (
-                <p className="text-xs text-ink-3">绑定时间：{data.channelBinding.boundAt}</p>
-              ) : null}
-              <Button
-                className="w-full"
-                variant={data.channelBinding.bound ? 'outline' : 'primary'}
-                disabled={binding.isPending}
-                onClick={() => binding.mutate()}
-              >
-                {binding.isPending
-                  ? '正在绑定…'
-                  : data.channelBinding.bound
-                    ? '重新绑定微信'
-                    : '扫码绑定微信'}
-              </Button>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>最新动态</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {data.activities.map((activity) => (
-                <div key={activity.id} className="flex gap-3">
+        {/* Right Column: 近 7 日审批趋势 + 最近动态 */}
+        <div className="col-span-12 space-y-4 lg:col-span-4">
+          <Card className="p-5">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h2 className="text-[14px] font-semibold tracking-tight text-ink">近 7 日审批趋势</h2>
+              <span className="num text-[11.5px] text-ink-3">日均 {weeklyBars.avg} 笔</span>
+            </div>
+            <div
+              className="flex h-36 items-end justify-between gap-2.5 px-1 pt-4"
+              role="img"
+              aria-label="近 7 日审批趋势柱状图"
+            >
+              {weeklyBars.items.map((item, idx) => (
+                <div
+                  key={`${item.rawLabel}-${idx}`}
+                  className="relative flex h-full flex-1 flex-col items-center justify-end gap-1.5"
+                  onMouseEnter={() => setHoveredBarIndex(idx)}
+                  onMouseLeave={() => setHoveredBarIndex(null)}
+                >
+                  {hoveredBarIndex === idx ? (
+                    <div className="pointer-events-none absolute -top-6 z-10 whitespace-nowrap rounded-md border border-line bg-surface/95 px-2 py-0.5 text-[10.5px] font-medium text-ink shadow-sm">
+                      <span className="num">
+                        提交 {item.submitted} · 通过 {item.approved}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div
+                    className={cn(
+                      'w-full rounded-t-md transition-all duration-200',
+                      item.isToday
+                        ? 'border-t border-white/30 bg-primary shadow-sm'
+                        : cn(
+                            'border-t border-white/80 dark:border-primary/40',
+                            barOpacityClasses[idx % barOpacityClasses.length],
+                          ),
+                    )}
+                    style={{ height: `${item.heightPct}%` }}
+                  />
                   <span
                     className={cn(
-                      'mt-1 h-2 w-2 shrink-0 rounded-full',
-                      activity.tone === 'success'
-                        ? 'bg-success'
-                        : activity.tone === 'warning'
-                          ? 'bg-warning'
-                          : 'bg-primary',
+                      'num text-[10.5px]',
+                      item.isToday ? 'font-semibold text-ink' : 'text-ink-3',
                     )}
-                    aria-hidden="true"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-sm text-ink">{activity.title}</p>
-                    <p className="mt-0.5 truncate text-xs text-ink-3">
-                      {activity.description} · {activity.actor} · {activity.at}
-                    </p>
-                  </div>
+                  >
+                    {item.label}
+                  </span>
                 </div>
               ))}
-            </CardContent>
+            </div>
+          </Card>
+
+          <Card className="p-5">
+            <div className="mb-3.5 flex items-center justify-between gap-2">
+              <h2 className="text-[14px] font-semibold tracking-tight text-ink">最近动态</h2>
+              <Link
+                to="/workspace/applications"
+                className="text-[12px] text-ink-2 transition-colors hover:text-ink"
+              >
+                全部
+              </Link>
+            </div>
+            {data.activities.length === 0 ? (
+              <p className="py-4 text-center text-xs text-ink-3">暂无最新动态</p>
+            ) : (
+              <ul className="space-y-3.5">
+                {data.activities.slice(0, 4).map((activity, idx) => (
+                  <li key={activity.id} className="flex items-start gap-2.5">
+                    <span
+                      className={cn(
+                        'mt-1.5 h-2 w-2 shrink-0 rounded-full',
+                        idx === 0
+                          ? 'bg-ink dark:bg-primary'
+                          : idx === 1
+                            ? 'bg-ink-2 dark:bg-success'
+                            : 'bg-ink-3 dark:bg-warning',
+                      )}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-[12.5px] leading-snug text-ink">
+                        <span className="font-medium">{activity.title}</span>
+                        {activity.description ? (
+                          <span className="text-ink-2"> · {activity.description}</span>
+                        ) : null}
+                      </p>
+                      <span className="num text-[11px] text-ink-3">
+                        {activity.actor} · {activity.at}
+                      </span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card className="flex items-center justify-between gap-3 px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-white/80 bg-primary/[0.06] text-ink dark:border-line dark:bg-muted dark:text-ink-2">
+                <Link2 className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-[12.5px] font-medium text-ink">
+                  微信通道 · {data.channelBinding.bound ? '已绑定' : '未绑定'}
+                </p>
+                <p className="truncate text-[11px] text-ink-3">
+                  {data.channelBinding.bound
+                    ? data.channelBinding.channel
+                    : '扫码绑定后即时接收审批提醒'}
+                </p>
+              </div>
+            </div>
+            <Button
+              size="sm"
+              variant={data.channelBinding.bound ? 'outline' : 'primary'}
+              className="shrink-0 rounded-full px-3"
+              disabled={binding.isPending}
+              onClick={() => binding.mutate()}
+            >
+              {binding.isPending ? '绑定中…' : data.channelBinding.bound ? '重绑' : '绑定'}
+            </Button>
           </Card>
         </div>
-      </div>
+      </section>
     </div>
   );
 }
