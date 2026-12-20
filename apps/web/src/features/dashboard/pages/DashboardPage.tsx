@@ -278,21 +278,21 @@ export default function DashboardPage() {
             <div className="flex flex-wrap items-center gap-2">
               <Link
                 to="/studio/chat"
-                className="inline-flex items-center gap-1.5 rounded-[8px] border border-line/80 bg-white/70 px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:border-primary/30 hover:bg-white dark:bg-muted/80 dark:hover:border-primary/50 dark:hover:bg-muted"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-line/80 bg-white/70 px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:border-primary/30 hover:bg-white dark:bg-muted/80 dark:hover:border-primary/50 dark:hover:bg-muted"
               >
                 <Sparkles className="h-3.5 w-3.5 text-ink-2 dark:text-primary" aria-hidden="true" />
                 1. 搭公司框架
               </Link>
               <Link
                 to="/templates"
-                className="inline-flex items-center gap-1.5 rounded-[8px] border border-line/80 bg-white/70 px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:border-primary/30 hover:bg-white dark:bg-muted/80 dark:hover:border-primary/50 dark:hover:bg-muted"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-line/80 bg-white/70 px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:border-primary/30 hover:bg-white dark:bg-muted/80 dark:hover:border-primary/50 dark:hover:bg-muted"
               >
                 <Package className="h-3.5 w-3.5 text-ink-2 dark:text-primary" aria-hidden="true" />
                 2. 开行业功能包
               </Link>
               <Link
                 to="/workspace/apply"
-                className="inline-flex items-center gap-1.5 rounded-[8px] border border-line/80 bg-white/70 px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:border-primary/30 hover:bg-white dark:bg-muted/80 dark:hover:border-primary/50 dark:hover:bg-muted"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-line/80 bg-white/70 px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:border-primary/30 hover:bg-white dark:bg-muted/80 dark:hover:border-primary/50 dark:hover:bg-muted"
               >
                 <Plus className="h-3.5 w-3.5 text-ink-2 dark:text-primary" aria-hidden="true" />
                 3. 发第一张单
@@ -381,10 +381,13 @@ export default function DashboardPage() {
                   />
                 </div>
                 <div className="mt-3 flex items-baseline justify-between gap-2">
-                  <span className="num text-[28px] font-semibold leading-none tracking-tight text-ink">
+                  <span className="num shrink-0 text-[28px] font-semibold leading-none tracking-tight text-ink">
                     {metric.value}
                   </span>
-                  <span className="num max-w-[65%] truncate rounded-full border border-white/70 bg-primary/[0.06] px-2.5 py-0.5 text-xs text-ink-2 dark:border-line dark:bg-muted">
+                  <span
+                    title={metric.hint || `较前期 +${metric.trend}%`}
+                    className="num min-w-0 truncate whitespace-nowrap rounded-full border border-white/70 bg-primary/[0.06] px-2.5 py-0.5 text-xs text-ink-2 dark:border-line dark:bg-muted"
+                  >
                     {metric.hint || `较前期 +${metric.trend}%`}
                   </span>
                 </div>
@@ -424,7 +427,7 @@ export default function DashboardPage() {
                     aria-selected={active}
                     onClick={() => setApprovalFilter(tab.key)}
                     className={cn(
-                      'rounded-full px-3 py-1 text-xs transition-all',
+                      'shrink-0 whitespace-nowrap rounded-full px-3 py-1 text-xs transition-all',
                       active
                         ? 'bg-white/90 font-semibold text-ink shadow-sm dark:bg-surface dark:text-ink'
                         : 'font-medium text-ink-2 hover:text-ink',

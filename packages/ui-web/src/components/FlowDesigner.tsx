@@ -143,7 +143,7 @@ function FlowNodeCard({
         {diffText ? (
           <span
             className={cn(
-              'rounded-full px-2 py-0.5 text-xs font-medium leading-4',
+              'shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium leading-4',
               diff === 'added'
                 ? 'bg-success text-white'
                 : diff === 'removed'
@@ -360,13 +360,13 @@ export function FlowDiffView({ before, after, fieldLabels = {}, className }: Flo
       <div className="flex flex-wrap items-center gap-2 text-xs text-ink-2">
         <GitCompareArrows aria-hidden="true" className="h-4 w-4 text-ink-3" />
         <span>版本对比</span>
-        <span className="rounded-full bg-success/10 px-2 py-0.5 text-success">
+        <span className="shrink-0 whitespace-nowrap rounded-full bg-success/10 px-2 py-0.5 text-success">
           新增 {counts.added}
         </span>
-        <span className="rounded-full bg-danger/10 px-2 py-0.5 text-danger">
+        <span className="shrink-0 whitespace-nowrap rounded-full bg-danger/10 px-2 py-0.5 text-danger">
           删除 {counts.removed}
         </span>
-        <span className="rounded-full bg-warning/10 px-2 py-0.5 text-warning">
+        <span className="shrink-0 whitespace-nowrap rounded-full bg-warning/10 px-2 py-0.5 text-warning">
           变更 {counts.changed}
         </span>
       </div>

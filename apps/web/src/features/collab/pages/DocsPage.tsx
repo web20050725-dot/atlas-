@@ -400,7 +400,7 @@ export default function DocsPage() {
                             {folder.parentId ? '└ ' : ''}
                             {folder.name}
                           </span>
-                          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-ink-3">
+                          <span className="shrink-0 whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-xs text-ink-3">
                             {folder.access === 'write' ? '读写' : folder.access === 'read' ? '只读' : '无权'}
                           </span>
                         </button>

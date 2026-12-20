@@ -426,7 +426,7 @@ function ActionDraftCardView({
           {attachments.map((att) => (
             <span
               key={att.fileId}
-              className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-xs text-ink-2"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface px-2 py-0.5 text-xs text-ink-2"
             >
               <Paperclip className="h-3 w-3 text-ink-3" />
               <span className="max-w-[160px] truncate">{att.filename}</span>
@@ -580,7 +580,7 @@ function CardView({
           {departments.map((item, index) => (
             <span
               key={`${String(item.name ?? '')}-${index}`}
-              className="rounded-full border border-line px-2 py-0.5 text-xs text-ink-2"
+              className="shrink-0 whitespace-nowrap rounded-full border border-line px-2 py-0.5 text-xs text-ink-2"
             >
               {String(item.name ?? '')}
               <span className="ml-1 text-ink-3">{String(item.type ?? '')}</span>
@@ -690,7 +690,7 @@ function CardView({
               key={String(option.value ?? '')}
               type="button"
               onClick={() => onChooseText(`${String(option.value ?? '')} ${String(option.label ?? '')}`.trim())}
-              className="rounded-full border border-line px-2.5 py-1 text-xs text-ink-2 hover:border-primary hover:text-primary"
+              className="shrink-0 whitespace-nowrap rounded-full border border-line px-2.5 py-1 text-xs text-ink-2 hover:border-primary hover:text-primary"
             >
               {String(option.value ?? '')} · {String(option.label ?? '')}
             </button>
@@ -896,7 +896,7 @@ function CardView({
               <Link
                 key={opt.label}
                 to={opt.path}
-                className="inline-flex items-center rounded-full border border-line bg-muted/50 px-2.5 py-1 text-xs font-medium text-primary hover:border-primary hover:bg-primary/5"
+                className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-line bg-muted/50 px-2.5 py-1 text-xs font-medium text-primary hover:border-primary hover:bg-primary/5"
               >
                 {opt.label}
               </Link>

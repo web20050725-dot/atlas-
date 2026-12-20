@@ -143,7 +143,7 @@ export default function StudioChatPage() {
                     type="button"
                     onClick={() => selectFlow(flow.code)}
                     className={cn(
-                      'rounded-full border px-2.5 py-1 text-xs transition',
+                      'shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs transition',
                       selectedCode === flow.code
                         ? 'border-primary bg-primary/10 font-medium text-primary'
                         : 'border-line text-ink-2 hover:border-primary',

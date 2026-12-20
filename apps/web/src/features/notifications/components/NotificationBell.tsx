@@ -173,7 +173,7 @@ export function NotificationBell() {
                         {notificationBody(item)}
                       </span>
                     ) : null}
-                    <span className="mt-1.5 inline-block rounded-[6px] bg-muted px-2 py-0.5 text-xs text-ink-2">
+                    <span className="mt-1.5 inline-block whitespace-nowrap rounded-[6px] bg-muted px-2 py-0.5 text-xs text-ink-2">
                       {CATEGORY_LABEL[item.category] ?? item.category}
                     </span>
                   </span>

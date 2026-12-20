@@ -80,7 +80,7 @@ function FieldLabel({
       <label htmlFor={htmlFor}>{field.name}</label>
       {required ? <span className="text-danger">*</span> : null}
       {computed ? (
-        <span className="inline-flex items-center gap-1 rounded-[6px] border border-line/80 bg-muted/80 px-1.5 py-0.5 text-xs font-normal leading-4 text-ink-2">
+        <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[6px] border border-line/80 bg-muted/80 px-1.5 py-0.5 text-xs font-normal leading-4 text-ink-2">
           <Calculator aria-hidden="true" className="h-3 w-3" />
           自动计算
         </span>
