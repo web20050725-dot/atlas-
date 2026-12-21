@@ -8,8 +8,26 @@ import type { AuthContext } from '../auth/auth.types';
 import { McpToolsService, type McpToolContext } from './mcp-tools.service';
 import { mcpRpcEnvelopeSchema } from './mcp.schemas';
 
-export const MCP_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'] as const;
+export const MCP_PROTOCOL_VERSIONS = [
+  '2026-07-28',
+  '2025-11-25',
+  '2025-06-18',
+  '2025-03-26',
+  '2024-11-05',
+] as const;
 export const MCP_DEFAULT_PROTOCOL_VERSION = '2025-03-26';
+const MCP_MIN_PROTOCOL_VERSION = '2024-11-05';
+const ISO_DATE_VERSION_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function isAcceptedProtocolVersion(version: string): boolean {
+  if ((MCP_PROTOCOL_VERSIONS as readonly string[]).includes(version)) return true;
+  return ISO_DATE_VERSION_RE.test(version) && version >= MCP_MIN_PROTOCOL_VERSION;
+}
+
+function negotiateProtocolVersion(requested: string): string {
+  if ((MCP_PROTOCOL_VERSIONS as readonly string[]).includes(requested)) return requested;
+  return MCP_DEFAULT_PROTOCOL_VERSION;
+}
 export const MCP_SERVER_INFO = { name: 'atlas-mcp', version: '1.0.0' } as const;
 /** 单次 JSON-RPC 批量请求允许的最大消息条数，防止借批处理绕过速率限制。 */
 export const MCP_MAX_BATCH_SIZE = 20;
@@ -119,10 +137,7 @@ export class McpServerService {
     body: unknown,
     protocolHeader?: string,
   ): Promise<McpHandleResult> {
-    if (
-      protocolHeader &&
-      !(MCP_PROTOCOL_VERSIONS as readonly string[]).includes(protocolHeader.trim())
-    ) {
+    if (protocolHeader && !isAcceptedProtocolVersion(protocolHeader.trim())) {
       return {
         status: 400,
         body: errorResponse(
@@ -220,17 +235,14 @@ export class McpServerService {
     switch (method) {
       case 'initialize': {
         const requested = data.protocolVersion;
-        if (
-          typeof requested !== 'string' ||
-          !(MCP_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
-        ) {
+        if (typeof requested !== 'string' || !isAcceptedProtocolVersion(requested.trim())) {
           throw new JsonRpcError(
             MCP_ERROR_CODES.INVALID_PARAMS,
             `Unsupported protocol version: ${String(requested)}`,
             { supported: [...MCP_PROTOCOL_VERSIONS] },
           );
         }
-        return this.capabilities(requested);
+        return this.capabilities(negotiateProtocolVersion(requested.trim()));
       }
       case 'notifications/initialized':
       case 'notifications/cancelled':

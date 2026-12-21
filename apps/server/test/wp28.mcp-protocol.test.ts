@@ -151,7 +151,7 @@ describe('WP-28 MCP 工具目录与协议', () => {
     const { service } = fakeTools();
     const server = new McpServerService(service, db);
 
-    for (const version of ['2025-03-26', '2024-11-05']) {
+    for (const version of ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']) {
       const response = await server.handle(context(), {
         jsonrpc: '2.0',
         id: 1,
@@ -162,6 +162,18 @@ describe('WP-28 MCP 工具目录与协议', () => {
       const body = response.body as { result: { protocolVersion: string } };
       expect(body.result.protocolVersion).toBe(version);
     }
+
+    // 未来新版本客户端按 MCP 规范协商回落到服务端默认支持版本
+    const futureNegotiated = await server.handle(context(), {
+      jsonrpc: '2.0',
+      id: 11,
+      method: 'initialize',
+      params: { protocolVersion: '2027-01-01', clientInfo: { name: 'future-client', version: '1.0.0' } },
+    });
+    expect(futureNegotiated.status).toBe(200);
+    expect((futureNegotiated.body as { result: { protocolVersion: string } }).result.protocolVersion).toBe(
+      '2025-03-26',
+    );
 
     const unsupported = await server.handle(context(), {
       jsonrpc: '2.0',
